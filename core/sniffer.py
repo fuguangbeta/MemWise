@@ -30,7 +30,8 @@ class Sniffer:
         if len(self._path_cache) > 512:
             for pid in list(self._path_cache.keys())[:128]:
                 self._path_cache.pop(pid, None)
-                self._prev_times.pop(pid, None)
+                # P2/D6-L3.1：只清路径缓存，保留 CPU 时间基线。原实现连 _prev_times 一起删，
+                # 使被裁进程下一轮 CPU%=0（假空闲）⇒ CPU 活跃门短暂放行，可能清到正在干活的进程。
 
     def _visible_pids(self):
         """可见窗口 PID 集（30s 缓存；枚举失败返回空集——has_visible 全 False，冷却退化为 300s）"""

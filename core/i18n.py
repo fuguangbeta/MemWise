@@ -270,6 +270,8 @@ _EN = {
     " (": " (",
     "成功)": " succeeded)",
     "harvest 超时(30s)·跳过本轮诊断": "Harvest timeout (30s) · diagnostics skipped",
+    "上轮 harvest 未完成 · 本轮跳过收割": "previous harvest unfinished · skipping this round",
+    "harvest 连续 2 次超时 · 已放弃挂起任务并重置": "harvest timed out twice · pending task dropped and reset",
     "检测到上次崩溃，已自动恢复": "Crash detected — auto recovered",
     "检测到上次崩溃，已自动恢复（如需彻底退出，请用托盘右键菜单的「退出」）": "Crash detected — auto recovered (to quit for good, use Exit in the tray menu)",
     "🔄 从崩溃中恢复 — 守护模式已自动继续": "🔄 Recovered from crash — Guard resumed",
@@ -371,7 +373,7 @@ _EN = {
     "↑优化量可观": "↑ Optimization volume solid",
     "↓优化量偏少": "↓ Optimization volume low",
     "🚀效率超常": "🚀 Exceptional efficiency",
-    "⚠效率异常": "⚠ Abnormal efficiency",
+    "⚠效率较低": "⚠ Lower efficiency",
     "🔥持续改善": "🔥 Improving steadily",
     "⚠持续下滑": "⚠ Declining steadily",
     "影响因素分析中…": "Analyzing factors…",
@@ -546,14 +548,13 @@ _EN = {
     "第 ": "Round ",
     "/3 轮完成 · 本轮释放 ": "/3 done · this round freed ",
     " MB · 净下降 ": " MB · net drop ",
+    " · 净下降 ": " · net drop ",   # 周期汇总行（2026-12-06 新格式）
+    "硬缺页 ": "hard faults ",
     " MB（可用 ": " MB (available ",
-    " 优化完成 · 系统缓存 ": " optimization done · system cache ",
-    " MB + 进程 ": " MB + processes ",
-    " MB = 共 ": " MB = total ",
+    " 优化完成 · 共优化 ": " optimization done · total ",
     "本次将评估 ": "Evaluating ",
     " 个进程：": " processes: ",
-    "其余 ": "plus ",
-    "没有找到值得清理的进程（全部受保护或无闲置内存）": "No processes worth cleaning found (all protected or no idle memory)",
+
 
     # ── 2026-09-06 英文适配全量扫描补键（事件日志/终止确认尾段/图表异常）──
     "图表异常: ": "Chart error: ",
@@ -897,6 +898,7 @@ _EN = {
     "不能对游戏名单中的程序设置": "Cannot target processes on the game list",
     "进程已退出或身份已变化（": "The process has exited or changed identity (",
     "权限不足或进程已退出": "Insufficient rights or the process has exited",
+    "权限不足": "insufficient rights",
     "查询工作集配额失败": "Failed to query the working-set quota",
     "上限低于安全下限（256MB）": "Cap below the safe floor (256 MB)",
     "上限不高于进程最低工作集配额": "Cap not above the process minimum working-set quota",
@@ -959,10 +961,10 @@ def tr(s):
     仅 UI 构建等低频路径调用。门槛 len>=2（"释放 " 等 3 字符键参与）；单字键（"轮"/"秒"）走精确"""
     if _current == "zh_CN" or not s:
         return s
-    s = _tr_strength(s)
-    hit = _EN.get(s)
+    hit = _EN.get(s)          # 2026-12-06：精确键优先——_tr_strength 会改写「)·」间距，先查键避免误伤整句
     if hit is not None:
         return hit
+    s = _tr_strength(s)
     out = s
     replaced = False
     for k in _EN_SORTED:
@@ -982,6 +984,9 @@ _RE_CHG = re.compile(r"清理强度：(" + _RE_AGG + r")")
 # 带分隔符的变体优先：状态标签键会先吃掉"（极高）"，此时残留的"· 清理强度：高"只有这条能命中，
 # 且能把英文里的空格补齐（否则英文会渲染成"(critical)· intensity"）
 _RE_CHG_DOT = re.compile(r"· 清理强度：(" + _RE_AGG + r")")
+# P2/D8-L1.1：整词过渡式必须在 _RE_TRANS 之前处理，否则「清理强度：低→高」里的
+# 「低→高」会被先替换、留下半中半英的「清理强度：low→high」。
+_RE_CHG_TRANS = re.compile(r"清理强度：(" + _RE_AGG + r")→(" + _RE_AGG + r")")
 _RE_KEEP = re.compile(r"维持(" + _RE_AGG + r")")
 _RE_TRANS = re.compile(r"(" + _RE_AGG + r")→(" + _RE_AGG + r")")
 
@@ -992,11 +997,16 @@ def _tr_strength(s):
     那会把日志历史固定成生成时的语言，切换语言无法还原。这里在**显示层**按下标精确替换，
     覆盖引擎实际产出的三种形态：清理强度：X / 维持X / X→Y。极高（内存状态标签）不在集合内，
     由既有键 "极高" → "critical" 处理，互不干扰。"""
-    # 顺序要紧：过渡式先跑，否则"清理强度：低→高"里的左标签会被强度规则先吃掉、留下"→高"
+    # 顺序要紧：**整词过渡式 → 过渡式 → 维持 → 带分隔符 → 裸强度**。
+    s = _RE_CHG_TRANS.sub(lambda m: "intensity: " + _AGG_EN[m.group(1)] + "→" + _AGG_EN[m.group(2)], s)
     s = _RE_TRANS.sub(lambda m: _AGG_EN[m.group(1)] + "→" + _AGG_EN[m.group(2)], s)
     s = _RE_KEEP.sub(lambda m: "staying " + _AGG_EN[m.group(1)], s)
     s = _RE_CHG_DOT.sub(lambda m: " · intensity: " + _AGG_EN[m.group(1)], s)   # 带分隔符的优先
     s = _RE_CHG.sub(lambda m: "intensity: " + _AGG_EN[m.group(1)], s)
+    # P2：任何未被上面规则消化的「清理强度：」（如极高）整词兜底，避免片段替换把「清理」单独吃掉
+    s = s.replace("清理强度：", "intensity: ")
+    # 过渡式/维持式不含分隔符前缀时，补足「) · 」之间的空格（与 DOT 变体同口径）
+    s = s.replace(")·", ") ·").replace("）·", "） ·")
     return s
 
 
@@ -1006,10 +1016,10 @@ def _tr_msg_raw(s):
     门槛 len>=2（"释放 "/"效率 "/"试探 "/"成功)" 等 3 字符键）；模板有限，微秒级——仅日志展示等低频路径"""
     if _current == "zh_CN" or not s:
         return s
-    s = _tr_strength(s)   # 单字强度标签（高/低/中/极低）在此按下标精确翻译（2026-10-17）
-    hit = _EN.get(s)
+    hit = _EN.get(s)      # 2026-12-06：精确键优先（整句键不应被 _tr_strength 的间距改写破坏）
     if hit is not None:
         return hit
+    s = _tr_strength(s)   # 单字强度标签（高/低/中/极低）在此按下标精确翻译（2026-10-17）
     for k in _EN_SORTED:
         if len(k) >= 2 and s.startswith(k) and len(s) > len(k):
             return _EN[k] + _tr_msg_raw(s[len(k):])  # 后缀递归翻译（参数保留）
@@ -1032,6 +1042,9 @@ def tr_msg(s):
     动态拼接的消息（如候选进程名用「、」连接）源串是中文原文，顿号由逻辑层拼出来、
     不经过翻译表——英文界面下会残留中文顿号，故在显示层统一转半角逗号。"""
     out = _tr_msg_raw(s)
-    if _current != "zh_CN" and "、" in out:
-        out = out.replace("、", ", ")
+    if _current != "zh_CN":
+        # P2/D8-L1.2：全角标点归一（原实现只处理顿号，英文界面残留「Update Failed：…」）
+        for _a, _b in (("、", ", "), ("：", ": "), ("；", "; "), ("，", ", ")):
+            if _a in out:
+                out = out.replace(_a, _b)
     return out

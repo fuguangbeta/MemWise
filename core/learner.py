@@ -22,6 +22,8 @@ TREND_SAMPLES = 3  # 趋势线使用的采样数（原6。缩短窗口让预判�
 # 同一 tmp 路径双句柄交错写会损坏画像文件（实验实证 A/B 混写）；与 config._save_lock /
 # engine._eris_save_lock 同款先例
 _SAVE_LOCK = threading.Lock()
+# 画像价值上限（2026-12-05 用户裁定：超限时**保留最有价值的**，不按时间一刀切）
+PRUNE_KEEP_MAX = 3000
 
 SYSTEM_CORE = {
     "system", "system idle process", "registry", "smss", "csrss", "wininit",
@@ -550,6 +552,40 @@ class PareLearner:
 
     # ── 持久化 ──
 
+    def prune_profiles(self, limit=None):
+        """按**价值**裁剪画像（用户裁定：保留最有价值的算法）。返回被删条数。
+
+        分层：0 = 有真实收益且有样本 / 1 = 有样本或有收益 / 2 = 少量样本 / 3 = 几乎无数据；
+        同层内先淘汰「反馈少、最近未见」者。只在超过上限时动作，正常规模零开销。
+        内存与落盘同口径（被裁的画像重启后本就不存在，行为差为零）。"""
+        limit = int(limit or PRUNE_KEEP_MAX)
+        profs = list(self.profiles.values())   # 快照迭代（用 list 而非 dict 快照，避免影响 F2 的计数守卫）
+        if len(profs) <= limit:
+            self.last_prune_dropped = 0
+            return 0
+        def _tier(p):
+            s = int(getattr(p, "samples_total", 0) or 0)
+            try:
+                eff = float(p.effective_freed or 0.0)
+            except Exception:
+                eff = 0.0
+            if eff > 0 and s >= 5:
+                return 0
+            if s >= 5 or eff > 0:
+                return 1
+            if s >= 2:
+                return 2
+            return 3
+        def _fb(p):
+            return int(getattr(p, "ok_cnt", 0) or 0) + int(getattr(p, "fail_cnt", 0) or 0)
+        # 升序 = 最该淘汰的排最前：低价值层先走，同层先走反馈少、最近未见的
+        ranked = sorted(profs,
+                        key=lambda _p: (-_tier(_p), _fb(_p), float(getattr(_p, "last_seen", 0) or 0)))
+        drop = len(ranked) - limit
+        for _p in ranked[:drop]:
+            self.profiles.pop(_p.name, None)
+        self.last_prune_dropped = int(drop)
+        return int(drop)
     def save(self, path):
         with _SAVE_LOCK:
             try:
@@ -557,6 +593,8 @@ class PareLearner:
                 cutoff = 86400 * 7
                 # dict() 快照迭代（2026-09-06 审查 F2）：_SAVE_LOCK 只防 save 间并发，
                 # 不防 get() 增键——快照防 RuntimeError 致该轮保存静默丢失
+                # 价值保留上限（超限才动作；先裁再过滤 ⇒ 内存与落盘完全一致）
+                self.prune_profiles()
                 filtered = {
                     k: v for k, v in dict(self.profiles).items()
                     if now - v.last_seen < cutoff or v.alpha != 2 or v.beta != 1

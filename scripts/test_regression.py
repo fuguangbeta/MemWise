@@ -367,6 +367,9 @@ jd_v = PareJudger(PareLearner(), {"kp":0.6,"ki":0.15,"kd":0.1,"target_usage":60,
 jd_v._mode_guard = "deep"
 jd_v._low_activity[9101] = (2, time.time(), None)
 import random as _random  # 确定性低 θ（防 Beta 抽样随机波动）
+# P1/D10-L1.1：先保存**真函数**再打桩。原实现从未保存，:403 把打桩后的 lambda 当原函数还原，
+# 导致 [14] 段之后全脚本 θ 的 Beta 项恒为 0.001（K1e 只测到 Kalman 项）。
+_REAL_BETA57 = _random.betavariate
 _random.betavariate = lambda a, b: 0.001
 pf_v = jd_v.learner.get("floor.exe")
 pf_v.ws_deque.append(100 << 20); pf_v.ws_deque.append(100 << 20)  # 有样本才走画像 θ（无样本 thompson_score 返回先验 0.35）
@@ -391,7 +394,7 @@ else:
     check("full中低θ清理放行", True)  # 画像实际 θ 低于底线则跳过（断言构造失效保护）
 # 极低 θ（≈0.01）→ full 也拒绝（monkeypatch betavariate 固定小值——防 Beta 抽样随机波动致断言不稳定）
 import random as _random
-_orig_beta = _random.betavariate
+_orig_beta = _REAL_BETA57   # 取保存的真函数（不是上一次的桩）
 _random.betavariate = lambda a, b: 0.001
 pf3 = jf_v.learner.get("floor3.exe")
 pf3.ws_deque.append(100 << 20); pf3.ws_deque.append(100 << 20)
@@ -401,6 +404,7 @@ sf3 = Snap(); sf3.name="floor3.exe"; sf3.ws=200<<20; sf3.path="d:\\app\\floor3.e
 ok_f3, reason_f3 = jf_v.can_trim(sf3)
 check("full极低θ拒绝", not ok_f3 and "价值不足" in reason_f3, f"{reason_f3} θ={pf3.thompson_theta:.2f}")
 _random.betavariate = _orig_beta
+check("betavariate 已还原为原函数（防打桩泄漏）", _random.betavariate is _REAL_BETA57, repr(_random.betavariate))
 # normal：无底线（θ≈0 也过价值底线——后续由投票决定）
 jn_v = PareJudger(PareLearner(), {"kp":0.6,"ki":0.15,"kd":0.1,"target_usage":60,"never":[]})
 jn_v._low_activity[9104] = (2, time.time(), None)
@@ -1034,7 +1038,7 @@ _oe26, _om26 = _wa26.set_eco_qos, _wa26.set_memory_priority
 _wa26.set_eco_qos = lambda *a, **k: (_calls26.__setitem__("eco", _calls26["eco"] + 1), False)[1]
 _wa26.set_memory_priority = lambda *a, **k: (_calls26.__setitem__("mp", _calls26["mp"] + 1), True)[1]
 import random as _r26m
-_or26m = _r26m.betavariate
+_or26m = _REAL_BETA57   # P1：同源真函数
 _r26m.betavariate = lambda a, b: 0.9
 _p26p = _l27.get("mp26.exe")  # 喂样本走画像 θ（无样本走先验 0.35 不达门槛）
 _p26p.ws_deque.append(100 << 20); _p26p.ws_deque.append(100 << 20)
@@ -1121,17 +1125,19 @@ check("引擎游戏态接线", "'game': game_seen" in _eng26_src
 print("\n[26] 手动优化播报重设计（2026-08-30）")
 # 结果卡头行翻译（tr_msg 片段全覆盖）
 set_language("en")
-_head28 = tr_msg("⚡ full 优化完成 · 系统缓存 453 MB + 进程 15 MB = 共 468 MB · 净下降 296 MB（可用 62%→71%）")
-check("结果卡头行翻译（系统缓存/进程分列）",
-      _head28 == "⚡ full optimization done · system cache 453 MB + processes 15 MB = total 468 MB"
-                 " · net drop 296 MB (available 62%→71%)", _head28)
+_head28 = tr_msg("⚡ full 优化完成 · 共优化 468 MB · 净下降 296 MB（可用 62%→71%）")
+check("周期汇总行英文适配（2026-12-06 新格式零中文）",
+      (lambda _s: "net drop" in _s and "hard faults" in _s
+       and not any("\u4e00" <= c <= "\u9fff" for c in _s))(tr_msg("本轮优化 2.2GB · 净下降 296MB (13%) · 硬缺页 12.3k · 试探 12 (3成功)")),
+      tr_msg("本轮优化 2.2GB · 净下降 296MB (13%) · 硬缺页 12.3k · 试探 12 (3成功)"))
+check("结果卡头行翻译（2026-12-06 单行格式）",
+      _head28 == "⚡ full optimization done · total 468 MB · net drop 296 MB (available 62%→71%)", _head28)
 check("三轮启动文案", tr_msg("开始优化（full·三轮）…") == "Start optimization (full · three rounds)…")
 check("轮次节拍文案", tr_msg("第 2/3 轮完成 · 本轮释放 152 MB") == "Round 2/3 done · this round freed 152 MB")
-check("余量聚合行", tr_msg("✓ 其余 21 个进程") == "✓ plus 21 processes")
-check("零结果明示键", tr("没有找到值得清理的进程（全部受保护或无闲置内存）") == "No processes worth cleaning found (all protected or no idle memory)")
 set_language("zh_CN")
 # 接线静态断言（结果卡整卡输出/过程节拍/载荷扩展/旧重复摘要移除）
-check("结果卡整卡输出", "_log_batch(card, to_file=True)" in _gui26_src and "by_freed" in _gui26_src)
+check("结果卡整卡输出（单行，2026-12-06 起不再列进程名单）",
+      "_log_batch(card, to_file=True)" in _gui26_src and "by_freed" not in _gui26_src)
 check("过程节拍接线", "本轮释放" in _eng26_src and "第 {round_idx + 1}/3 轮完成" in _eng26_src)
 check("载荷扩展", '"released": released' in _eng26_src and '"pct0": m0[\'pct\'] if m0 else None' in _eng26_src)
 check("旧重复摘要已移除", "三轮优化合计释放" not in _eng26_src
@@ -1884,11 +1890,12 @@ _txt54 = _g54.log.get("1.0", "end")
 _mg29.winapi.report_event = _rep54
 _mg29.CFG["log_to_file"] = _cfg54
 _root54.destroy()
-check("F54 结果卡分列且合计一致（系统缓存 453 + 进程 15 = 共 468）",
-      "系统缓存 453 MB + 进程 15 MB = 共 468 MB" in _txt54, _txt54.strip().replace("\n", " | ")[:110])
-check("F54 失败项不计入进程释放量、明细仍只列成功项",
-      "chrome.exe" in _txt54 and "7z.exe" in _txt54 and "skip.exe" not in _txt54,
+check("F54 结果卡单行（共优化 + 净下降），2026-12-06 用户定稿",
+      "共优化 468 MB" in _txt54 and "净下降 296 MB" in _txt54
+      and "系统缓存" not in _txt54 and "+ 进程" not in _txt54,
       _txt54.strip().replace("\n", " | ")[:110])
+check("F54 结果卡不再列进程名单（防误读为总数来源）",
+      "chrome.exe" not in _txt54 and "7z.exe" not in _txt54, _txt54.strip().replace("\n", " | ")[:110])
 set_language("en")
 check("F54 英文界面下动态拼接的顿号转半角逗号",
       tr_msg("本次将评估 3 个进程：a.exe、b.exe、c.exe") == "Evaluating 3 processes: a.exe, b.exe, c.exe"
@@ -2781,8 +2788,9 @@ check("CAL bucket_n 含预热期累计（两段换算的计数基础）", _eris9
 _eg47 = _src26("core", "engine.py")
 check("CAL 两段格式接线（预热 200 + 标定 300；旧单段格式移除）",
       "预热 %d/%d · 标定 %d/%d" in _eg47 and "标定中 %d/%d" not in _eg47)
-check("CAL 汇总行净释放接线（如实口径，getattr 防御）",
-      "本轮优化 {" in _eg47 and "净释放 {fmt_label(getattr(self, '_cycle_net_drop_mb', 0.0))}" in _eg47)
+check("CAL 汇总行净释放接线（如实口径，getattr 防御 + 2026-12-06 新版四字段）",
+      "本轮优化 {" in _eg47 and "净下降 {fmt_label(_net_mb)} ({_ret_pct}%)" in _eg47
+      and "硬缺页 {fmt_count(" in _eg47)
 set_language("en")
 _s47en = tr_msg("本轮优化 2.9GB · 净释放 1.2GB · 系统杂项 81")
 set_language("zh_CN")
@@ -3973,7 +3981,7 @@ _sq57 = [0.0]
 def _beta57(a, b):
     _sq57[0] += 0.1
     return _sq57[0]
-_ob57 = _r57.betavariate
+_ob57 = _REAL_BETA57   # P1：同源真函数（原取到桩）
 _r57.betavariate = _beta57
 try:
     _p57.feed(100 << 20)
@@ -4877,7 +4885,8 @@ _cl64 = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file
 check("full 专项：full 趟数下限 6", "max_p = max(max_p, 6)" in _cl64)
 check("full 专项：full 暂停探针", '!= "full" and self.judger.can_probe' in _cl64)
 check("full 专项：L3 收益闸 full 2MB", "(2 << 20) if getattr(self.judger, \"_mode_guard\", \"normal\") == \"full\"" in _cl64)
-check("full 专项：combine full 5 分钟", "300 if (not self._manual_run and" in _cl64)
+check("full/extreme 专项：combine 基准 full 90s / extreme 45s（2026-12-05 优化轮）",
+      "_COMBINE_FULL_INTERVAL = 90" in _cl64 and "_COMBINE_EXTREME_INTERVAL = 45" in _cl64)
 
 _en64 = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core", "engine.py"), encoding="utf-8").read()
 check("回涨播报闸：连续 3 轮进入 / 10 轮恢复 / 600s 冷却",
@@ -5026,14 +5035,156 @@ _src66 = open(__file__, encoding='utf-8').read()
 _sec66 = _re66.findall(r'print\("\\n\[(\d+[a-c]?)\]', _src66)
 _dup66 = sorted({x for x in _sec66 if _sec66.count(x) > 1})
 check("D10-L2.1 段号唯一（无重复标签；乱序段已用 47a/47b/47c 归位）", _dup66 == [], str(_dup66))
-_KNOWN_GAP66 = {"34"}   # 历史缺号：原 [34] 整段已并入 [33]/[35]，编号不复用也不补假段
-check("D10-L2.1 已知缺号表与实现一致（不得新增缺号）",
-      _KNOWN_GAP66 == {"34"} and "34" not in set(_sec66))
-_CNT_BASE66 = 19   # 2026-11-25 实测基线：count(x)==N 形态 19 处（存量保留，新增一律用行为断言/≥）
+# P2/D10-L2.1：原实现是 `_KNOWN_GAP66 == {"34"}` 的字面量自比较（永远为真），实测真实缺号 7 个。
+# 改为「用源码扫出的段号集求差」再与登记表比对——新增缺号、删段都必须在这里登记才会绿。
+_GAP_EXPECT66 = [34, 45, 46, 51, 52, 53, 64]
+_nums66 = sorted({int(x) for x in _sec66 if str(x).isdigit()})
+_gaps66 = [n for n in range(1, (max(_nums66) if _nums66 else 0) + 1) if n not in set(_nums66)]
+check("D10-L2.1 已知缺号表与实现一致（不得新增缺号）", _gaps66 == _GAP_EXPECT66, str(_gaps66))
+_CNT_BASE66 = 17   # 2026-12-04 实测基线（原写 19 留了 2 条余量；本值即当前真实处数）
 _n_eq66 = len(_re66.findall(r'count\([^)]*\)\s*==\s*\d+', _src66))
 check("D10-L5.1 文本计数断言不增长（棘轮 ≤ %d）" % _CNT_BASE66, _n_eq66 <= _CNT_BASE66, str(_n_eq66))
 
 with open(__file__, encoding='utf-8') as fh: cnt=len(re.findall(r'^\s*check\(',fh.read(),re.MULTILINE))
+print("\n[66] 2026-12-04 第 5 段修复守卫（翻译口径 / 排行令牌 / 池复用 / 缓存基线 / 先验身份）")
+_gui66 = _src47("memwise_gui.py"); _cl66 = _src47("core/cleaner.py")
+_sn66 = _src47("core/sniffer.py"); _pr66 = _src47("core/prior.py"); _i18s66 = _src47("core/i18n.py")
+_i18g66 = __import__("core.i18n", fromlist=["i18n"])
+_lang66 = _i18g66.get_language()
+try:
+    _i18g66.set_language("en")
+    _bare66 = _i18g66.tr("清理强度：低→高")
+    check("D8-L1.1 强度串整词翻译（裸串无中文残留）",
+          not any("\u4e00" <= c <= "\u9fff" for c in _bare66), _bare66)
+    _punc66 = _i18g66.tr_msg("Update Failed：internal error")
+    check("D8-L1.2 英文态全角冒号已归一", "：" not in _punc66, _punc66)
+finally:
+    _i18g66.set_language(_lang66)
+check("D8-L2.1 排行刷新不依赖宿主代际",
+      '_rank_gen != getattr(self, "_host_gen"' not in _gui66)
+check("D8-L2.2 消息泵入口续期（不再只在 finally 续期）",
+      "_poll_id = self.root.after(" in _gui66 and "P2/D8-L2.2" in _gui66)
+check("D8-L4.1 退出链整段兜底", "P2/D8-L4.1" in _gui66 and "退出时保存状态失败" in _gui66)
+check("D5-L5.1 清扫池复用（不得每轮新建 ThreadPoolExecutor）",
+      "ThreadPoolExecutor(max_workers=self._max_workers) as ex" not in _cl66 and "_sweep_executor" in _cl66)
+import re as _re66b
+check("D6-L3.1 路径缓存裁剪保留 CPU 基线",
+      _re66b.search(r"_path_cache\.pop\(pid, None\)\s*\n\s*self\._prev_times\.pop", _sn66) is None)
+check("D4-L4.1 先验缓存带学习器身份", "id(profiles)" in _pr66)
+
+# D3-L3.1：按价值保留（用户裁定「保留最有价值的算法」）
+_lr66c = PareLearner()
+def _mk66(nm, samples, eff_mb, fb, age):
+    _p = _lr66c.get(nm)
+    _p.samples_total = samples
+    _p.kalman.x_freed = eff_mb << 20
+    _p.ok_cnt = fb
+    _p.last_seen = time.time() - age
+_mk66("keep_best.exe", 10, 5, 3, 10)     # 有收益且有样本 ⇒ 最高价值层
+_mk66("keep_mid.exe", 8, 0, 1, 20)       # 有样本
+_mk66("keep_low.exe", 3, 0, 0, 30)       # 少量样本
+_mk66("drop_a.exe", 0, 0, 0, 100)        # 几乎无数据（较新）
+_mk66("drop_b.exe", 1, 0, 0, 200)        # 几乎无数据（更旧，先淘汰）
+_d66 = _lr66c.prune_profiles(limit=3)
+check("D3-L3.1 裁剪按价值保序（有收益/有样本优先，旧的无数据先淘汰）",
+      _d66 == 2 and set(_lr66c.profiles) == {"keep_best.exe", "keep_mid.exe", "keep_low.exe"},
+      "%s %s" % (_d66, sorted(_lr66c.profiles)))
+print("\n[67] 2026-12-05 优化轮：combine 加频与空转保护")
+import core.cleaner as _cm67
+class _J67:
+    cfg = {"never": [], "game_processes": [], "clean_passes": 4, "efis_params": {}}
+    game_mode = False
+_c67 = _cm67.PareCleaner(_J67())
+_c67._last_mode = "extreme"
+check("combine 基准：extreme 45s", _c67._combine_base_interval() == 45, str(_c67._combine_base_interval()))
+_c67._last_mode = "full"
+check("combine 基准：full 90s（原 300s）", _c67._combine_base_interval() == 90)
+_c67._last_mode = "deep"
+check("combine 基准：非 full/extreme 保持 900s", _c67._combine_base_interval() == 900)
+# 时间门：61s 时 extreme 可合、full 不可合；121s 时 full 可合
+_c67._last_mode = "extreme"; _c67._combine_backoff = 0; _c67._combine_last_pages = 500
+_c67._combine_last = time.time() - 61
+check("combine 时间门：extreme 61s 可合（修倒挂）", _c67._combine_eligible() is True)
+_c67._last_mode = "full"; _c67._combine_last = time.time() - 61
+check("combine 时间门：full 61s 不可合", _c67._combine_eligible() is False)
+_c67._combine_last = time.time() - 121
+_c67._combine_last = time.time() - 91
+check("combine 时间门：full 91s 可合", _c67._combine_eligible() is True)
+# 空转保护：上一轮几乎没页 + 内存宽裕 ⇒ 跳过；有页或内存吃紧 ⇒ 放行
+class _Stub67:
+    @staticmethod
+    def get_memory_status(): return {"total": 100, "avail": 80}
+class _Stub67b:
+    @staticmethod
+    def get_memory_status(): return {"total": 100, "avail": 20}
+_real67 = _cm67.winapi
+try:
+    _cm67.winapi = _Stub67
+    _c67._combine_last_pages = 5; _c67._combine_last = time.time() - 200; _c67._combine_backoff = 0
+    check("combine 空转保护：无页+宽裕 ⇒ 跳过", _c67._combine_eligible() is False)
+    _c67._combine_last_pages = 500
+    check("combine 空转保护：有页 ⇒ 放行", _c67._combine_eligible() is True)
+    _c67._combine_last_pages = 5
+    _cm67.winapi = _Stub67b
+    check("combine 空转保护：内存吃紧 ⇒ 放行（当轮判定不锁死）", _c67._combine_eligible() is True)
+finally:
+    _cm67.winapi = _real67
+# 记账：成功回落到基准、失败退避起点 600s
+_c67._last_mode = "extreme"; _c67._combine_backoff = 0
+_c67._note_combine_result(True, 500, 300)
+check("combine 记账：成功后 backoff 回到基准 45s", _c67._combine_backoff == 45, str(_c67._combine_backoff))
+check("combine 记账：记录上轮页数", _c67._combine_last_pages == 500)
+_c67._note_combine_result(False, 0, 300)
+check("combine 记账：失败退避起点 600s（原 1800s）", _c67._combine_backoff >= 600, str(_c67._combine_backoff))
+check("ERIS 降档词条改为「效率较低」且中英同步",
+      "⚠效率较低" in _i18s66 and "⚠ Abnormal efficiency" not in _i18s66)
+check("ERIS 不得私加空闲轮分支（口径不动）", "本轮几乎无可整理对象" not in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core", "engine.py"), encoding="utf-8").read())
+
+print("\n[68] 2026-12-06 _MEI 解包残留清扫（改名存活测试）")
+import core.engine as _eg68, tempfile as _tf68, shutil as _sh68
+_d68 = _tf68.mkdtemp(prefix="mei68_")
+_old68 = os.path.join(_d68, "_MEI12345678"); os.makedirs(_old68)
+open(os.path.join(_old68, "f.txt"), "w").write("x" * 2000)
+os.utime(_old68, (time.time() - 30 * 86400,) * 2)
+_fresh68 = os.path.join(_d68, "_MEI11112222"); os.makedirs(_fresh68)
+_other68 = os.path.join(_d68, "notmei_123"); os.makedirs(_other68)
+os.utime(_other68, (time.time() - 30 * 86400,) * 2)
+_rm68, _sk68, _fr68 = _eg68.sweep_stale_mei_dirs(temp_dir=_d68, max_dirs=10)
+check("_MEI 清扫：删除陈旧的 _MEI 目录", _rm68 == 1 and not os.path.exists(_old68), str(_rm68))
+check("_MEI 清扫：保留新鲜目录（可能在用）", os.path.exists(_fresh68))
+check("_MEI 清扫：不碰非 _MEI 形态目录", os.path.exists(_other68))
+check("_MEI 清扫：统计释放字节", _fr68 > 0, str(_fr68))
+_sh68.rmtree(_d68, ignore_errors=True)
+
+print("\n[69] 2026-12-06 英文适配审计（周期行/结果卡/收割异常/上限失败原因）")
+_msgs69 = [
+    "本轮优化 2.2GB · 净下降 296MB (13%) · 硬缺页 12.3k · 试探 12 (3成功)",
+    "⚡ full 优化完成 · 共优化 604 MB · 净下降 163 MB（可用 40%→39%）",
+    "harvest 超时(30s)·跳过本轮诊断",
+    "上轮 harvest 未完成 · 本轮跳过收割",
+    "harvest 连续 2 次超时 · 已放弃挂起任务并重置",
+    "⛨ 工作集硬上限设置失败（权限不足）：x.exe",
+    "⛨ 工作集硬上限设置失败（上限低于安全下限（256MB））：x.exe",
+]
+_lang69 = _i18g66.get_language()
+try:
+    _i18g66.set_language("en")
+    _bad69 = [tr_msg(m) for m in _msgs69 if any("\u4e00" <= c <= "\u9fff" for c in tr_msg(m))]
+    check("英文态：本轮新增/改写的用户可见消息零中文", not _bad69, str(_bad69[:2]))
+finally:
+    _i18g66.set_language(_lang69)
+print("\n[70] 2026-12-06 托盘退出需点两次（右键双事件/菜单重入）")
+_gui70 = _src47("memwise_gui.py")
+check("托盘右键源端去抖（0x205 与 0x7B 只认一次）",
+      "_last_tray_right" in _gui70 and "0.4" in _gui70 and "0x007B" in _gui70)
+check("托盘菜单重入保护", "_tray_menu_open" in _gui70)
+check("退出期屏蔽托盘动作", "self._exiting = True" in _gui70 and "_exiting" in _gui70)
+print("\n[71] 2026-12-07 T1 追加硬缺页短标签（文件日志可查代价）")
+_eng71 = _src47("core/engine.py")
+_sch71 = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "log-schema.md"), encoding="utf-8").read()
+check("T1 模式段追加 _f<硬缺页>（仅 >0，高压缩）",
+      '_mseg += "_f%d" % _pf_n' in _eng71 and "_cycle_pf" in _eng71)
+check("日志规范同步记录 _f 字段", "_f<硬缺页次数>" in _sch71)
 print(f"\n{'='*40}")
 if errors:
     print(f"FAIL: {len(errors)}")

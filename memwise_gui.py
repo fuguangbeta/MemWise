@@ -1006,6 +1006,7 @@ _orig_wndproc = None
 # 改为有界队列：wndproc 只 append（零 Tk 调用），由 Tk 轮询器逐个消费。
 import collections as _collections
 _tray_queue = _collections.deque(maxlen=16)
+_last_tray_right = 0.0   # 右键事件去抖（部分 Shell 会连发 0x205 与 0x7B，见 wndproc 注释）
 
 WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_void_p, w.HANDLE, w.UINT, ctypes.c_void_p, ctypes.c_void_p)
 
@@ -1060,7 +1061,7 @@ def _relaunch_elevated():
 @WNDPROC
 def _wnd_proc(hwnd, msg, wp, lp):
     """Win32 窗口过程回调 — 零 Tkinter 调用，仅把动作压入 _tray_queue"""
-    global _gui_ref
+    global _gui_ref, _last_tray_right
     try:
         # 系统关机确认阶段（WM_ENDSESSION）：立即删除 watchdog.json，防止看门狗误判并报错弹窗。
         # 不在询问阶段（WM_QUERYENDSESSION）删除——关机可能被其他程序取消，删早会使看门狗失效
@@ -1084,7 +1085,14 @@ def _wnd_proc(hwnd, msg, wp, lp):
             if ev in (0x202, 0x203):
                 _tray_queue.append('left')
             elif ev in (0x205, 0x007B):
-                _tray_queue.append('right')
+                # 2026-12-06 修复：部分 Shell 对一次右键会先后投递 WM_RBUTTONUP(0x205) 与
+                # WM_CONTEXTMENU(0x7B) ⇒ 队列里两条 'right'。第一条打开菜单、点「退出」后
+                # _do_exit 的关机式收尾尚未结束，泵又弹出第二条菜单（表现为「要点两次退出」）。
+                # 与左键 _show_window 的 0.3s 去抖同思路：源端 400ms 内只认一次右键。
+                _now = time.time()
+                if _now - _last_tray_right >= 0.4:
+                    _last_tray_right = _now
+                    _tray_queue.append('right')
             return 0
         if msg == WM_HOTKEY and wp == HOTKEY_ID and _gui_ref is not None:
             _tray_queue.append('hotkey')
@@ -1718,9 +1726,12 @@ class MemWiseGUI:
             pass
 
     def _show_tray_menu(self):
-        """右键托盘菜单 — Win32 原生弹出菜单"""
+        """右键托盘菜单 — Win32 原生弹出菜单（带重入保护：菜单已开时不再开第二个）"""
         if not self.root.winfo_exists():
             return
+        if getattr(self, "_tray_menu_open", False):
+            return
+        self._tray_menu_open = True
         try:
             import ctypes, ctypes.wintypes as wt
             um = ctypes.windll.user32
@@ -1761,6 +1772,8 @@ class MemWiseGUI:
                 self.root.after(50, self._do_exit)
         except Exception:
             pass
+        finally:
+            self._tray_menu_open = False
 
     def _show_window(self):
         """恢复主窗口（2026-11-20 UI 批）：先构建、后显示；首个可见帧即最终内容 + 零态图表。"""
@@ -2325,7 +2338,12 @@ class MemWiseGUI:
             if not win.winfo_exists():
                 return
             if not win.winfo_ismapped():
-                self.root.after(160, lambda: self._apply_icon(win))
+                # P2/D6-L4.2：重试必须有上限。宿主窗口只 withdraw 不销毁 ⇒ winfo_exists 恒真，
+                # 无上限自递归会在「映射前被关掉」的弹窗上留下永不停止的 160ms 定时器。
+                _n_icon = int(getattr(win, "_mw_icon_retry", 0)) + 1
+                if _n_icon > 20:
+                    return
+                win._mw_icon_retry = _n_icon
                 return
             wid = int(win.winfo_id())
             if not hasattr(self, '_dlg_icon_sml'):
@@ -3532,7 +3550,9 @@ class MemWiseGUI:
         if self._focus_dialog("rank"):
             return
         win = self._host_win()
-        _rank_gen = self._host_gen
+        # P1/D8-L2.1：排行刷新用专用令牌，不再用宿主复用计数（_host_gen 每开一个子窗就 +1）
+        self._rank_tok = getattr(self, "_rank_tok", 0) + 1
+        _rank_gen = self._rank_tok
         self._dlgs["rank"] = win
         win.withdraw()  # 先隐藏，构建完成居中后一次显示
         self._apply_icon(win)
@@ -3651,7 +3671,7 @@ class MemWiseGUI:
 
         def _refresh():
             nonlocal _first_refresh, _cur_hover
-            if _rank_gen != getattr(self, "_host_gen", 0) or not tree.winfo_exists():
+            if _rank_gen != getattr(self, "_rank_tok", 0) or not tree.winfo_exists():
                 return
             if not win.winfo_exists():
                 return
@@ -4766,10 +4786,22 @@ class MemWiseGUI:
         return res["go"]
 
     def _poll_msg_queue(self):
+        # P2/D8-L2.2：先续期再处理——原续期在 finally，处理器开模态（wait_window）时泵会停摆数秒。
+        try:
+            _poll_prev = getattr(self, "_poll_id", None)
+            if _poll_prev is not None:
+                self.root.after_cancel(_poll_prev)
+        except Exception:
+            pass
+        try:
+            self._poll_id = self.root.after(
+                100 if getattr(self, "_upd_downloading", False) else 250, self._poll_msg_queue)
+        except Exception:
+            self._poll_id = None
         # ── 托盘事件 — 从 wndproc 标志安全分发（零 Tkinter 调用于 wndproc）──
         try:
             action = _tray_queue.popleft() if _tray_queue else None
-            if action is not None:
+            if action is not None and not getattr(self, "_exiting", False):
                 if action == 'left':
                     self._on_tray_left_click()
                 elif action == 'right':
@@ -4818,8 +4850,8 @@ class MemWiseGUI:
         except Exception:
             import traceback; traceback.print_exc(file=_ERR)
         finally:
-            # P27：空闲 250ms（下载中 100ms）——减少 10Hz 常驻唤醒，UI 响应仍 ≤0.25s
-            self.root.after(100 if getattr(self, "_upd_downloading", False) else 250, self._poll_msg_queue)
+            # 续期已在函数入口完成（P2/D8-L2.2）；此处不再排下一次，避免双链。
+            pass
 
     def _upd_learned(self):
         self.lbl_lr.config(text=tr("已学习: ") + str(len(self.learner.profiles)))
@@ -5687,21 +5719,11 @@ class MemWiseGUI:
         # 自食（实测 10 个名字最终只剩 1-2 个可见），整卡输出名单恒完整；
         # 名单按单进程释放量降序取头部（用户最关心谁被清得最多）+ 余量聚合行
         pct_str = f"（可用 {p0}%→{p1}%）" if p0 is not None and p1 is not None else ""
-        # 释放量拆解（2026-09-11 用户定稿）：系统缓存与进程分列再给合计——否则第一行的大数字
-        # 会被读成"下面这几条进程清出来的"，而系统缓存通道（待机/文件缓存等）才是大头。
-        # 进程部分 = Layer2 成功项释放量求和，其余归系统级通道；两者之和恒等于 released。
-        _proc_mb = min(released, sum(t[2] for t in result.get("layer2", []) if t[1]) / (1 << 20))
-        _sys_mb = max(0.0, released - _proc_mb)
-        card = [f"⚡ {result.get('mode', '')} 优化完成 · 系统缓存 {_sys_mb:.0f} MB"
-                f" + 进程 {_proc_mb:.0f} MB = 共 {released:.0f} MB"
+        # 2026-12-06 用户定稿：结果卡只报「共优化 + 净下降(可用变化)」一行。
+        # 原「系统缓存 X + 进程 Y = 共 Z」是两条不同口径的毛额相加，易被当成精确账；
+        # 原逐进程名单会让人把那几条当成总数来源——两者一并删除（明细见文件日志 C 行与学习日志）。
+        card = [f"⚡ {result.get('mode', '')} 优化完成 · 共优化 {released:.0f} MB"
                 f" · 净下降 {net / (1 << 20):.0f} MB{pct_str}"]
-        by_freed = sorted(trimmed, key=lambda t: -t[2])
-        for snap, _ok, freed, _reason in by_freed[:4]:
-            card.append(f"  ✓ {snap.name} (PID={snap.pid}) {freed / (1 << 20):.0f} MB")
-        if len(by_freed) > 4:
-            card.append(f"其余 {len(by_freed) - 4} 个进程")
-        elif not by_freed:
-            card.append("没有找到值得清理的进程（全部受保护或无闲置内存）")
         self._log_batch(card, to_file=True)
         # 统计栏始终显示程序运行以来累计总量
         winapi.report_event("MemWise", tr_msg(f"GUI 优化: {s['freed_mb']}MB 释放, {len(trimmed)} 进程"))
@@ -5874,19 +5896,34 @@ class MemWiseGUI:
             pass
 
     def _do_exit(self):
-        """直接退出（无确认）"""
+        """直接退出（无确认）；整链 try/finally，任一步异常都不得阻断落盘与关窗。"""
+        self._exiting = True   # 置位后消息泵不再分发托盘动作（防退出期间又弹一次菜单）
         _log_write("系统", "程序退出")
         # 通知看门狗正常退出
         remove_watchdog()
         try: winapi.tray_remove(self.root.winfo_id(), TRAY_UID)
         except Exception:
             pass
-        # 引擎收尾：停止守护 + cleaner/harvest 池 + 状态落盘（learner + ERIS）
-        self.engine.shutdown()
-        _save_cfg()
-        self.engine.save_state()
-        self._stop_mem_bar()
-        self.root.destroy()
+        # P2/D8-L4.1：引擎收尾/落盘/关窗逐段兜底（原实现裸调 shutdown，抛错则后续全不执行）
+        try:
+            try:
+                self.engine.shutdown()
+            except Exception as _e:
+                _log_write("异常", "退出时停止引擎失败（继续落盘）：%r" % (_e,))
+            try:
+                _save_cfg()
+            except Exception as _e:
+                _log_write("异常", "退出时保存配置失败：%r" % (_e,))
+            try:
+                self.engine.save_state()
+            except Exception as _e:
+                _log_write("异常", "退出时保存状态失败：%r" % (_e,))
+            try:
+                self._stop_mem_bar()
+            except Exception:
+                pass
+        finally:
+            self.root.destroy()
 
     def _fade_root_in(self, on_done=None):
         try:

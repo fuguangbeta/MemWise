@@ -71,6 +71,61 @@ def _check_writable():
     return False
 
 
+def sweep_stale_mei_dirs(temp_dir=None, max_dirs=20, min_age_hours=24 * 7):
+    """清扫 PyInstaller onefile 的解包残留目录（形如 _MEI<数字>）。
+
+    背景：每次启动都会在 %TEMP% 解包一个 _MEI 目录，正常退出由引导器删除；
+    **强制结束/崩溃会留下**（本机 2026-12-06 实测：770 个目录 / 389.6 MB，最老可追到 8 月）。
+
+    安全约束（缺一不可）：
+    1. 只处理 `%TEMP%` 下名字匹配 `_MEI` + 纯数字的**目录**，其它一概不碰；
+    2. 只处理 mtime 早于 min_age_hours 的（默认 7 天）；
+    3. **先做改名存活测试**：改名失败 ⇒ 仍有进程占用（正在运行的应用），跳过；
+    4. 每次最多 max_dirs 个，由调用方放进 daemon 线程，不阻塞启动。
+    返回 (已删个数, 跳过个数, 释放字节)。"""
+    import re as _re, shutil as _sh, glob as _glob, time as _time
+    base = temp_dir or os.environ.get("TEMP") or os.environ.get("TMP")
+    if not base or not os.path.isdir(base):
+        return 0, 0, 0
+    pat = _re.compile(r"^_MEI\d+$")
+    cutoff = _time.time() - max(1, int(min_age_hours)) * 3600
+    removed = skipped = freed = 0
+    for _d in _glob.glob(os.path.join(base, "_MEI*"))[:max_dirs * 10]:
+        if removed >= max_dirs:
+            break
+        try:
+            if not os.path.isdir(_d) or not pat.match(os.path.basename(_d)):
+                continue
+            if os.path.getmtime(_d) >= cutoff:
+                continue
+        except Exception:
+            continue
+        _tmp = _d + ".del.%d" % os.getpid()
+        try:
+            os.rename(_d, _tmp)      # 存活测试：用中的目录会被系统拒绝（共享冲突）
+        except Exception:
+            skipped += 1             # 正在运行的应用，原样保留
+            continue
+        try:
+            _sz = 0
+            for _root, _dirs, _files in os.walk(_tmp):
+                for _f in _files:
+                    try:
+                        _sz += os.path.getsize(os.path.join(_root, _f))
+                    except Exception:
+                        pass
+            _sh.rmtree(_tmp, ignore_errors=True)
+            removed += 1
+            freed += _sz
+        except Exception:
+            try:
+                os.rename(_tmp, _d)  # 删除失败则还原名字
+            except Exception:
+                pass
+            skipped += 1
+    return removed, skipped, freed
+
+
 def init_runtime():
     """进程级初始化：DPI 感知 + 数据/配置目录预建 + 旧根目录数据一次性迁移 + 可写性哨兵。
     必须在任何状态文件读写之前调用（GUI __init__ 首行 / CLI main 首段）；幂等。
@@ -87,6 +142,11 @@ def init_runtime():
     _migrate_runtime_data()
     _migrate_state_location()   # 3.1：旧分叉位置 → <base>/data（失败自动回退旧目录）
     _cleanup_stale_tmp()
+    # onefile 解包残留清扫（2026-12-06）：daemon 线程，不阻塞启动；只删「改名测试通过」的 7 天以上目录
+    try:
+        threading.Thread(target=sweep_stale_mei_dirs, daemon=True).start()
+    except Exception:
+        pass
     # 2026-11-25 审查 D6-L4.1：上次清理若在"钳制全系统文件缓存上限"期间被杀，这里补救
     try:
         _fc_hit, _fc_ok = winapi.fix_file_cache_clamp_on_startup()
@@ -1729,8 +1789,20 @@ class MemWiseEngine:
                     result = None
                     try:
                         result = harvest_future.result(timeout=30)
+                        self._harvest_timeouts = 0   # 成功即清零（P2/D5-L4.1）
                     except concurrent.futures.TimeoutError:
-                        self._pending_harvest = harvest_future  # 下轮开头继续等，不叠加
+                        # P2/D5-L4.1：连续 2 次超时 ⇒ 丢弃挂起任务并明确记录，避免永久半卡、轮轮跳过收割
+                        _to_n = int(getattr(self, "_harvest_timeouts", 0)) + 1
+                        self._harvest_timeouts = _to_n
+                        if _to_n >= 2:
+                            self._pending_harvest = None
+                            self._cycle_log_groups.append(["harvest 连续 2 次超时 · 已放弃挂起任务并重置"])
+                            try:
+                                _event_log("harvest 连续 2 次超时，已丢弃挂起任务；下一轮恢复完整收割")
+                            except Exception:
+                                pass
+                        else:
+                            self._pending_harvest = harvest_future  # 下轮开头继续等，不叠加
                         result = {"mode": mode, "aggressiveness": agg, "layer2": [], "probe": [],
                                   "net_freed": 0, "_partial": True}
                         self._cycle_log_groups.append(["harvest 超时(30s)·跳过本轮诊断"])
@@ -1916,6 +1988,16 @@ class MemWiseEngine:
                         pass
                     self.judger.purge_expired()
                     self._save_learner()
+                    # P2/D3-L3.1（2026-12-05 用户裁定：保留最有价值的算法）：超过上限时由 learner 按
+                    # 价值分层裁剪（有收益且有样本 > 有样本/收益 > 少量样本 > 几乎无数据；同层先淘汰
+                    # 反馈少、最近未见者）。此处只留痕，不在引擎侧删数据。
+                    try:
+                        _pr = int(getattr(self.learner, "last_prune_dropped", 0) or 0)
+                        if _pr:
+                            _log_write("诊断", "画像超上限：按价值裁剪 %d 个（保留有收益/有样本者，余 %d）"
+                                       % (_pr, len(self.learner.profiles)))
+                    except Exception:
+                        pass
                     self._save_eris_state()  # ERIS 分位数窗随周期保存：运行中崩溃（watchdog 重启）不丢
                 trimmed = [(snap, ok, freed, reason) for snap, ok, freed, reason in l2_results if ok]
                 failed = [r for r in l2_results if not r[1]]
@@ -2058,9 +2140,12 @@ class MemWiseEngine:
                     self._last_agg_peak = agg_peak
                     self._last_deep_triggered = deep_triggered
                 # 周期汇总：文件侧由 [清理] 直写（毫秒时间戳+独立类别）；GUI 仅显示不重复落盘
-                summary_line = (f"本轮优化 {fmt_label(cycle_freed)} · 净释放 {fmt_label(getattr(self, '_cycle_net_drop_mb', 0.0))} · "
-                                f"系统杂项 {fmt_count(cycle_standby)} · "
-                                f"整理 {fmt_count(self._cycle_trimmed)} 进程 · "
+                # 2026-12-06 用户定稿：只留「优化量 / 净下降(占比) / 硬缺页 / 试探」四项；
+                # 系统杂项与整理进程数移出面板（统计面板与文件日志仍有）。占比 = 净释放 ÷ 本轮优化。
+                _net_mb = float(getattr(self, "_cycle_net_drop_mb", 0.0) or 0.0)
+                _ret_pct = int(round(_net_mb / cycle_freed * 100)) if cycle_freed > 0 else 0
+                summary_line = (f"本轮优化 {fmt_label(cycle_freed)} · 净下降 {fmt_label(_net_mb)} ({_ret_pct}%) · "
+                                f"硬缺页 {fmt_count(int(getattr(self, "_cycle_pf", 0) or 0))} · "
                                 f"试探 {len(probe_results)} ({probe_ok}成功)")
                 # 模式切换标注（2026-09-11 用户定稿 + 当晚措辞修正）：只在与上一周期模式不同时，把
                 # 「 · 后续模式：xx→xx」追加到**当行**日常字段末尾——用"后续模式"明确表示**下一周期起**
@@ -2429,6 +2514,10 @@ class MemWiseEngine:
                         int(_dl.get("ws_sweep_no_effect", 0)), int(_dl.get("ws_sweep_denied", 0)))
                 if _dl["combine_pages"] > 0:
                     _mseg += "_c%d" % _dl["combine_pages"]
+                # 2026-12-07：硬缺页写进文件日志（用户要求；高压缩：只在 >0 时追加 8 字符内短标签）
+                _pf_n = int(getattr(self, "_cycle_pf", 0) or 0)
+                if _pf_n > 0:
+                    _mseg += "_f%d" % _pf_n
                 if _dl["full_rebound_cand"] > 0:
                     _mseg += "_r%dh%d" % (_dl["full_rebound_cand"], _dl["full_rebound_hits"])
                 if _dl["extra_harvests"] > 0:
@@ -2599,7 +2688,7 @@ class MemWiseEngine:
                 j = E.pick_factor(scores, prev_scores, False, avoid=_avoid)
                 if j is None:
                     j = min(range(5), key=lambda i: scores[i])
-                factors = [E.DIM_WORDS[j][1], "⚠效率异常"]
+                factors = [E.DIM_WORDS[j][1], "⚠效率较低"]   # 2026-12-05：仅改表述（原「效率异常」），评分口径不动
                 self._eris_last_word = (j, False)
                 trend_val = -99
             else:

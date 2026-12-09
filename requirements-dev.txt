@@ -1,0 +1,2 @@
+# 开发/测试依赖（运行 exe 不需要：PyYAML 已隐式打进 exe）
+PyYAML>=6.0

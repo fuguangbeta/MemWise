@@ -6,11 +6,11 @@
 
 ## 0. 启动门
 
-进入项目：先调用 `skill("memwise")`，再读 `workstate.md`；预热轮按 `session-protocols` 例外。任务篇目由下表路由，按需读，不通读全库。
+进入项目：先调用 `skill("memwise")`，再读 `workstate.md`；随后读 `.dsh-mounts/handoff.md`（若存在，单次会话接力条）。预热轮按 `session-protocols` 例外。任务篇目由下表路由，按需读，不通读全库。多智能体协作按 `session-protocols` §五（子代理只读、产物落 `.dsh-mounts/review/_parts/`、lead 唯一写者）。
 
 ## 📚 知识库索引（14 篇 + MEMORY.md）
 
-新窗口顺序：`skill` → workstate → memory-writing-rules → red-lines → session-protocols + project-overview → 按任务取用。
+新窗口顺序：`skill` → workstate → handoff → memory-writing-rules → red-lines → session-protocols + project-overview → 按任务取用。
 
 | 文件 | 何时读 |
 |---|---|

@@ -63,7 +63,8 @@ class HierarchicalPrior:
             return 0.35  # 未知类别 → 默认
         import time as _t
         _now = _t.time()
-        _hit = cls._cat_cache.get(cat)
+        _ck = (cat, id(profiles))   # P2/D4-L4.1：缓存键含学习器身份，防跨实例复用先验
+        _hit = cls._cat_cache.get(_ck)
         if _hit and _now - _hit[0] < cls._CACHE_TTL:
             return _hit[1]
 
@@ -77,7 +78,7 @@ class HierarchicalPrior:
 
         _val = (sum(peers) / len(peers)) if len(peers) >= 3 else 0.35
         try:
-            cls._cat_cache[cat] = (_now, _val)
+            cls._cat_cache[_ck] = (_now, _val)
         except Exception:
             pass
         return _val

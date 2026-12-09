@@ -46,8 +46,15 @@ COMPOSITE_WS_SCALE = int((500 << 20) * _S)      # 复合评分：WS 归一尺度
 # 用于对照/排障：每进程一趟、跳 Layer3/回弹、候选前 K。normal/deep/full 恒不降级。
 LITE_TOP_K = 48            # 轻量轮候选上限（实测前 25%≈46 个进程占 96.7% 释放量）
 
-# full 专用收尾/页合并（不进入 normal/deep/gap/游戏）
-_COMBINE_MIN_INTERVAL = 900       # 非 full 默认 15 分钟；full 由 _combine_eligible 用 300s（5 分钟）
+# full/extreme 专用收尾/页合并（不进入 normal/deep/gap/游戏）
+# 2026-12-05 优化轮实测（三轮 60s 间隔）：每轮仍有 70–78MB 页可合、占用降 50–70MB 且 60s 只回涨 4MB，
+# 单次 0.47–0.53s ⇒ 原「full 300s / extreme 走 else 取 900s」把收益饿死，且 extreme 反而比 full 更宽松（倒挂）。
+_COMBINE_MIN_INTERVAL = 900       # 非 full/extreme（兜底）：15 分钟
+_COMBINE_FULL_INTERVAL = 90       # full：90s（2026-12-05 用户要求再提一档；原 300s→120s→90s）
+_COMBINE_EXTREME_INTERVAL = 45    # extreme：45s（修倒挂；极限模式本就接受额外开销）
+_COMBINE_NOGAIN_BACKOFF = 600     # 无收益退避起点：600s（原 1800s；实测第二轮仍有 71MB 可合）
+_COMBINE_NOGAIN_PAGES = 20        # 上一轮合并页数低于此值且内存宽裕 ⇒ 视为空转，退避
+_COMBINE_NOGAIN_AVAIL = 0.70      # 「内存宽裕」阈值：可用率 > 70%
 _COMBINE_MAX_BACKOFF = 3600       # 无收益/失败最大退避 1 小时
 
 # ── 重系统操作择时门（2026-11-11）──
@@ -99,6 +106,8 @@ class PareCleaner:
         self._max_workers = min(os.cpu_count() or 2, 8)
         self._probe_executor = concurrent.futures.ThreadPoolExecutor(max_workers=self._max_workers, thread_name_prefix="memwise-probe")
         self._trim_executor = concurrent.futures.ThreadPoolExecutor(max_workers=self._max_workers, thread_name_prefix="memwise-trim")
+        # P2/D5-L5.1：清扫池改为**惰性创建一次并复用**（原实现每轮 with 新建 8 线程，峰值叠加到 24+）
+        self._sweep_executor = None
         self.stats = {
             "standby": 0, "modified": 0, "filecache": 0,
             "ws_trim": 0, "probe": 0,
@@ -188,6 +197,12 @@ class PareCleaner:
         """安全关闭线程池"""
         self._probe_executor.shutdown(wait=False)
         self._trim_executor.shutdown(wait=False)
+        if getattr(self, "_sweep_executor", None) is not None:
+            try:
+                self._sweep_executor.shutdown(wait=False)
+            except Exception:
+                pass
+            self._sweep_executor = None
 
     # ── Layer 1: 系统级清理 ──
 
@@ -391,29 +406,63 @@ class PareCleaner:
         """周期结束：清周期判定状态（下一周期由 begin_cycle 重新判定）。"""
         self._in_cycle = False
 
+    def _combine_base_interval(self):
+        """该模式的 combine 基准间隔（秒）：extreme 60 / full 120 / 其他 900。
+        2026-12-05：原实现只认 full（300s），extreme 落进 else 取 900s —— 越激进的模式反而越宽松。"""
+        _m = getattr(self, "_last_mode", None) or "normal"
+        if _m == "extreme":
+            return _COMBINE_EXTREME_INTERVAL
+        if _m == "full":
+            return _COMBINE_FULL_INTERVAL
+        return _COMBINE_MIN_INTERVAL
+
     def _combine_eligible(self):
-        """combine 只由 full 收尾调用（与六项开关解耦）；节流/退避，避免每周期全系统扫描。"""
+        """combine 只由 full/extreme 收尾调用（与六项开关解耦）；节流/退避，避免每周期全系统扫描。"""
         if os.environ.get("MEMWISE_DISABLE_COMBINE") == "1":
             return False
         if self.game_mode or self._lite:
             return False
         now = time.time()
         gap = now - self._combine_last
-        _base = 300 if (not self._manual_run and (getattr(self, "_last_mode", None) or "normal") == "full") else _COMBINE_MIN_INTERVAL
-        floor = 60 if self._manual_run else max(_base, self._combine_backoff)
-        return gap >= floor
+        _base = 60 if self._manual_run else self._combine_base_interval()
+        floor = max(_base, self._combine_backoff)
+        if gap < floor:
+            return False
+        # 空转保护（2026-12-05）：上一轮几乎没合并到页 + 内存宽裕 ⇒ 本轮跳过，退避到 NOGAIN_BACKOFF。
+        # 只挡「确实没活干」的情形；内存一旦吃紧立刻恢复正常频率（合并此时最有价值）。
+        try:
+            _last_pages = int(getattr(self, "_combine_last_pages", 0) or 0)
+        except Exception:
+            _last_pages = 0
+        # 只做**当轮判断、不落长期状态**：内存一旦吃紧（avail ≤ 70%）立刻恢复正常频率——
+        # 合并最值钱的时刻正是压力上来的时候，不能被一次空转锁死十分钟。
+        if (getattr(self, "_combine_last_pages", None) is not None
+                and _last_pages < _COMBINE_NOGAIN_PAGES):
+            _avail_frac = 0.0
+            try:
+                _m = winapi.get_memory_status() or {}
+                _tot, _av = float(_m.get("total") or 0), float(_m.get("avail") or 0)
+                _avail_frac = (_av / _tot) if _tot > 0 else 0.0
+            except Exception:
+                _avail_frac = 0.0
+            if _avail_frac > _COMBINE_NOGAIN_AVAIL:
+                self._combine_skipped = getattr(self, "_combine_skipped", 0) + 1
+                return False
+        return True
 
     def _note_combine_result(self, ok, pages, elapsed_ms):
         self._combine_last = time.time()
-        _base = 300 if (not self._manual_run and (getattr(self, "_last_mode", None) or "normal") == "full") else _COMBINE_MIN_INTERVAL
+        self._combine_last_pages = int(pages or 0)
+        _base = 60 if self._manual_run else self._combine_base_interval()
         if ok and pages > 0:
             self._combine_backoff = _base
         else:
             self._combine_backoff = min(_COMBINE_MAX_BACKOFF,
-                                        max(1800, int(self._combine_backoff) * 2))
+                                        max(_COMBINE_NOGAIN_BACKOFF, int(self._combine_backoff) * 2))
         if elapsed_ms > 1000:
+            # 单次过慢（磁盘/系统繁忙）同样退避——原口径保留，起退点改为 NOGAIN_BACKOFF
             self._combine_backoff = min(_COMBINE_MAX_BACKOFF,
-                                        max(1800, int(self._combine_backoff) * 2))
+                                        max(_COMBINE_NOGAIN_BACKOFF, int(self._combine_backoff) * 2))
 
     def _final_consolidation(self, ops_filter):
         """full 的最后压实：按勾选清掉进程回填的 WS/待机，再合并页。
@@ -1854,8 +1903,10 @@ class PareCleaner:
                 return (("ok" if _f > 0 else "no_effect"), _f)
             except Exception:
                 return ("failed", 0)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=self._max_workers) as ex:
-            for _st, _f in ex.map(_one, targets):
+        if self._sweep_executor is None:
+            self._sweep_executor = concurrent.futures.ThreadPoolExecutor(
+                max_workers=self._max_workers, thread_name_prefix="memwise-sweep")
+        for _st, _f in self._sweep_executor.map(_one, targets):
                 if _st in counts:
                     counts[_st] += 1
                 else:
