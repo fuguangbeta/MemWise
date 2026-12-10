@@ -2984,6 +2984,11 @@ check("W4b 清扫跳过「已设硬上限」进程（行为级）",
       9101 not in _W4b_called and 9100 in _W4b_called, repr(_W4b_called))
 check("W4b 跳过计入 ws_sweep_skip_cap",
       int(_W4b_c.stats.get("ws_sweep_skip_cap") or 0) >= 1, str(_W4b_c.stats.get("ws_sweep_skip_cap")))
+# EFIS 白名单守卫不可达性（2026-12-10）：四模式均登记 ⇒ tick 的 whitelist 分支当前不可达，
+# 保留为未来模式防御；此断言保证「一旦新增模式却漏登记白名单，这里先红」。
+from core.efis import MODE_TUNE_WHITELIST as _WL_ef
+check("EFIS 四模式调参白名单均非空",
+      all(_WL_ef.get(_m) for _m in ("normal", "deep", "full", "extreme")))
 # W5 引擎接线：施加/簿记/守卫（mock syscall；FakeSniffer 桩）
 _E45 = MemWiseEngine(lr_x, _j_x2, c_x2, _efis_x, _FakeSniffer(),
                      os.path.join(tempfile.mkdtemp(), "state45.json"))

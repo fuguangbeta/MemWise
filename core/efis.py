@@ -289,7 +289,10 @@ class EfisController:
             self._window.clear()
             return ""
         if not MODE_TUNE_WHITELIST.get(self.current_mode):
-            return ""  # 当前模式无进程参数消费：不累积统计窗口、不做诊断（2026-08-16 审查 P11）
+            # 2026-12-10：现行四模式白名单均非空 ⇒ 本分支当前不可达；保留为**未来新模式**的
+            # 防御（未登记白名单的模式不得进入调参，否则 _diagnose 会按空白名单空转）。
+            # 不可达性由回归「四模式白名单均非空」断言守护（防御需有测试，红线要求）。
+            return ""
         self._window.append(stats)
         self._cycle += 1
         if self._cycle % EVAL_INTERVAL != 0 or len(self._window) < WINDOW:
