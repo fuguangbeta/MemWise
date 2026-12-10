@@ -2347,6 +2347,12 @@ class MemWiseGUI:
                 if _n_icon > 20:
                     return
                 win._mw_icon_retry = _n_icon
+                # 2026-12-10 B4-5：原实现只计数、不重排 → 所有调用点都是「先 withdraw 再调用」，
+                # 于是永远走这条早退分支，弹窗图标从未由本函数真正设置过。补 160ms 重排（有上限）。
+                try:
+                    win.after(160, lambda w=win: self._apply_icon(w))
+                except Exception:
+                    pass
                 return
             wid = int(win.winfo_id())
             if not hasattr(self, '_dlg_icon_sml'):
@@ -2394,6 +2400,9 @@ class MemWiseGUI:
                 _h._mw_busy = True
                 _h._mw_close_var.set(False)
                 self._host_gen = getattr(self, "_host_gen", 0) + 1
+                # 2026-12-10 B4-6：宿主级令牌——进度条/倒计时只应被**自己宿主**的复用作废，
+                # 全局计数会让「下载时随手开设置」把进度条打成停更（D8-L4.3）。
+                _h._mw_gen = getattr(_h, "_mw_gen", 0) + 1
                 try:
                     for _c in list(_h.winfo_children()):
                         _c.destroy()
@@ -2410,6 +2419,7 @@ class MemWiseGUI:
         _h._mw_busy = True
         self._hosts.append(_h)
         self._host_gen = getattr(self, "_host_gen", 0) + 1
+        _h._mw_gen = getattr(_h, "_mw_gen", 0) + 1
         return _h
 
     def _open_settings(self):
@@ -4714,12 +4724,13 @@ class MemWiseGUI:
         ttk.Button(dlg, text=tr("取消"), command=_cancel).pack(pady=(0, 14))
         self._center_fit(dlg, min_w=420)
         dlg.deiconify()
-        holder = {"dlg": dlg, "gen": getattr(self, "_host_gen", 0)}
+        holder = {"dlg": dlg, "h": getattr(dlg, "master", None),
+                  "gen": getattr(getattr(dlg, "master", None), "_mw_gen", 0)}
 
         def _set(done, total):
             d = holder.get("dlg")
             if (d is None or not d.winfo_exists()
-                    or holder.get("gen") != getattr(self, "_host_gen", 0)
+                    or holder.get("gen") != getattr(holder.get("h"), "_mw_gen", 0)
                     or not getattr(d, "_mw_revealed", False)):
                 return
             total = total or 0
@@ -4762,7 +4773,8 @@ class MemWiseGUI:
         row.pack(pady=(2, 14))
 
         _daemon_on = bool(getattr(self.engine, "daemon_running", False))
-        _dlg_gen = getattr(self, "_host_gen", 0)
+        _dlg_host = getattr(dlg, "master", None)
+        _dlg_gen = getattr(_dlg_host, "_mw_gen", 0)
 
         def _go():
             res["go"] = True
@@ -4772,7 +4784,7 @@ class MemWiseGUI:
                 pass
 
         def _tick(n):
-            if (not dlg.winfo_exists() or _dlg_gen != getattr(self, "_host_gen", 0)
+            if (not dlg.winfo_exists() or _dlg_gen != getattr(_dlg_host, "_mw_gen", 0)
                     or not getattr(dlg, "_mw_revealed", False)):
                 return
             cnt["text"] = tr_fmt("将在 %d 秒后自动重启完成更新", n) + (tr("（守护会随重启短暂中断，随后自动恢复）") if _daemon_on else "")
