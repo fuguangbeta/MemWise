@@ -917,8 +917,8 @@ c_x._optimize_locked = _orig_ol
 check("optimize 壳转发 _optimize_locked", _called_modes == ["full"], str(_called_modes))
 # 锁内重入（RLock）不阻塞：手动 worker 持锁期间同一线程再次 optimize
 with c_x._exec_lock:
-    c_x.optimize([], lr_x, "normal", operations=[])  # 锁内重入：零操作，安全
-check("exec_lock 锁内重入不阻塞", True)
+    _r921 = c_x.optimize([], lr_x, "normal", operations=[])  # 锁内重入：零操作，安全
+check("exec_lock 锁内重入不阻塞", isinstance(_r921, dict) and _r921.get("mode") == "normal", str(_r921))
 # _opt_worker_once：_manual_run 生命周期 + 事件输出（fake sniffer，临时状态文件）
 class _FakeSniffer:
     def snapshot(self):
@@ -1104,15 +1104,17 @@ _log27 = len(_ef27._adjust_log)
 for _i in range(4):
     _ef27.tick(_st27(_i, False))
 check("日常周期累积窗口", len(_ef27._window) == 4)
+_p27_before = dict(_ef27.get_params("normal"))   # 游戏期前后对比基准（2026-12-10：原为自比较恒真）
 _g27 = _ef27.tick(_st27(4, True))
 check("游戏周期返回空且清窗", _g27 == "" and len(_ef27._window) == 0)
 for _i in range(10):
     _ef27.tick(_st27(_i, True))
 check("游戏期零调参零累积", len(_ef27._adjust_log) == _log27 and len(_ef27._window) == 0)
+_p27_after = dict(_ef27.get_params("normal"))
 for _i in range(5):
     _ef27.tick(_st27(_i, False))
 check("游戏退出后干净恢复累积", len(_ef27._window) == 5 and len(_ef27._adjust_log) == _log27)
-check("参数组未被游戏期触碰", _ef27.get_params("normal")["pid_kp"] == _ef27.get_params("normal")["pid_kp"]
+check("参数组未被游戏期触碰", _p27_after == _p27_before
       and _ef27.get_params("full")["target_usage"] == 30)
 _ef27q = EfisController(state_path=None)
 _ef27q.set_mode("extreme")
@@ -2031,8 +2033,12 @@ check("v9 词条方向（升取最高上升维、降取最低下降维；无变�
       _pf9([60, 50, 40, 30, 20], [50, 50, 50, 50, 50], True) == 0
       and _pf9([60, 50, 40, 30, 20], [50, 50, 50, 50, 50], False) == 4
       and _pf9([50] * 5, [50] * 5, True) is None)
-check("v9 种子结构（5 模式键齐全 × 5 维 × 五点；full 为实测值）",
-      sorted(_sd9("full")) == ["full"] or True)
+_seed9 = _sd9("full")
+check("v9 种子结构（5 维 × 五点；未登记模式回退 full）",
+      isinstance(_seed9, list) and len(_seed9) == 5
+      and all(isinstance(x, list) and len(x) == 5 for x in _seed9)
+      and all(isinstance(v, (int, float)) for row in _seed9 for v in row)
+      and _sd9("no_such_mode") == _seed9)
 check("v9 未标定用放宽种子（开局读数偏中性、不尖峰）",
       all(20.0 <= v <= 80.0 for v in _cs9([0.10, 0.001, 0.97, 0.26, 1024.0], _nc9(),
                                           update=False, mode="full")[0]))

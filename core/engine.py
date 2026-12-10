@@ -1617,9 +1617,17 @@ class MemWiseEngine:
                             else:
                                 ops_gap = {"registry"}
                             self.cleaner.refresh_cycle_gate()
-                            self.cleaner._layer1_memreduct(full=(mode in ("full", "extreme")), ops=ops_gap, clean_self=False)
-                            if mode == "extreme":
-                                self.cleaner._extreme_global_ws()
+                            # 2026-12-10 B3-4：gap 段的系统级操作此前在 _exec_lock 之外执行，
+                            # 与手动优化并发时会互相污染 _round_ops/_round_time 与释放量测量；
+                            # 改为非阻塞取锁：手动轮正在跑就跳过本 tick（下个 gap 再试），
+                            # 不改变执行顺序、不新增锁、不阻塞守护线程。
+                            if self.cleaner._exec_lock.acquire(blocking=False):
+                                try:
+                                    self.cleaner._layer1_memreduct(full=(mode in ("full", "extreme")), ops=ops_gap, clean_self=False)
+                                    if mode == "extreme":
+                                        self.cleaner._extreme_global_ws()
+                                finally:
+                                    self.cleaner._exec_lock.release()
                             if mode in ("normal", "deep", "full", "extreme"):
                                 # fast_track 重清限流：每循环最多 5 个（0.1s 测速 × 5 ≈ 循环间隔；
                                 # 成功者移队尾轮转覆盖全池）——full 池扩大后防循环拖慢。

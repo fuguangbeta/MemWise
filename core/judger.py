@@ -512,17 +512,22 @@ class PareJudger:
                     return False, "活动确认中"
             _path = getattr(snap, "path", None)
             if check_anchor and _g == "normal" and _path:
-                _margin = self.cfg.get("efis_params", {}).get("anchor_margin", 0.15)
-                if self.learner.stable_anchors.should_suppress(_path, snap.ws, _margin):
-                    if random.random() >= EXPLORE_RATE:
-                        return False, "稳态抑制"
+                try:
+                    _margin = self.cfg.get("efis_params", {}).get("anchor_margin", 0.15)
+                    if self.learner.stable_anchors.should_suppress(_path, snap.ws, _margin):
+                        if random.random() >= EXPLORE_RATE:
+                            return False, "稳态抑制"
+                except Exception:
+                    # 2026-12-10 B3-5：执行层异常 fail-closed（与决策层同语义）；
+                    # 试探通道走 can_probe，不经过本函数。
+                    return False, "锚点判定异常"
             if check_rebound and _g == "normal" and _path:
                 try:
                     if self.learner.rebound.in_backoff(_path, time.time()):
                         if random.random() >= EXPLORE_RATE:
                             return False, "回弹后退"
                 except Exception:
-                    pass
+                    return False, "回弹判定异常"
         # CPU / IO 实时门：full 之外的所有模式（含手动/高压）都保留
         try:
             if (getattr(snap, "cpu", 0) or 0) >= self._gate("cpu_gate", 8.0):

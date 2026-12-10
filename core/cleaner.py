@@ -77,6 +77,9 @@ _HEAVY_FAST_KINDS = ("modified", "filecache")
 # 「小动静」分级（2026-11-19 按四模式义务重划）：light = 单次 <0.5s 且无持续副作用
 # ⇒ full 的义务是"每轮都做"，不择时；heavy = 单次 ≥0.5s ⇒ full 也只择时。
 _HEAVY_LIGHT_OPS = ("standby",)   # 允许"上次快"快路径的操作
+# 每轮择时判定的操作全集：begin_cycle 与 _optimize_locked 共用，登记表只在此维护。
+# ⚠ 未登记的 kind 一律不放行（_heavy_allowed fail-closed）——新增重操作必须显式登记。
+_HEAVY_KINDS = ("modified", "filecache", "standby", "combine")
 _HEAVY_TIME_KEY = {"flush_modified_pages": "modified"}
 # 自适应门槛（2026-11-19）：full 下按"上次同类操作实测耗时"上调门槛——3s 的 flush 不该在
 # 50ms 停顿里放行；快操作（filecache/combine）仍接近基准。上限 0.3s，避免门槛反而把 full 锁死。
@@ -118,6 +121,7 @@ class PareCleaner:
             "ws_sweep_unmeasured": 0, "ws_sweep_denied": 0, "ws_sweep_gone": 0, "ws_sweep_failed": 0,
             "ws_sweep_skipped": 0, "ws_sweep_skip_self": 0, "ws_sweep_skip_system": 0,
             "ws_sweep_skip_never": 0, "ws_sweep_skip_game": 0, "ws_sweep_skip_small": 0,
+            "ws_sweep_skip_cap": 0,   # 工作集硬上限生效中（第八道门）
             "ws_sweep_ms": 0.0, "ws_sweep_freed": 0,
             "ws_global_rounds": 0, "ws_global_ms": 0.0, "ws_global_freed": 0,
             "deepen_cnt": 0, "deepen_extra": 0,
@@ -378,7 +382,9 @@ class PareCleaner:
         return False
 
     def _heavy_allowed(self, kind):
-        """查询本轮是否允许（只读 _heavy_allow；未初始化时放行，供直接调用 _layer1_memreduct 的路径）。"""
+        """查询本轮是否允许（只读 _heavy_allow）。语义（2026-12-10 定稿）：
+        未建表（旧直接调用/单元测试）沿用历史语义放行；已建表但 kind 未登记 ⇒ 不放行——
+        新增重操作必须显式登记，防静默绕过择时门。"""
         if os.environ.get("MEMWISE_DISABLE_HEAVY_GATE") == "1":
             return True
         if self._manual_run or self.game_mode:
@@ -386,7 +392,12 @@ class PareCleaner:
         # full 的"必须尽全力"：light（standby）不择时、每轮必做；与 _decide_heavy 同口径
         if kind in _HEAVY_LIGHT_OPS and (getattr(self, "_cur_mode", None) or getattr(self, "_last_mode", None) or "normal") in ("full", "extreme"):
             return True
-        return bool(getattr(self, "_heavy_allow", {}).get(kind, True))
+        _allow = getattr(self, "_heavy_allow", None)
+        if not _allow:
+            # 未建表（直接调用 _layer1_memreduct 的旧路径/单元测试）→ 维持历史语义「放行」；
+            # 已建表但 kind 未登记 → 一律不放行（新增重操作必须显式登记，防绕过择时门）。
+            return True
+        return bool(_allow.get(kind, False))
 
     def begin_cycle(self, mode):
         """守护周期开头判定一次重操作放行（gap 与 harvest 共用同一结果，见 9.1）。"""
@@ -399,7 +410,7 @@ class PareCleaner:
         if _prev != _mode:
             self._heavy_defer.clear()
         self._heavy_allow = {_k: self._decide_heavy(_k)
-                             for _k in ("modified", "filecache", "standby", "combine")}
+                             for _k in _HEAVY_KINDS}
         self._in_cycle = True
 
     def end_cycle(self):
@@ -1670,7 +1681,7 @@ class PareCleaner:
         # 紧急 full 由 engine 在调用前后备份/恢复本字典，不污染本周期余下阶段。
         if force_gate or (not getattr(self, "_in_cycle", False)) or (mode in ("full", "extreme") and _prev_mode != mode):
             self._heavy_allow = {_k: self._decide_heavy(_k)
-                                 for _k in ("modified", "filecache", "standby", "combine")}
+                                 for _k in _HEAVY_KINDS}
         mem_before_opt = winapi.get_memory_used_bytes()
         if aggressiveness is None:
             mem = winapi.get_memory_status()
@@ -1856,10 +1867,10 @@ class PareCleaner:
 
     def _sweep_all_unprotected(self, snaps, mode="full"):
         """受保护感知的全量工作集清扫（替代全局 MemoryEmptyWorkingSets）。
-        只清硬保护之外、WS>1MB 的进程；denied/gone 不计失败；sweep 统计与 ws_trim 分离。"""
+        只清硬保护之外（含工作集硬上限生效中）、WS>1MB 的进程；denied/gone 不计失败；sweep 统计与 ws_trim 分离。"""
         never = set(self.judger.cfg.get("never", []) or [])
         game_pids = getattr(self.judger, "_game_pid_set", set()) if self.game_mode else set()
-        skip = {"self": 0, "system": 0, "never": 0, "game": 0, "small": 0}
+        skip = {"self": 0, "system": 0, "never": 0, "game": 0, "small": 0, "cap": 0}
         targets = []
         for s in snaps:
             if s.pid == os.getpid() or _is_self_process(s):
@@ -1873,6 +1884,11 @@ class PareCleaner:
                 skip["system"] += 1; continue
             if int(getattr(s, "ws", 0) or 0) <= (1 << 20):
                 skip["small"] += 1; continue
+            # 第八道门（2026-12-10 补）：硬上限生效中的进程不做全量 WS 清扫——清后回填即硬缺页，
+            # EWS 只会自造抖动。fast_retrim/_trim_process/L3/回弹二轮已接线，唯独本主通道遗漏；
+            # 无规则时 ws_cap_blocked 短路 False（快照 path 缺失亦 False）⇒ 未设规则用户零变化。
+            if self.judger.ws_cap_blocked(getattr(s, "path", None)):
+                skip["cap"] += 1; continue
             targets.append(s)
         for _k, _v in skip.items():
             self._stats_inc("ws_sweep_skip_" + _k, _v)
