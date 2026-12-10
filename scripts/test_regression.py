@@ -5192,7 +5192,7 @@ check("托盘菜单重入保护", "_tray_menu_open" in _gui70)
 check("退出期屏蔽托盘动作", "self._exiting = True" in _gui70 and "_exiting" in _gui70)
 print("\n[71] 2026-12-07 T1 追加硬缺页短标签（文件日志可查代价）")
 _eng71 = _src47("core/engine.py")
-_sch71 = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "log-schema.md"), encoding="utf-8").read()
+_sch71 = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "log-schema.md"), encoding="utf-8").read()
 check("T1 模式段追加 _f<硬缺页>（仅 >0，高压缩）",
       '_mseg += "_f%d" % _pf_n' in _eng71 and "_cycle_pf" in _eng71)
 check("日志规范同步记录 _f 字段", "_f<硬缺页次数>" in _sch71)

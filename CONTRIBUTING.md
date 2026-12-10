@@ -8,6 +8,7 @@
 - 运行：`python memwise_gui.py`（界面）或 `python memwise.py status`（命令行）。
 - 自检：`python -B scripts\test_regression.py`，改动前后都应跑一遍，要求全绿。
 - 打包：`python -B -m PyInstaller MemWise.spec --distpath dist --workpath build --noconfirm`。
+- 架构说明：`docs/ARCHITECTURE.md`（分层、判定角色、工程约束）；机制细节见 `docs/appendix.md`。
 
 ## 改动约束
 
