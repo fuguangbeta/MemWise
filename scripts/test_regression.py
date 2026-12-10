@@ -5017,7 +5017,9 @@ check("18.7 图标应用缓存", "_icon_applied" in _g65 and "if getattr(self, \
 check("18.8 托盘状态缓存", "_tray_state" in _g65)
 check("18.9 首帧 update+延迟淡入", "self.root.update()" in _g65 and "after(16, lambda: self._present_start" in _g65)
 check("18.11 Configure 置 dirty", "self._chart_dirty = True" in _g65)
-check("18.12 统一 _finish_present", "def _finish_present" in _g65 and "_finish_present(force=True)" in _g65)
+check("18.12 统一 _finish_present（2026-12-10：force 参数已删，改为校验单一收尾入口 + 无条件 alpha）",
+      "def _finish_present(self):" in _g65 and "self._finish_present()" in _g65
+      and '"-alpha", 1.0' in _g65)
 check("18.13 柱子时长注释一致", "500ms，EASE_IN_OUT_COS" in _g65)
 check("16.1/16.2 死类/no-op 已删", "_PoolToplevel" not in _g65 and "_prep_window_anim" not in _g65)
 _cl65s = _src47("core/cleaner.py"); _w65s = _src47("core/winapi.py")

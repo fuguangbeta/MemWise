@@ -1471,7 +1471,7 @@ class MemWiseEngine:
                     except Exception:
                         pass
                     if ph.done():
-                        self._pending_harvest = None   # 未完成则保留到下一周期继续等（不额外跳收割）
+                        self._pending_harvest = None   # 未完成则保留；下轮由 _pending_busy 跳过新收割（P25）
 
                 # 事件驱动等待：内存变化或超时（仅短等待，由 deadline 控制总周期）
                 pre_wait = max(3, interval // 15)

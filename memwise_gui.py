@@ -1957,7 +1957,7 @@ class MemWiseGUI:
             except Exception:
                 _stuck = True
             if _stuck:
-                self._finish_present(force=True)
+                self._finish_present()
                 return
             else:
                 self._schedule_present_flush()
@@ -1975,8 +1975,9 @@ class MemWiseGUI:
                 except Exception:
                     pass
 
-    def _finish_present(self, force=False):
-        """统一呈现收尾（18.12）：正常淡入、2s 卡死自愈、异常恢复共用同一条路径。"""
+    def _finish_present(self):
+        """统一呈现收尾（18.12）：正常淡入、2s 卡死自愈、异常恢复共用同一条路径。
+        2026-12-10：alpha 已改为无条件收敛，force 参数随之失去语义并删除（零残留）。"""
         self._presenting = False
         self._chart_present_lock = False
         # 2026-12-10 B4-1：alpha 无条件收敛到 1——淡入首帧异常时原先只有 force 分支恢复，
