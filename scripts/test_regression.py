@@ -1056,7 +1056,7 @@ check("MemoryPriority 防重集合接线", _calls26["mp"] == 1, str(_calls26))
 check("CLI i18n 导入完整", "from core.i18n import tr, tr_msg, set_language" in _mw26_src)
 _mw26_bad = [l.strip()[:60] for l in _mw26_src.splitlines()
              if _re26.search(r"[\u4e00-\u9fff]", l) and "print(" in l
-             and not _re26.search(r"\btr(_msg)?\(", l) and not l.strip().startswith("#")]
+             and not _re26.search(r"\btr(_msg|_fmt)?\(", l) and not l.strip().startswith("#")]
 check("CLI 输出翻译零残留", not _mw26_bad, str(_mw26_bad[:2]))
 check("CLI --mode 参数组对齐", "_cli_mode_override" in _mw26_src and _mw26_src.count("_efis.set_mode(mode)") >= 2)
 # ── 常驻崩溃现场 ──
@@ -2954,10 +2954,36 @@ check("T1 deep 段为两字段（收尾次数/释放MB）",
 check("deep 尾段闸门只看停手/游戏/轻量，不看 deadline",
       "winapi.get_idle_seconds() >= _HEAVY_IDLE_OTHER" in _cl45f
       and "def _deep_tail_gate(self):" in _cl45f)
-check("W4 第八道门统一判定（cleaner ≥5 处 / judger ≥4 处；存在性断言，2026-11-25 D10-L5.1）",
+check("W4 第八道门统一判定（cleaner ≥6 处 / judger ≥4 处；存在性断言，2026-11-25 D10-L5.1）",
       _cl45f.count("ws_cap_blocked(") >= 6 and _jd45f.count("ws_cap_blocked(") >= 4
       and "def ws_cap_blocked(self, path):" in _jd45f
       and "if not self._capped_paths or not path:" in _jd45f)
+# W4b 行为级（2026-12-10）：清扫通道必须真正跳过「已设硬上限」的进程，
+# 而不是只靠源码文本存在性（D10-L1.1 同族：文本断言替代行为断言）。
+from core.cleaner import PareCleaner as _PC_W4b
+_W4b_called = []
+_W4b_j = PareJudger(PareLearner(), {"never": [], "efis_params": {}})
+_W4b_j.ws_cap_blocked = lambda p: bool(p and "capped" in str(p))
+_W4b_c = _PC_W4b(_W4b_j)
+def _w4b_snap(_pid, _name):
+    _s = type("sW4b", (), {})()
+    _s.pid = _pid; _s.name = _name; _s.ws = 50 << 20
+    _s.path = "d:\\" + _name; _s.create = 1; _s.fg = False; _s.cpu = 0.0; _s.pf = 0
+    return _s
+_W4b_snaps = [_w4b_snap(9100, "plain.exe"), _w4b_snap(9101, "capped.exe")]
+import core.winapi as _waW4b
+_orig_w4b = (_waW4b.empty_ws_ex, _waW4b.get_process_times, _waW4b.get_process_memory)
+_waW4b.empty_ws_ex = lambda pid, *a, **k: (_W4b_called.append(pid), ("ok", 0))[1]
+_waW4b.get_process_times = lambda pid: {"create": 1}
+_waW4b.get_process_memory = lambda pid: {"ws": 50 << 20}
+try:
+    _W4b_c._sweep_all_unprotected(_W4b_snaps, mode="full")
+finally:
+    _waW4b.empty_ws_ex, _waW4b.get_process_times, _waW4b.get_process_memory = _orig_w4b
+check("W4b 清扫跳过「已设硬上限」进程（行为级）",
+      9101 not in _W4b_called and 9100 in _W4b_called, repr(_W4b_called))
+check("W4b 跳过计入 ws_sweep_skip_cap",
+      int(_W4b_c.stats.get("ws_sweep_skip_cap") or 0) >= 1, str(_W4b_c.stats.get("ws_sweep_skip_cap")))
 # W5 引擎接线：施加/簿记/守卫（mock syscall；FakeSniffer 桩）
 _E45 = MemWiseEngine(lr_x, _j_x2, c_x2, _efis_x, _FakeSniffer(),
                      os.path.join(tempfile.mkdtemp(), "state45.json"))

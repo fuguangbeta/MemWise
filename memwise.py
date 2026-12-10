@@ -257,7 +257,8 @@ def cmd_daemon(args):
                     pass
             elif action == "opt_done":
                 try:
-                    print(tr_msg("即时优化完成：释放 %.1f MB" % data.get("released", 0.0)))
+                    # 2026-12-10：先按模板翻译再格式化（原实现先拼中文再 tr_msg，英文态半中半英）
+                    print(tr_fmt("即时优化完成：释放 %.1f MB", data.get("released", 0.0)))
                 except Exception:
                     pass
             elif action == "dae_stopped":
