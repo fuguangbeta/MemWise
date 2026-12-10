@@ -458,8 +458,12 @@ def main():
             "export":cmd_export,"import":cmd_import,
             "reset":cmd_reset,"service":cmd_install_service}
     fn = cmds.get(cmd)
-    if fn: fn(args)
-    else: print(tr_msg(f"未知命令: {cmd}"))
+    if fn:
+        fn(args)
+    else:
+        # 2026-12-10（D15-L1.1）：未知命令原先打印后仍以 0 退出，任务计划/外部脚本无法判失败
+        print(tr_msg(f"未知命令: {cmd}"))
+        sys.exit(2)
 
 if __name__ == "__main__":
     main()
