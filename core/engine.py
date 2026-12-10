@@ -71,7 +71,7 @@ def _check_writable():
     return False
 
 
-def sweep_stale_mei_dirs(temp_dir=None, max_dirs=20, min_age_hours=24 * 7):
+def sweep_stale_mei_dirs(temp_dir=None, max_dirs=20, min_age_hours=24 * 7, count_bytes=True):
     """清扫 PyInstaller onefile 的解包残留目录（形如 _MEI<数字>）。
 
     背景：每次启动都会在 %TEMP% 解包一个 _MEI 目录，正常退出由引导器删除；
@@ -107,13 +107,16 @@ def sweep_stale_mei_dirs(temp_dir=None, max_dirs=20, min_age_hours=24 * 7):
             skipped += 1             # 正在运行的应用，原样保留
             continue
         try:
+            # 2026-12-10：启动清扫不消费字节数（daemon 线程丢弃返回值），全树 getsize 纯属白付 IO；
+            # 默认保留统计供测试/诊断，生产调用传 count_bytes=False。
             _sz = 0
-            for _root, _dirs, _files in os.walk(_tmp):
-                for _f in _files:
-                    try:
-                        _sz += os.path.getsize(os.path.join(_root, _f))
-                    except Exception:
-                        pass
+            if count_bytes:
+                for _root, _dirs, _files in os.walk(_tmp):
+                    for _f in _files:
+                        try:
+                            _sz += os.path.getsize(os.path.join(_root, _f))
+                        except Exception:
+                            pass
             _sh.rmtree(_tmp, ignore_errors=True)
             removed += 1
             freed += _sz
@@ -144,7 +147,7 @@ def init_runtime():
     _cleanup_stale_tmp()
     # onefile 解包残留清扫（2026-12-06）：daemon 线程，不阻塞启动；只删「改名测试通过」的 7 天以上目录
     try:
-        threading.Thread(target=sweep_stale_mei_dirs, daemon=True).start()
+        threading.Thread(target=lambda: sweep_stale_mei_dirs(count_bytes=False), daemon=True).start()
     except Exception:
         pass
     # 2026-11-25 审查 D6-L4.1：上次清理若在"钳制全系统文件缓存上限"期间被杀，这里补救
@@ -180,12 +183,20 @@ def _cleanup_stale_tmp():
         import glob as _glob, time as _time
         # data/ 是状态文件原子写的落点；config/ 是导入配置包 tmp 的落点；
         # *.import-tmp 是旧版命名在升级用户机器上的残留——三者同属一份清理契约
+        # 下载分段残留（2026-12-10）：update.download 在 %TEMP% 落 MemWise_<ver>.exe.pN/.part，
+        # 进程被杀则永不清理（此前启动清扫只覆盖 base/data 与 config）。
+        _tmpdir = os.environ.get("TEMP") or os.environ.get("TMP") or ""
+        _dl = []
+        if _tmpdir and os.path.isdir(_tmpdir):
+            _dl = (_glob.glob(os.path.join(_tmpdir, "MemWise_*.exe.p[0-9]*"))
+                   + _glob.glob(os.path.join(_tmpdir, "MemWise_*.exe.part")))
         for f in (_glob.glob(os.path.join(base, "data", "*.tmp"))
                   + _glob.glob(os.path.join(base, "data", "*.import-tmp"))
                   + _glob.glob(os.path.join(base, "data", "*.importing"))
                   + _glob.glob(os.path.join(base, "config", "*.tmp"))
                   + _glob.glob(os.path.join(base, "config", "*.import-tmp"))
-                  + _glob.glob(os.path.join(base, "config", "*.importing"))):
+                  + _glob.glob(os.path.join(base, "config", "*.importing"))
+                  + _dl):
             try:
                 if _time.time() - os.path.getmtime(f) > 600:
                     os.remove(f)
