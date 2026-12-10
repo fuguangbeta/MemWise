@@ -3007,14 +3007,18 @@ class MemWiseGUI:
             self._refresh_mem()          # 重启 5s 刷新链（新控件树）
             self._upd_stats()
             self._rerender_log()         # 历史日志按新语言重渲染（原文缓存）
-            # 2026-12-10：语言切换后重置图表动画状态——旧的抑制窗/入场标志会让下面这次
-            # _draw_chart 直接早退，图表停在占位（用户裁定：打字机队列不重置，避免历史行重播动画）。
-            try:
-                if getattr(self, "_chart_anim_id", None):
-                    self.root.after_cancel(self._chart_anim_id)
-            except Exception:
-                pass
-            self._chart_anim_id = None
+            # 2026-12-10：语言切换后重置图表动画状态。_build_ui 已把抑制窗清 0，但**入场/过渡的
+            # after id 不会自己消失**——若切换恰好发生在入场窗口内，下面这次 _draw_chart 会因
+            # `_chart_intro_id is not None` 早退，图表停在占位直到下一轮（60s）。三个 id 一并取消并清空。
+            # 用户裁定：打字机队列不重置（避免历史行重播动画）。
+            for _aid in ("_chart_anim_id", "_chart_intro_id", "_chart_bar_anim_id"):
+                try:
+                    _v = getattr(self, _aid, None)
+                    if _v:
+                        self.root.after_cancel(_v)
+                except Exception:
+                    pass
+                setattr(self, _aid, None)
             self._chart_intro_pending = False
             self._chart_suppress_until = 0.0
             self._draw_chart()           # 图表标题/底部指标/悬浮因子随新语言重绘
