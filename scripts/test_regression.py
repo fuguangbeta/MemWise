@@ -2955,7 +2955,7 @@ check("deep 尾段闸门只看停手/游戏/轻量，不看 deadline",
       "winapi.get_idle_seconds() >= _HEAVY_IDLE_OTHER" in _cl45f
       and "def _deep_tail_gate(self):" in _cl45f)
 check("W4 第八道门统一判定（cleaner ≥5 处 / judger ≥4 处；存在性断言，2026-11-25 D10-L5.1）",
-      _cl45f.count("ws_cap_blocked(") >= 5 and _jd45f.count("ws_cap_blocked(") >= 4
+      _cl45f.count("ws_cap_blocked(") >= 6 and _jd45f.count("ws_cap_blocked(") >= 4
       and "def ws_cap_blocked(self, path):" in _jd45f
       and "if not self._capped_paths or not path:" in _jd45f)
 # W5 引擎接线：施加/簿记/守卫（mock syscall；FakeSniffer 桩）
