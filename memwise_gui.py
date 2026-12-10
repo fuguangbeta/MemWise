@@ -1676,7 +1676,9 @@ class MemWiseGUI:
                 else:
                     self._log(f"{hk['name']}热键注册失败（可能被其他程序占用）: {CFG.get(hk['key'], hk['default'])}")
                     dm, dv, _ = _parse_hotkey(hk["default"])
-                    winapi.register_hotkey(hwnd, hk["id"], dm, dv)
+                    if not winapi.register_hotkey(hwnd, hk["id"], dm, dv):
+                        # 2026-12-10 B4-4：自定义与默认都注册失败时必须可见（否则整场无反应且无提示）
+                        self._log(f"{hk['name']}热键不可用（自定义与默认均被占用）: {hk['default']}")
         except Exception:
             pass
 
@@ -1972,11 +1974,12 @@ class MemWiseGUI:
         """统一呈现收尾（18.12）：正常淡入、2s 卡死自愈、异常恢复共用同一条路径。"""
         self._presenting = False
         self._chart_present_lock = False
-        if force:
-            try:
-                self.root.attributes("-alpha", 1.0)
-            except Exception:
-                pass
+        # 2026-12-10 B4-1：alpha 无条件收敛到 1——淡入首帧异常时原先只有 force 分支恢复，
+        # 窗口会停在透明而 state()=="normal"，托盘再也唤不出（只能重启）。
+        try:
+            self.root.attributes("-alpha", 1.0)
+        except Exception:
+            pass
         try:
             self._flush_pending_type()
         except Exception:
@@ -5461,6 +5464,8 @@ class MemWiseGUI:
             self._chart_dirty = True
             return
         if not force and (self._chart_intro_id is not None or time.time() < getattr(self, "_chart_suppress_until", 0.0)):
+            # 2026-12-10 B4-3：入场/抑制窗内到达的图表事件不得静默丢弃——置脏，结束后补画
+            self._chart_dirty = True
             return
         if not force and not self.root.winfo_viewable():
             # 隐藏/呈现期间不画：留给恢复时的 prepare（force）或下一次自然刷新

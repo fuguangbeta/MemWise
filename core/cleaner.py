@@ -418,8 +418,9 @@ class PareCleaner:
         self._in_cycle = False
 
     def _combine_base_interval(self):
-        """该模式的 combine 基准间隔（秒）：extreme 60 / full 120 / 其他 900。
-        2026-12-05：原实现只认 full（300s），extreme 落进 else 取 900s —— 越激进的模式反而越宽松。"""
+        """该模式的 combine 基准间隔（秒）：extreme 45 / full 90 / 其他 900（常量见文件头）。
+        2026-12-05：原实现只认 full（300s），extreme 落进 else 取 900s —— 越激进的模式反而越宽松。
+        2026-12-10：注释里的 60/120 是更早口径，已按常量更正为 45/90。"""
         _m = getattr(self, "_last_mode", None) or "normal"
         if _m == "extreme":
             return _COMBINE_EXTREME_INTERVAL

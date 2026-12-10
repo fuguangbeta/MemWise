@@ -574,9 +574,9 @@ def _migrate_old_logs(path):
 def _log_rotate():
     """锁内调用：memwise.log → memwise.log.1（删除最旧），重开 fd 并重绑 faulthandler"""
     global _LOG_FD
+    p0 = os.path.join(_LOG_DIR, "memwise.log")
+    p1 = os.path.join(_LOG_DIR, "memwise.log.1")
     try:
-        p0 = os.path.join(_LOG_DIR, "memwise.log")
-        p1 = os.path.join(_LOG_DIR, "memwise.log.1")
         if _LOG_FD is not None:
             try:
                 _LOG_FD.close()
@@ -592,8 +592,17 @@ def _log_rotate():
                 faulthandler.enable(_LOG_FD, all_threads=True)
         except Exception:
             pass
-    except Exception:
-        pass
+    except Exception as e:
+        # 2026-12-10 B4-2：轮转失败不得让日志永久静默——重开原文件并写崩溃通道留痕。
+        # 原实现异常吞掉后 _LOG_FD 停在已关闭对象，此后所有写盘静默失败。
+        try:
+            _LOG_FD = open(p0, "a", encoding="utf-8", buffering=1)
+        except Exception:
+            _LOG_FD = None
+        try:
+            _write_crash_text("[日志] 轮转失败：%r（已尝试重开）" % (e,))
+        except Exception:
+            pass
 
 
 def _log_write(cat, msg, raw=False):
@@ -1514,7 +1523,7 @@ class MemWiseEngine:
                 # 周期级择时判定（2026-11-19 决策 B）：gap 与 harvest 共用同一次判定
                 self.cleaner.begin_cycle(mode)
                 self._refresh_self_pids()
-                interval = self._effective_interval(CFG.get("interval", 60))  # A7：回涨持续时动态缩短
+                interval = self._effective_interval(CFG.get("interval", 60))  # 周期恒为设定值（2026-11-23 定稿；回涨靠周期内追加收割）
                 deadline = time.time() + interval - 3 - overtime_debt
                 # P26：债务不得把本周期压到“连一次 gap 都没有”；至少保留 0.5s 轻量压制段
                 if deadline - 6 <= time.time():
