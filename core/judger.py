@@ -448,7 +448,9 @@ class PareJudger:
                          "emergency": self._emergency_pct()}
                 if ws_override:
                     ok, reason = True, "WS回弹覆盖"
-                elif not self._post_clean_ws:
+                # 2026-12-10 B3-1：原为全局判据（任一实例有基线 ⇒ 对全池投票）。改为按实例：
+                # 本实例尚无清后基线 ⇒ 信息不足，跳过投票（防严格比较上线后新实例零分恒拒、永不获样本）。
+                elif self.bl_get(name, getattr(snap, "create", None))[0] <= 0:
                     ok, reason = True, "首轮(无基线)"
                 else:
                     # 模式梯度投票阈值：normal=0 标准 / deep=-1 略宽 / full=-2 大幅放宽

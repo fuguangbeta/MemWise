@@ -5004,6 +5004,35 @@ class MemWiseGUI:
                 return "#%02x%02x%02x" % rgb
         return "#4caf50"
 
+    # 柱状图色阶（2026-12-10 用户定稿）：与主界面内存条同一套「长度→颜色」逻辑——
+    # 连续插值（绿→橙→红），不再是三档硬跳；过渡动画逐帧取色，颜色随长度一起变。
+    _BAR_STOPS = ((0.0, (76, 175, 80)), (0.30, (76, 175, 80)),
+                  (0.70, (255, 152, 0)), (1.0, (244, 67, 54)))
+
+    @classmethod
+    def _bar_color(cls, ratio):
+        r = max(0.0, min(1.0, float(ratio)))
+        for i in range(1, len(cls._BAR_STOPS)):
+            x0, c0 = cls._BAR_STOPS[i - 1]
+            x1, c1 = cls._BAR_STOPS[i]
+            if r <= x1:
+                k = 0.0 if x1 <= x0 else (r - x0) / (x1 - x0)
+                rgb = tuple(int(round(c0[j] + (c1[j] - c0[j]) * k)) for j in range(3))
+                return "#%02x%02x%02x" % rgb
+        return "#f44336"
+
+    @staticmethod
+    def _hex_rgb(h):
+        try:
+            s = str(h).lstrip("#")
+            return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+        except Exception:
+            return (76, 175, 80)
+
+    @staticmethod
+    def _rgb_hex(c):
+        return "#%02x%02x%02x" % tuple(max(0, min(255, int(round(c[j])))) for j in range(3))
+
     def _update_mem_labels(self, m):
         try:
             self.lbl_total["text"] = tr("总: ") + f"{m['total']/(1<<30):.1f}G"
@@ -5293,6 +5322,53 @@ class MemWiseGUI:
                     pass
         step()
 
+    def _anim_chart_update(self, items, dur=420):
+        """逐柱过渡（2026-12-10 用户定稿）：本轮更新时，每根柱从上一帧高度/颜色平滑到新值，
+        新高导致整图重标度时同样平滑；颜色与主界面内存条同一套「长度→颜色」逻辑，逐帧插值。"""
+        t0 = time.perf_counter()
+        try:
+            if getattr(self, "_chart_anim_id", None):
+                self.root.after_cancel(self._chart_anim_id)
+        except Exception:
+            pass
+        self._chart_anim_id = None
+        self._chart_suppress_until = time.time() + dur / 1000.0 + 0.35
+
+        def step():
+            self._chart_anim_id = None
+            c = self.chart_canvas
+            try:
+                if not c.winfo_exists():
+                    return
+            except Exception:
+                return
+            t_ms = (time.perf_counter() - t0) * 1000.0
+            alive = False
+            for (rid, x0, x1, py1, y_start, y_end, c_start, c_end, delay) in items:
+                p = (t_ms - delay) / float(dur)
+                if p < 0:
+                    alive = True
+                    continue
+                if p > 1.0:
+                    p = 1.0
+                e = _motion.EASE_OUT(p)
+                yy = int(round(y_start + (y_end - y_start) * e))
+                try:
+                    c.coords(rid, x0, max(0, yy), x1, py1)
+                    if c_start != c_end:
+                        cc = tuple(c_start[j] + (c_end[j] - c_start[j]) * e for j in range(3))
+                        c.itemconfig(rid, fill=self._rgb_hex(cc))
+                except Exception:
+                    continue
+                if p < 1.0:
+                    alive = True
+            if alive:
+                try:
+                    self._chart_anim_id = self.root.after(8, step)
+                except Exception:
+                    self._chart_anim_id = None
+        step()
+
     def _anim_chart_bar(self, c, rid, x0, x1, py1, y0, color):
         """最后一根柱从底部生长到目标高度（500ms，EASE_IN_OUT_COS；重绘时取消旧动画）。"""
         try:
@@ -5327,6 +5403,7 @@ class MemWiseGUI:
 
     def _draw_chart_placeholder(self, old_ids=None):
         """显示占位文本（无数据时）"""
+        self._chart_prev_bars = {}   # 占位后重新开始，避免跨空档做过期过渡
         c = self.chart_canvas
         cw = c.winfo_width() or 400
         c.create_text(cw//2, 70, text=tr("守护运行一轮后显示实时图表"),
@@ -5414,6 +5491,13 @@ class MemWiseGUI:
         except Exception:
             pass
         self._chart_intro_id = None
+        # 2026-12-10：重绘前取消上一轮逐柱过渡，避免两套 after 链同时改同一批 item
+        try:
+            if getattr(self, "_chart_anim_id", None):
+                self.root.after_cancel(self._chart_anim_id)
+        except Exception:
+            pass
+        self._chart_anim_id = None
         # 两阶段交换（2026-11-20 UI 批）：先记为旧，全部新 item 建好后再删旧，
         # 同一回调内完成 ⇒ Tk 只在 idle 绘制一次，用户看不到"清空"帧。
         old_ids = c.find_all()
@@ -5480,6 +5564,10 @@ class MemWiseGUI:
         _intro = bool(getattr(self, "_chart_intro_pending", False))
         self._chart_intro_pending = False
         _bars = []
+        # 逐柱过渡（2026-12-10 用户定稿）：按列位取上一帧的高度/颜色作为起点；
+        # 新高导致整图重标度时，每根柱都从旧像素高度平滑到新高度（不再瞬变）。
+        _prev_bars = {} if _intro else dict(getattr(self, "_chart_prev_bars", {}) or {})
+        _upd = []
         for i, v in enumerate(visible):
             bh = max(1, int(v / max_val * ph))
             x0 = px0 + i * step; x1 = x0 + self.BAR_W
@@ -5487,9 +5575,16 @@ class MemWiseGUI:
             if v > 0:
                 ratio = v / max_val
                 color = "#4caf50" if ratio < 0.3 else ("#ff9800" if ratio < 0.7 else "#f44336")
+                _old = _prev_bars.get(x0)
                 if ANIM_ENABLED and _intro:
                     rid = c.create_rectangle(x0, py1, x1, py1, fill=color, outline="",
                                              width=0, tags="chart_bar")
+                elif ANIM_ENABLED and _old and abs(int(_old[0]) - y0) >= 1:
+                    # 2026-12-10：从上一帧的高度/颜色起步，交给 _anim_chart_update 过渡
+                    rid = c.create_rectangle(x0, int(_old[0]), x1, py1, fill=_old[2], outline="",
+                                             width=0, tags="chart_bar")
+                    _upd.append((rid, x0, x1, py1, int(_old[0]), y0,
+                                 self._hex_rgb(_old[2]), self._hex_rgb(color), i * 8))
                 else:
                     rid = c.create_rectangle(x0, y0, x1, py1, fill=color, outline="",
                                              width=0, tags="chart_bar")
@@ -5497,6 +5592,7 @@ class MemWiseGUI:
             else:
                 c.create_rectangle(x0, py1 - 1, x1, py1, fill="#555", outline="",
                                    width=0, tags="chart_bar")
+        self._chart_prev_bars = {b[1]: (b[4], b[3], b[5]) for b in _bars}
 
         # ── 效率折线（钢蓝色，叠加在柱状图上方）──
         # 计算异常轮在 _eff_data 里是 None（不再伪造 80%）：只连接相邻的有效点，
@@ -5572,6 +5668,10 @@ class MemWiseGUI:
         elif _bars and ANIM_ENABLED:
             if _intro and _anim_intro:
                 _anim_intro(c, _bars, _lines, _dots, py1, _DUR, _STAG)
+                self._chart_animated_rev = _chart_rev
+            elif _upd:
+                # 逐列过渡：新值/新高重标度都平滑；同一修订号只播一次
+                self._anim_chart_update(_upd)
                 self._chart_animated_rev = _chart_rev
             elif _anim_bar and _rev_is_new:
                 _rid, _x0, _x1, _py1, _y0, _color = _bars[-1][:6]

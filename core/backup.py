@@ -545,6 +545,14 @@ def reset_factory(backup=True, base=None):
             os.remove(up)
     except Exception as e:
         errors.append("memwise_update.json: %s" % e)
+    # ④ 未完成导入事务标记（2026-12-10 第 5 段 B1-1）：不清则下次启动 recover_pending 会把旧备份导回，
+    # 使「恢复出厂」被静默撤销；三份标记一并清理，失败计入 errors（不静默）。
+    for _jp in (_journal_path(base), _journal_path(base) + ".done", _journal_path(base) + ".failed"):
+        try:
+            if os.path.isfile(_jp):
+                os.remove(_jp)
+        except Exception as e:
+            errors.append("%s: %s" % (os.path.basename(_jp), e))
     if errors:
         try:
             from core.engine import _event_log

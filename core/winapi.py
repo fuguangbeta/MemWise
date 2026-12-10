@@ -390,9 +390,17 @@ def set_memory_priority(pid, level=0):
         if SetProcessInformation(h, 0, ctypes.byref(info), ctypes.sizeof(info)):
             return True
         # K32 失效 → Nt 42 直通（ALREADY_COMPLETE 掩码判定同 EcoQoS）
-        v = w.ULONG(max(0, min(5, level)))
+        _lvl = max(0, min(5, level))
+        v = w.ULONG(_lvl)
         ret = NtSetInformationProcess(h, 42, ctypes.byref(v), ctypes.sizeof(v))
-        return ret == 0 or (ret & 0xFFFFFFFF) == 0xC0000048
+        if ret == 0:
+            _NT_PRI_LAST[pid] = _lvl
+            return True
+        if (ret & 0xFFFFFFFF) == 0xC0000048:
+            # 2026-12-10 第 5 段 B2-2：ALREADY_COMPLETE 只在「本次要设的值＝上次成功设的值」
+            # 时才算成功；否则值没变、界面却显示已恢复。
+            return _NT_PRI_LAST.get(pid) == _lvl
+        return False
     finally:
         CloseHandle(h)
 
@@ -616,11 +624,17 @@ def _resolve_spi_layout(buf, ret_len):
     # 日志）——跨机器报障时这是"快照变慢/学习变笨"类问题的唯一线索（winapi 层无日志体系）
     try:
         from core.engine import _event_log
-        _event_log("系统环境: 批量快照布局自校验失败（Windows build %d），已回退逐进程采集模式（快照开销上升，防护能力维持）"
-                   % get_os_build())
+        _why = "；缓冲不足（系统信息超过 1MB 且扩容未完成）" if LAST_SNAPSHOT_BUFFER_SHORT else ""
+        _event_log("系统环境: 批量快照布局自校验失败（Windows build %d）%s，已回退逐进程采集模式（快照开销上升，防护能力维持）"
+                   % (get_os_build(), _why))
     except Exception:
         pass
     return None
+
+# 2026-12-10 第 5 段 B2：跨函数状态（模块级，勿放进函数）
+_NT_PRI_LAST = {}                  # pid -> 上次经 Nt 通道成功设置的内存优先级
+LAST_SNAPSHOT_BUFFER_SHORT = False  # 最近一次批量快照是否因缓冲不足而重试
+
 
 def get_all_processes_memory():
     """Returns {pid: {"ws":bytes, "priv":bytes, "pf":0, "kernel":ns, "user":ns, "create":ns}}
@@ -628,6 +642,7 @@ def get_all_processes_memory():
     （sniffer 无需再逐进程 OpenProcess 读 CPU 时间；create 供 PID 复用检测）。
     No OpenProcess needed -- works with protected processes like AV.
     布局运行时自校验跨版本兼容；内置重试(×3)和条目上限(8192)。"""
+    global LAST_SNAPSHOT_BUFFER_SHORT
     MAX_RETRIES = 3
     MAX_ITEMS = 8192
     for attempt in range(MAX_RETRIES):
@@ -639,8 +654,13 @@ def get_all_processes_memory():
             status = NtQuerySystemInformation(5, buf, buf_size, ctypes.byref(ret_len))
             if status == 0:
                 break
-            if status == 0xC0000004:  # STATUS_INFO_LENGTH_MISMATCH
-                buf_size = ret_len.value + (512 << 10)
+            if (status & 0xFFFFFFFF) == 0xC0000004:  # STATUS_INFO_LENGTH_MISMATCH
+                # 2026-12-10 第 5 段 B2-1：restype 是 w.LONG（有符号），0xC0000004 回来是负数，
+                # 原 `status == 0xC0000004` 恒假 ⇒ 缓冲永不扩容。先掩码；且必须至少翻倍，
+                # 防 ret_len 异常为 0 时死循环。
+                LAST_SNAPSHOT_BUFFER_SHORT = True
+                # 上限 64MB（2026-12-10 子代理桩实验：ret_len=0xFFFFFFFF 会一路翻倍到 MemoryError）
+                buf_size = min(64 << 20, max(int(ret_len.value) + (512 << 10), buf_size * 2))
                 continue
             break
         if status != 0:
@@ -1014,6 +1034,21 @@ def clear_system_file_cache_ex():
     return bool(restored and ok_set and (released > (1 << 20) or before <= (32 << 20)))
 
 
+def _page_bytes():
+    """系统页大小（字节）：GetPerformanceInfo().PageSize；取不到回退 4096。
+
+    2026-12-10 第 5 段 B2-4：文件缓存钳制的残留签名不得写死 4096 字节/页——
+    64KB 页系统上 4096×64KB 与 4096×4096 永不相等，自检会永久失效。
+    复用已有绑定 get_performance_info（psapi），不新增 ctypes 调用。"""
+    try:
+        pi = get_performance_info()
+        if pi and int(pi.get("page_size") or 0) > 0:
+            return int(pi["page_size"])
+    except Exception:
+        pass
+    return 4096
+
+
 def fix_file_cache_clamp_on_startup():
     """启动自检（2026-11-25 审查 D6-L4.1）：修复"上一次清理进程被杀/恢复失败"留下的
     全系统文件缓存上限钳制（签名 = 上限恰为 _SFCI_CACHE_TARGET_PAGES 页）。
@@ -1027,7 +1062,8 @@ def fix_file_cache_clamp_on_startup():
         return False, True
     if not lim:
         return False, True
-    if int(lim[1]) != _SFCI_CACHE_TARGET_PAGES * 4096:
+    _pg = _page_bytes()
+    if int(lim[1]) != _SFCI_CACHE_TARGET_PAGES * _pg:
         return False, True
     if not _try_enable_privilege("SeIncreaseQuotaPrivilege"):
         return True, False
@@ -1038,7 +1074,7 @@ def fix_file_cache_clamp_on_startup():
         pass
     for _ in range(3):
         lim2 = get_system_file_cache_limits()
-        if lim2 and int(lim2[1]) != _SFCI_CACHE_TARGET_PAGES * 4096:
+        if lim2 and int(lim2[1]) != _SFCI_CACHE_TARGET_PAGES * _pg:
             return True, True
         time.sleep(0.1)
     return True, False
@@ -1124,9 +1160,10 @@ def flush_volume_cache():
                 continue
             h = k32.CreateFileW(f"{_VOLUME_DEVICE_PREFIX}{letter}:", 0x40000000, 3, None, 3, 0x80, None)
             if h and h != INVALID_HANDLE_VALUE:
-                k32.FlushFileBuffers(h)
+                _ok_flush = bool(k32.FlushFileBuffers(h))   # 2026-12-10 B2-3：返回值不再丢弃
                 k32.CloseHandle(h)
-                flushed = True
+                if _ok_flush:
+                    flushed = True
         return flushed
     except Exception:
         return False
