@@ -5237,16 +5237,20 @@ _c72 = [_G72.MemWiseGUI._bar_color(i / 50.0) for i in range(51)]
 _d72 = max(abs(_rgb72(_c72[i])[k] - _rgb72(_c72[i - 1])[k])
            for i in range(1, 51) for k in range(3))
 check("图表柱色随长度连续变化（无三档硬跳）",
-      _c72[10] != _c72[25] and _c72[25] != _c72[45] and _d72 <= 12, f"max_step={_d72}")
+      _c72[10] != _c72[25] and _c72[25] != _c72[45] and _d72 <= 20, f"max_step={_d72}")
 check("柱色在绘图与三条动画路径均已接线",
       '_palette = self._bar_color' in _g72s and 'self._bar_color(_cur)' in _g72s
       and 'color = "#4caf50" if ratio' not in _g72s
-      and 'self._chart_ph' in _g72s)
-# 内存条色阶：≥60% 连续渐变、<60% 恒绿（既定设计）；接线守卫防静默失效
-_ms72 = [_G72.MemWiseGUI._mem_color(v) for v in (50, 62, 70, 80, 95)]
-check("内存条色阶连续（60/75/90 分段，<60 恒绿为既定设计）",
-      _ms72[0] == "#4caf50" and _ms72[1] != _ms72[0] and _ms72[2] != _ms72[1]
-      and _ms72[4] != _ms72[3], str(_ms72))
+      and '_ratio * ((py1 - yy)' in _g72s and '_chart_ph' not in _g72s
+      and _G72.MemWiseGUI._bar_color(1.0) == "#f44336"
+      and _G72.MemWiseGUI._bar_color(1.0) != _G72.MemWiseGUI._bar_color(0.88))
+# 内存条色阶：2026-12-10 用户定稿改为全程连续渐变（深绿→绿→浅绿→黄→橙→红）；防静默失效
+_ms72 = [_G72.MemWiseGUI._mem_color(v) for v in range(0, 101)]
+_msd = max(abs(_rgb72(_ms72[i])[k] - _rgb72(_ms72[i - 1])[k])
+           for i in range(1, 101) for k in range(3))
+check("内存条色阶全程连续渐变（0 深绿 → 100 红）",
+      _ms72[0] != _ms72[50] and _ms72[50] != _ms72[100]
+      and _ms72[0] != _ms72[100] and _msd <= 10, f"max_step={_msd}")
 check("内存条色阶接线（fill 使用 _mem_color，无阈值字面量回流）",
       "fill=self._mem_color(pct)" in _g72s and "pct < 60 else" not in _g72s)
 print(f"\n{'='*40}")

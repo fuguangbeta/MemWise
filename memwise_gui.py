@@ -5136,9 +5136,9 @@ class MemWiseGUI:
         except Exception:
             pass
 
-    # 内存条色阶（连续插值：绿→黄→橙→红；与阈值语义一致）
-    _MEM_STOPS = ((0.0, (76, 175, 80)), (60.0, (76, 175, 80)),
-                  (75.0, (255, 193, 7)), (90.0, (255, 152, 0)), (100.0, (244, 67, 54)))
+    # 内存条色阶（2026-12-10 用户定稿：全程连续渐变，深绿→绿→浅绿→黄→橙→红）
+    _MEM_STOPS = ((0.0, (46, 125, 50)), (35.0, (76, 175, 80)), (60.0, (139, 195, 74)),
+                  (75.0, (255, 193, 7)), (88.0, (255, 152, 0)), (100.0, (244, 67, 54)))
 
     @classmethod
     def _mem_color(cls, pct):
@@ -5153,9 +5153,9 @@ class MemWiseGUI:
         return "#4caf50"
 
     # 柱状图色阶（2026-12-10 用户定稿）：与主界面内存条同一套「长度→颜色」逻辑——
-    # 连续插值（绿→橙→红），不再是三档硬跳；过渡动画逐帧取色，颜色随长度一起变。
-    _BAR_STOPS = ((0.0, (76, 175, 80)), (0.30, (76, 175, 80)),
-                  (0.70, (255, 152, 0)), (1.0, (244, 67, 54)))
+    # 全程连续插值（深绿→绿→浅绿→黄→橙→红），不再是硬跳；动画逐帧取色，颜色随长度一起变。
+    _BAR_STOPS = ((0.0, (46, 125, 50)), (0.35, (76, 175, 80)), (0.60, (139, 195, 74)),
+                  (0.75, (255, 193, 7)), (0.88, (255, 152, 0)), (1.0, (244, 67, 54)))
 
     @classmethod
     def _bar_color(cls, ratio):
@@ -5386,12 +5386,12 @@ class MemWiseGUI:
             except Exception:
                 return
             t = time.perf_counter() - t0
-            for _idx, (rid, x0, x1, _py1, y0, _color, i) in enumerate(anim_bars):
+            for _idx, (rid, x0, x1, _py1, y0, _ratio, i) in enumerate(anim_bars):
                 p = min(1.0, max(0.0, (t - _idx * stag / 1000.0) / (dur / 1000.0)))
                 yy = int(round(py1 - (py1 - y0) * _motion.EASE_IN_OUT_COS(p)))
                 try:
                     c.coords(rid, x0, yy, x1, py1)
-                    _cur = max(0.0, min(1.0, (py1 - yy) / max(1.0, float(getattr(self, "_chart_ph", 1.0) or 1.0))))
+                    _cur = max(0.0, min(1.0, _ratio * ((py1 - yy) / max(1.0, py1 - y0))))
                     c.itemconfig(rid, fill=self._bar_color(_cur))
                 except Exception:
                     pass
@@ -5482,7 +5482,7 @@ class MemWiseGUI:
                 return
             t_ms = (time.perf_counter() - t0) * 1000.0
             alive = False
-            for (rid, x0, x1, py1, y_start, y_end, delay) in items:
+            for (rid, x0, x1, py1, y_start, y_end, ratio_end, delay) in items:
                 p = (t_ms - delay) / float(dur)
                 if p < 0:
                     alive = True
@@ -5493,7 +5493,8 @@ class MemWiseGUI:
                 yy = int(round(y_start + (y_end - y_start) * e))
                 try:
                     c.coords(rid, x0, max(0, yy), x1, py1)
-                    _cur = max(0.0, min(1.0, (py1 - yy) / max(1.0, float(getattr(self, "_chart_ph", 1.0) or 1.0))))
+                    _hf = (py1 - yy) / max(1.0, py1 - y_end)   # 当前高度占目标高度的比例
+                    _cur = max(0.0, min(1.0, ratio_end * _hf))
                     c.itemconfig(rid, fill=self._bar_color(_cur))
                 except Exception:
                     continue
@@ -5506,7 +5507,7 @@ class MemWiseGUI:
                     self._chart_anim_id = None
         step()
 
-    def _anim_chart_bar(self, c, rid, x0, x1, py1, y0):
+    def _anim_chart_bar(self, c, rid, x0, x1, py1, y0, ratio=1.0):
         """最后一根柱从底部生长到目标高度（500ms，EASE_IN_OUT_COS；重绘时取消旧动画）。"""
         try:
             if getattr(self, "_chart_bar_anim_id", None):
@@ -5528,7 +5529,7 @@ class MemWiseGUI:
             yy = int(round(py1 - (py1 - y0) * e))
             try:
                 c.coords(rid, x0, yy, x1, py1)
-                _cur = max(0.0, min(1.0, (py1 - yy) / max(1.0, float(getattr(self, "_chart_ph", 1.0) or 1.0))))
+                _cur = max(0.0, min(1.0, ratio * ((py1 - yy) / max(1.0, py1 - y0))))
                 c.itemconfig(rid, fill=self._bar_color(_cur))
             except Exception:
                 return
@@ -5672,7 +5673,6 @@ class MemWiseGUI:
         px0 = pad_left; px1 = cw - pad_right
         py0 = pad_top; py1 = ch - pad_bottom
         pw = px1 - px0; ph = py1 - py0
-        self._chart_ph = float(ph)   # 动画逐帧按当前高度取色（长度→颜色连续）
         step = self.BAR_W + self.BAR_GAP
         max_fit = pw // step
         visible = data[-max_fit:] if len(data) > max_fit else data
@@ -5719,19 +5719,21 @@ class MemWiseGUI:
                 ratio = v / max_val
                 color = _palette(ratio)   # 长度→颜色连续插值（与内存条同一套色阶）
                 _old = _prev_bars.get(x0)
+                _hden = max(1.0, py1 - y0)   # 目标像素高度（顶端 8px 保护不计入颜色比例）
                 if ANIM_ENABLED and _intro:
                     rid = c.create_rectangle(x0, py1, x1, py1, fill=_palette(0.0), outline="",
                                              width=0, tags="chart_bar")
                 elif ANIM_ENABLED and _old is not None and abs(int(_old) - y0) >= 1:
-                    # 从上一帧高度起步，颜色交给动画逐帧按当前长度取色
+                    # 起始颜色按「旧高度/目标高度」折算数据比例，避免像素钳制把满高柱算成橙色
+                    _f0 = min(1.0, max(0.0, (py1 - int(_old)) / _hden))
                     rid = c.create_rectangle(x0, int(_old), x1, py1,
-                                             fill=_palette(max(0.0, (py1 - _old) / max(1.0, ph))),
+                                             fill=_palette(ratio * _f0),
                                              outline="", width=0, tags="chart_bar")
-                    _upd.append((rid, x0, x1, py1, int(_old), y0, i * 8))
+                    _upd.append((rid, x0, x1, py1, int(_old), y0, ratio, i * 8))
                 else:
                     rid = c.create_rectangle(x0, y0, x1, py1, fill=color, outline="",
                                              width=0, tags="chart_bar")
-                _bars.append((rid, x0, x1, py1, y0, color, i))
+                _bars.append((rid, x0, x1, py1, y0, ratio, i))
             else:
                 c.create_rectangle(x0, py1 - 1, x1, py1, fill="#555", outline="",
                                    width=0, tags="chart_bar")
@@ -5817,8 +5819,8 @@ class MemWiseGUI:
                 self._anim_chart_update(_upd)
                 self._chart_animated_rev = _chart_rev
             elif _anim_bar and _rev_is_new:
-                _rid, _x0, _x1, _py1, _y0 = _bars[-1][:5]
-                _anim_bar(c, _rid, _x0, _x1, _py1, _y0)
+                _rid, _x0, _x1, _py1, _y0, _ratio = _bars[-1][:6]
+                _anim_bar(c, _rid, _x0, _x1, _py1, _y0, _ratio)
                 self._chart_animated_rev = _chart_rev
 
         # ── 鼠标悬浮提示（单一 Motion 命中，无需逐柱命中区对象）──
