@@ -5811,25 +5811,57 @@ class MemWiseGUI:
             text_full = tr_msg(f"释放 {fmt_label(freed_mb)}\n效率 {eff_pct:.0f}%{factor_str}{partial_note}")
         else:
             text_full = tr_msg(f"释放 {fmt_label(freed_mb)}") + "\n" + tr("效率 未计算（计算异常）") + factor_str + partial_note
-        tid = c.create_text(x, tip_y0 + 20,
-                      text=text_full,
-                      fill="#eee", font=("Consolas", 8),
-                      justify="center", tags="chart_tip_text")
+        # 2026-12-10：复用同两个 item（原先每换一列 delete+create+bbox，快速横扫时每秒几十次）
+        tid = getattr(self, "_tip_text_id", None)
+        try:
+            ok_t = bool(tid) and c.type(tid) == "text"
+        except Exception:
+            ok_t = False
+        if ok_t:
+            c.itemconfig(tid, text=text_full, state="normal")
+            c.coords(tid, x, tip_y0 + 20)
+        else:
+            tid = c.create_text(x, tip_y0 + 20,
+                                text=text_full,
+                                fill="#eee", font=("Consolas", 8),
+                                justify="center", tags="chart_tip_text")
+            self._tip_text_id = tid
+            self._tip_rect_id = None
         # 自适应蓝框（包围盒 + 边距）
         bbox = c.bbox(tid)
         if bbox:
             px_margin = 8; py_margin = 6
-            c.create_rectangle(bbox[0] - px_margin, bbox[1] - py_margin,
-                               bbox[2] + px_margin, bbox[3] + py_margin,
-                               fill="#2d2d2d", outline="#4488CC", width=1,
-                               tags="chart_tip_rect")
-            c.tag_lower("chart_tip_rect", tid)
-        # 合并标签便于统一删除
-        c.addtag_withtag("chart_tip", "chart_tip_rect")
-        c.addtag_withtag("chart_tip", "chart_tip_text")
+            rid = getattr(self, "_tip_rect_id", None)
+            try:
+                ok_r = bool(rid) and c.type(rid) == "rectangle"
+            except Exception:
+                ok_r = False
+            if ok_r:
+                c.coords(rid, bbox[0] - px_margin, bbox[1] - py_margin,
+                         bbox[2] + px_margin, bbox[3] + py_margin)
+                c.itemconfig(rid, state="normal")
+            else:
+                rid = c.create_rectangle(bbox[0] - px_margin, bbox[1] - py_margin,
+                                         bbox[2] + px_margin, bbox[3] + py_margin,
+                                         fill="#2d2d2d", outline="#4488CC", width=1,
+                                         tags="chart_tip_rect")
+                self._tip_rect_id = rid
+            c.tag_lower(rid, tid)
+            # 合并标签便于统一删除/隐藏
+            c.addtag_withtag("chart_tip", rid)
+            c.addtag_withtag("chart_tip", tid)
 
     def _chart_hide_tip(self, event):
-        self.chart_canvas.delete("chart_tip")
+        # 2026-12-10：改为隐藏（不删除）——快速横扫时复用同一对 item，避免每列重建
+        c = self.chart_canvas
+        for _tid in (getattr(self, "_tip_text_id", None), getattr(self, "_tip_rect_id", None)):
+            if not _tid:
+                continue
+            try:
+                if c.type(_tid):
+                    c.itemconfig(_tid, state="hidden")
+            except Exception:
+                pass
 
     def _chart_on_motion(self, event):
         """单一 Motion 悬浮处理：计算列索引，列不变跳过重绘"""
