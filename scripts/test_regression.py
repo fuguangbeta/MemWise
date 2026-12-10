@@ -5045,7 +5045,9 @@ check("D10-L2.1 段号唯一（无重复标签；乱序段已用 47a/47b/47c 归
 # 改为「用源码扫出的段号集求差」再与登记表比对——新增缺号、删段都必须在这里登记才会绿。
 _GAP_EXPECT66 = [34, 45, 46, 51, 52, 53, 64]
 _nums66 = sorted({int(x) for x in _sec66 if str(x).isdigit()})
-_gaps66 = [n for n in range(1, (max(_nums66) if _nums66 else 0) + 1) if n not in set(_nums66)]
+# 2026-12-10：上限固定为 71（原用 max(段号)）——否则删掉最后一段会让区间一起缩短，静默通过。
+_MAX_SEC66 = 71
+_gaps66 = [n for n in range(1, _MAX_SEC66 + 1) if n not in set(_nums66)]
 check("D10-L2.1 已知缺号表与实现一致（不得新增缺号）", _gaps66 == _GAP_EXPECT66, str(_gaps66))
 _CNT_BASE66 = 17   # 2026-12-04 实测基线（原写 19 留了 2 条余量；本值即当前真实处数）
 _n_eq66 = len(_re66.findall(r'count\([^)]*\)\s*==\s*\d+', _src66))

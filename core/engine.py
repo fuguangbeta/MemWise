@@ -2264,8 +2264,14 @@ class MemWiseEngine:
                 cycle_groups += self._cycle_log_groups
                 self.events.put(('display_groups', cycle_groups))
                 if CFG.get("log_to_file"):
-                    # 高频界面组不再落盘：关键状态已由 T1/C 覆盖，GUI 仍完整显示
-                    pass
+                    # 2026-12-10（D5-L2.1）：事故现场类分组（紧急/游戏切换/回涨/收割未完成…）
+                    # 此前只进面板、文件侧 0 命中，事后无法追溯。改为**除汇总组外**逐组落盘，
+                    # 例行汇总仍由 T1/C 覆盖（避免高频噪声重复）。
+                    for _g in cycle_groups[1:]:
+                        try:
+                            _log_write("周期", " · ".join(str(_x) for _x in _g))
+                        except Exception:
+                            pass
                 # 状态栏（累计数据）
                 self.events.put(('upd_ui', (s, m, "🟢 守护中")))
                 self.events.put(('chart', None))
