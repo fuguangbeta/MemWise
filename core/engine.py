@@ -1274,6 +1274,11 @@ class MemWiseEngine:
             # 旧版 watchdog.json（无 wd_pid 且 pid 就是本进程）：说明本次启动已 spawn 过，
             # 只是旧格式没记录看门狗 pid——不要再拉第二个（升级用户首启的兼容保护）。
             if not wd_pid and int(_d.get("pid", 0) or 0) == os.getpid():
+                # 2026-12-10：不再完全静默——旧格式下无法确认看门狗存活，留痕便于排障
+                try:
+                    _event_log("看门狗自检：watchdog.json 为旧格式（无 wd_pid），无法确认存活；本次不重复拉起")
+                except Exception:
+                    pass
                 return "ok"
             if _spawn_watchdog(daemon_flag):
                 try:
@@ -1466,7 +1471,7 @@ class MemWiseEngine:
                     except Exception:
                         pass
                     if ph.done():
-                        self._pending_harvest = None   # 未完成则保留，下一周期跳过新收割
+                        self._pending_harvest = None   # 未完成则保留到下一周期继续等（不额外跳收割）
 
                 # 事件驱动等待：内存变化或超时（仅短等待，由 deadline 控制总周期）
                 pre_wait = max(3, interval // 15)

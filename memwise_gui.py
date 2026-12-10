@@ -4826,6 +4826,18 @@ class MemWiseGUI:
         row = ttk.Frame(dlg, style="DarkUpd2.TFrame")
         row.pack(pady=(2, 14))
 
+        def _close_no():
+            # 2026-12-10：点 X 视为「暂不重启」（res.go 保持 False），并正常释放宿主
+            res["go"] = False
+            try:
+                dlg.destroy()
+            except Exception:
+                pass
+        try:
+            dlg.protocol("WM_DELETE_WINDOW", _close_no)
+        except Exception:
+            pass
+
         _daemon_on = bool(getattr(self.engine, "daemon_running", False))
         _dlg_host = getattr(dlg, "master", None)
         _dlg_gen = getattr(_dlg_host, "_mw_gen", 0)
@@ -6152,10 +6164,14 @@ class MemWiseGUI:
     def run(self):
         # 全部启动路径先设图标（wrapper 未创建时幂等，映射前仅 client）
         self._set_main_window_icon()
+        self._hosts = []
         try:
-            self._hosts = [_HostToplevel(self.root) for _ in range(12)]
+            # 2026-12-10：逐个创建并即时登记——原列表推导若中途抛错，已创建的宿主成为
+            # 无主顶层窗（常驻映射 + 动画链），且池只增不减。
+            for _ in range(12):
+                self._hosts.append(_HostToplevel(self.root))
         except Exception:
-            self._hosts = []
+            pass
         if not self._minimized_to_tray:
             self._present_window()   # 启动与恢复共用同一呈现管线（先构建、后显示）
         else:
