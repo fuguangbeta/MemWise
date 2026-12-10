@@ -373,11 +373,15 @@ def _download_ranges(url, dest, total, proxy, progress, cancel):
             try: os.remove(p)
             except Exception: pass
 
-def download(url, dest, sha256=None, size=None, proxy=None, progress=None, cancel=None):
+def download(url, dest, sha256=None, size=None, proxy=None, progress=None, cancel=None,
+             require_sha=False):
     """下载到 dest（内部先写 .part，校验通过后改名转正）。返回 (ok, reason)。
 
     progress(done, total) 每块回调一次；cancel() 返回 True 则中止。
+    require_sha=True：没有哈希就拒绝下载（2026-12-10：安全兜底从 GUI 侧下沉，防新调用方漏检）。
     """
+    if require_sha and not sha256:
+        return False, "no_sha"
     tmp = dest + ".part"
     total = int(size) if size else 0
     done = [0]

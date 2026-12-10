@@ -65,7 +65,8 @@
 ## 四、工程约束
 
 - 零第三方运行时依赖：业务代码只用标准库 + ctypes；PyYAML 是构建期硬依赖（`MemWise.spec` 的 `hiddenimports=['yaml']`），源码态缺失时 `config.py` 回退默认配置。
-- 单 exe：`MemWise.spec` 以 `memwise_gui.py` 为入口，`datas=[]`、`console=False`，PyInstaller 单文件分发。
+- 单 exe：`MemWise.spec` 以 `memwise_gui.py` 为入口，`datas=[]`、`console=False`，PyInstaller 单文件分发
+- **高 DPI**：`init_runtime` 声明 per-monitor 感知；GUI 启动按 `winapi.get_window_dpi` 校正 `tk scaling`，`WM_DPICHANGED`（0x02E0）在窗口过程里异步取新 DPI + 建议矩形，再由 `_hard_rebuild_ui` 整树重建（与语言切换同路径）。
 - state v4：`core/learner.py:571`，`PareLearner.save()` 写入 `"version": 4`；`load()` 按字段容错、不校验版本。文件为 `data/memwise_state.json`。
 - efis v5：`core/efis.py:257`，`EfisController.save()` 写入 `"version": 5`；`load()` 在 189–244 行做 v3/v4→v5 迁移。文件为 `data/memwise_efis_state.json`。
 - eris 平滑窗 v8：`core/eris.py:35` 的 `ERIS_STATE_V = 8`；文件为 `memwise_eris_ewma.json`。注意模块算法版本是 v9，文件 schema 仍是 v8。

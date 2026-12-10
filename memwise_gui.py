@@ -237,6 +237,7 @@ def _upd_reason_text(why):
         "open_failed": "无法初始化网络会话",
         "cancelled": "已取消",
         "sha256_mismatch": "更新包校验失败（哈希不符）",
+        "no_sha": "更新包缺少哈希校验信息（拒绝下载）",
         "size_mismatch": "更新包大小不符",
         "io_error": "写入文件失败",
         "not_pe": "更新包不是可执行文件（已丢弃）",
@@ -1015,6 +1016,11 @@ _last_tray_right = 0.0   # 右键事件去抖（部分 Shell 会连发 0x205 与
 
 WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_void_p, w.HANDLE, w.UINT, ctypes.c_void_p, ctypes.c_void_p)
 
+class _RECT(ctypes.Structure):
+    """WM_DPICHANGED 的建议矩形（lp 指向 4 个 LONG，只在消息处理期间有效 ⇒ 必须立即拷贝）"""
+    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
+                ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
 # 资源管理器重启广播消息（2026-09-11 审查 F7）：explorer 崩溃/重启后未处理此消息，
 # 托盘图标会永久消失（用户以为程序已退出）——必须在 wndproc 里识别并重挂
 _Usr32.RegisterWindowMessageW.restype = w.UINT
@@ -1080,6 +1086,20 @@ def _wnd_proc(hwnd, msg, wp, lp):
             return winapi.CallWindowProcW(_orig_wndproc, hwnd, msg, wp, lp)
         if msg == _TASKBAR_CREATED and _gui_ref is not None:
             _tray_queue.append('readd')   # 资源管理器重启 → 由 Tk 轮询器安全重挂托盘图标
+            return 0
+        if msg == 0x02E0 and _gui_ref is not None:   # WM_DPICHANGED（2026-12-10 DPI 适配）
+            # 不能在窗口过程里销毁/重建控件（消息派发中）⇒ 取走新 DPI 与建议矩形后异步处理
+            _dpi_new = wp & 0xFFFF
+            _rect_new = None
+            try:
+                _rc = ctypes.cast(lp, ctypes.POINTER(_RECT)).contents
+                _rect_new = (_rc.left, _rc.top, _rc.right, _rc.bottom)
+            except Exception:
+                _rect_new = None
+            try:
+                _gui_ref.root.after(1, lambda d=_dpi_new, r=_rect_new: _gui_ref._on_dpi_changed(d, r))
+            except Exception:
+                pass
             return 0
         if msg == winapi.WM_TRAYICON and _gui_ref is not None:
             # LOWORD 解析（2026-08-30 审查）：legacy 格式 lParam=事件原值、v4 格式
@@ -1478,6 +1498,14 @@ class MemWiseGUI:
         self._startup_anim_active = ANIM_ENABLED
         self._anim = _motion.Animator(self.root.after, self.root.after_cancel, frame_ms=8)
 
+        # 2026-12-10（D11-L2.1）：per-monitor 感知下 Tk 启动时按系统 DPI 算缩放；
+        # 这里先按窗口实际 DPI 校正 tk scaling，再构控件树——高 DPI 屏首帧即正确，
+        # 之后跨显示器变化由 WM_DPICHANGED 触发整树重建（见 _on_dpi_changed）。
+        try:
+            self._dpi_cur = int(winapi.get_window_dpi(self.root.winfo_id()) or 96)
+            self.root.tk.call("tk", "scaling", self._dpi_cur / 72.0)
+        except Exception:
+            self._dpi_cur = 96
         self._build_ui()
         self._extreme_startup_checked = False
         _hook_button_hover(self.root)
@@ -2973,6 +3001,84 @@ class MemWiseGUI:
         except Exception as e:
             self._log(f"打开数据目录失败: {e}")
 
+    def _hard_rebuild_ui(self):
+        """整棵控件树重建（2026-12-10 抽自语言切换；DPI 变化复用同一路径）。
+
+        流程：隐藏窗口 → 销毁弹窗与控件树 → 按当前全局状态重建 → 重启刷新链/重绘日志与图表
+        → 淡入 → 对齐守护/优化按钮态与托盘提示。**不动**实例上的 daemon/统计/图表历史数据，
+        也不重置打字机队列（历史行只重渲染，不重播动画）。异常由调用方兜底（旧树已销毁，失败须再重建一次）。
+        """
+        # 重建在整个窗口不可见时进行（2026-11-20 UI 批）：防「清空再重绘」的空白闪
+        _was_visible = self.root.state() == "normal"
+        if _was_visible:
+            try:
+                self.root.attributes("-alpha", 0.0)
+            except Exception:
+                pass
+        # 关闭所有弹窗（设置/排除/排行等——旧控件树）
+        for w in list(self.root.winfo_children()):
+            if isinstance(w, tk.Toplevel):
+                try: w.destroy()
+                except Exception: pass
+        # 重建主窗口控件树（旧 after 链自动失效——destroy 后回调访问新控件树安全）
+        for child in list(self.root.winfo_children()):
+            try: child.destroy()
+            except Exception: pass
+        self._build_ui()
+        self._refresh_mem()          # 重启 5s 刷新链（新控件树）
+        self._upd_stats()
+        self._rerender_log()         # 历史日志按原文缓存重渲染
+        # 重置图表动画状态：入场/过渡的 after id 不会随控件销毁消失，残留会让 _draw_chart 早退
+        for _aid in ("_chart_anim_id", "_chart_intro_id", "_chart_bar_anim_id"):
+            try:
+                _v = getattr(self, _aid, None)
+                if _v:
+                    self.root.after_cancel(_v)
+            except Exception:
+                pass
+            setattr(self, _aid, None)
+        self._chart_intro_pending = False
+        self._chart_suppress_until = 0.0
+        self._draw_chart()
+        if _was_visible:
+            self.root.update_idletasks()
+            self._fade_root_in()     # 重建完成后再淡入，避免可见空白
+        if self.engine.daemon_running:
+            self.btn_dae.configure(state="disabled"); self.btn_stop.configure(state="normal")
+        elif self._optimizing:
+            self.btn_opt.configure(state="disabled")   # 优化进行中：新按钮保持禁用（防重入）
+        self._last_msg = None        # 去重上下文清零，防重建后首条消息被误去重
+        self._update_tray_status(getattr(self, '_mem_pct', 0) or 50)
+
+    def _on_dpi_changed(self, dpi, rect=None):
+        """DPI 变化（WM_DPICHANGED，2026-12-10）：校正 tk scaling 并按新 DPI 整树重建。
+
+        rect = Windows 建议矩形 (left, top, right, bottom)：采用它可避免跨缩放显示器后尺寸溢出。
+        真机校验：把窗口拖到另一缩放比例的显示器，界面应立即按新 DPI 重排（文字/间距变化）。
+        """
+        try:
+            dpi = int(dpi or 0)
+            if dpi < 72 or dpi > 480:
+                return
+            if rect:
+                try:
+                    l, t, r, b = [int(x) for x in rect]
+                    if r > l and b > t:
+                        self.root.geometry("%dx%d+%d+%d" % (r - l, b - t, max(0, l), max(0, t)))
+                except Exception:
+                    pass
+            if dpi == getattr(self, "_dpi_cur", 0):
+                return
+            self._dpi_cur = dpi
+            try:
+                self.root.tk.call("tk", "scaling", dpi / 72.0)
+            except Exception:
+                pass
+            self._hard_rebuild_ui()
+            self._log_op("显示缩放已适配")
+        except Exception:
+            pass
+
     def _switch_language(self, lang):
         """语言即时切换：保存配置 → 设置字典 → 重建 UI 层。
         daemon 线程/统计/图表数据全在实例属性——重建不动；消息队列重建后继续消费零丢失；
@@ -2994,51 +3100,7 @@ class MemWiseGUI:
                 self._pre_switch_log_lines = max(0, int(self.log.index('end-1c').split('.')[0]) - 1)
             except Exception:
                 self._pre_switch_log_lines = 0
-            # 重建在整个窗口不可见时进行（2026-11-20 UI 批）：防"清空再重绘"的空白闪
-            _was_visible = self.root.state() == "normal"
-            if _was_visible:
-                try:
-                    self.root.attributes("-alpha", 0.0)
-                except Exception:
-                    pass
-            # 关闭所有弹窗（设置/排除/排行等——旧语言界面）
-            for w in list(self.root.winfo_children()):
-                if isinstance(w, tk.Toplevel):
-                    try: w.destroy()
-                    except Exception: pass
-            # 重建主窗口控件树（旧 after 链自动失效——destroy 后回调访问新控件树安全）
-            for child in list(self.root.winfo_children()):
-                try: child.destroy()
-                except Exception: pass
-            self._build_ui()
-            self._refresh_mem()          # 重启 5s 刷新链（新控件树）
-            self._upd_stats()
-            self._rerender_log()         # 历史日志按新语言重渲染（原文缓存）
-            # 2026-12-10：语言切换后重置图表动画状态。_build_ui 已把抑制窗清 0，但**入场/过渡的
-            # after id 不会自己消失**——若切换恰好发生在入场窗口内，下面这次 _draw_chart 会因
-            # `_chart_intro_id is not None` 早退，图表停在占位直到下一轮（60s）。三个 id 一并取消并清空。
-            # 用户裁定：打字机队列不重置（避免历史行重播动画）。
-            for _aid in ("_chart_anim_id", "_chart_intro_id", "_chart_bar_anim_id"):
-                try:
-                    _v = getattr(self, _aid, None)
-                    if _v:
-                        self.root.after_cancel(_v)
-                except Exception:
-                    pass
-                setattr(self, _aid, None)
-            self._chart_intro_pending = False
-            self._chart_suppress_until = 0.0
-            self._draw_chart()           # 图表标题/底部指标/悬浮因子随新语言重绘
-            if _was_visible:
-                self.root.update_idletasks()
-                self._fade_root_in()     # 重建完成后再淡入，避免可见空白
-            if self.engine.daemon_running:
-                self.btn_dae.configure(state="disabled"); self.btn_stop.configure(state="normal")
-            elif self._optimizing:
-                # 手动优化进行中切换语言：新按钮保持禁用态（防重入逻辑不变，视觉一致）
-                self.btn_opt.configure(state="disabled")
-            self._last_msg = None  # 重建后去重上下文清零（防跨语言首条消息被误去重）
-            self._update_tray_status(getattr(self, '_mem_pct', 0) or 50)  # 托盘 tip 即时刷新
+            self._hard_rebuild_ui()
             self._log_op("语言已切换")
         except Exception as e:
             import sys; print(f"[MemWise] 语言切换异常: {e}", file=_ERR)
@@ -3288,7 +3350,11 @@ class MemWiseGUI:
             [(tr("包含学习数据"), "full"), (tr("仅配置与调参"), "config")])
         if choice is None:
             return
-        p, missing = backup.export_state("export", include_learning=(choice == "full"))
+        try:
+            p, missing = backup.export_state("export", include_learning=(choice == "full"))
+        except backup.ExportBlocked as _ex:
+            self._dark_message(tr("导出配置"), tr_msg(str(_ex)), kind="error")
+            return
         if p is None:
             self._dark_message(tr("导出配置"),
                 tr("无法导出：程序尚未生成任何状态文件"), kind="error")
@@ -4593,7 +4659,8 @@ class MemWiseGUI:
             self._msg_queue.put(("upd_progress", {"done": done, "total": total or (info.get("size") or 0)}))
         ok, why = _update.download(url, dest, sha256=info.get("sha256"), size=info.get("size"),
                                    proxy=(CFG.get("update_proxy") or "").strip() or None,
-                                   progress=_prog, cancel=lambda: self._upd_cancel)
+                                   progress=_prog, cancel=lambda: self._upd_cancel,
+                                   require_sha=True)   # 2026-12-10：安全兜底下沉到下载函数
         if ok:
             self._msg_queue.put(("upd_ready", {"dest": dest, "tag": info.get("tag")}))
         else:

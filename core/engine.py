@@ -214,6 +214,11 @@ if base not in sys.path:
     sys.path.insert(0, base)
 
 # ═══ 看门狗（进程级，UI 无关）：崩溃自动重启 + 守护状态记录 ═══
+# 2026-12-10：看门狗自检的「检查-拉起」必须串行（GUI 与守护线程都会调用；
+# 并发时两边都读到 wd_pid 已死 ⇒ 拉起两个看门狗、互相覆盖 wd_pid）。进程内锁足够——
+# 跨进程只有单实例主程序。
+_WD_CHECK_LOCK = threading.Lock()
+
 DAEMON_MUTEX_NAME = "Global\\MemWise_Daemon"
 SINGLE_MUTEX_NAME = "Global\\MemWise_SingleInstance"   # 单实例互斥（GUI 与看门狗共用）  # 守护本体互斥（2026-09-06 审查 F3：
 # 防 CLI daemon 与 GUI 守护并发——双进程同时写同一状态文件，进程内锁不跨进程会交错
@@ -1256,7 +1261,12 @@ class MemWiseEngine:
         实测运行中的实例只剩 2 个进程、watchdog.json 仍指向已死的主程序 pid ⇒ 崩溃自动恢复
         已静默失效而无人知晓。这里以 wd_pid + 进程存活判定做自检，缺失/死亡时补拉一次。
         返回 "ok" / "restarted" / "failed"。
+        2026-12-10：整段持 _WD_CHECK_LOCK 串行——防并发「检查-拉起」双 spawn。
         """
+        with _WD_CHECK_LOCK:
+            return self._ensure_watchdog_locked(daemon_flag)
+
+    def _ensure_watchdog_locked(self, daemon_flag=False):
         try:
             import json
             wd_pid = 0

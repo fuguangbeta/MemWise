@@ -307,7 +307,11 @@ def cmd_reset(_):
 def cmd_export(args):
     from core import backup as _backup
     include_learning = "--config-only" not in (args or [])
-    p, missing = _backup.export_state("export", include_learning=include_learning)
+    try:
+        p, missing = _backup.export_state("export", include_learning=include_learning)
+    except _backup.ExportBlocked as _ex:
+        print(tr_msg(str(_ex)))
+        return
     if p is None:
         print(tr("无法导出：程序尚未生成任何状态文件"))
         return

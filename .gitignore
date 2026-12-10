@@ -1,5 +1,7 @@
 # Runtime
-data/
+data/*
+# 日志字段规范是回归 [71] 的输入（测试读它）⇒ 必须入库，其余运行期数据不入库
+!data/log-schema.md
 config.local.yaml
 config/config.yaml
 *.log

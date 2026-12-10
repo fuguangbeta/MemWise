@@ -938,6 +938,8 @@ _EN = {
     # ── 2026-12-10：CLI 长句模板（先翻译模板再格式化，D8-F51 口径） ──
     "守护已停止 | 累计释放 %.1f MB | 整理 %d": "Guard stopped | cumulative release %.1f MB | trims %d",
     "\n本次释放: %.0f MB · 内存净下降: %.0f MB | 累计释放: %.1f MB": "\nThis run freed: %.0f MB · net drop: %.0f MB | cumulative: %.1f MB",
+    "显示缩放已适配": "Display scaling adapted",
+    "缺少配置解析组件，无法安全导出配置包": "The configuration parser is unavailable, so a safely redacted package cannot be exported",
 }
 
 

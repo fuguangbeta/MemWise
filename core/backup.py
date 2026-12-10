@@ -19,6 +19,10 @@ except ImportError:
 
 from core.i18n import tr, tr_msg
 
+class ExportBlocked(Exception):
+    """拒绝导出（无法安全脱敏时抛出）——调用方必须给出可操作提示，不得静默产出明文包。"""
+
+
 PACKAGE_VERSION = 2   # v2：manifest 增加 partial（仅配置/不含学习数据的包）；旧版读 v2 会拒绝导入（安全方向）
 APP_VERSION = "5.9.007"  # 最近一次**正式发布**的版本号（README/CHANGELOG/manifest/发布断言以此为唯一源）
 # 本地临时构建标识（2026-11-11 用户规则）：正式发布前，本地构建的版本号一律加 ".beta"
@@ -192,7 +196,7 @@ def _unpack_bytes(name, data, local_proxy="", local_lists=None):
     return data
 
 
-def export_state(source="export", base=None, include_learning=True):
+def export_state(source="export", base=None, include_learning=True, allow_unredacted=False):
     """打包当前状态文件 → data/import_export/ 下 ZIP 包，返回 (路径, 缺失未打包列表)。
     路径为 None 表示无任何状态文件可打包。不存在的文件跳过，
     manifest.files 忠实记录实际内容（导入端按其完整复刻）。
@@ -204,6 +208,10 @@ def export_state(source="export", base=None, include_learning=True):
             files.pop(_skip, None)
     if not files:
         return None, sorted(paths.keys())
+    # 2026-12-10（D12-L1.1）：脱敏依赖 PyYAML——缺失时配置原文（代理凭据/软件清单）会随包外流。
+    # 共享导出必须拒绝；本机自动备份（allow_unredacted=True）不外流，保持可用。
+    if yaml is None and not allow_unredacted and "config.yaml" in files:
+        raise ExportBlocked("缺少配置解析组件，无法安全导出配置包")
     pkg_dir = import_export_dir(base)
     os.makedirs(pkg_dir, exist_ok=True)
     prefix = "MemWise_Export_" if source == "export" else "MemWise_Backup_"
@@ -255,7 +263,7 @@ def _prune_backups(pkg_dir):
 def create_backup(base=None):
     """当前状态打包为 Backup 包（重置/导入前自动备份），返回包路径。
     生成后按 BACKUP_KEEP 保留最近若干个（2026-09-11 审查 F29）"""
-    p, _ = export_state("backup", base=base)
+    p, _ = export_state("backup", base=base, allow_unredacted=True)
     _prune_backups(import_export_dir(base))
     return p
 

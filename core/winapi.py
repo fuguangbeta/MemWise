@@ -212,6 +212,34 @@ def get_memory_status():
 _S_REFERENCE_BYTES = 16 << 30
 
 
+def get_window_dpi(hwnd=None):
+    """窗口当前 DPI（2026-12-10 DPI 适配）。
+    Win10+ 用 GetDpiForWindow（per-monitor 感知下随窗口所在显示器变化）；
+    失败回退 GetDeviceCaps(LOGPIXELSX)；再失败回退 96（100%）。"""
+    try:
+        if hwnd:
+            _u = ctypes.windll.user32
+            _u.GetDpiForWindow.restype = w.UINT
+            _u.GetDpiForWindow.argtypes = [w.HWND]
+            dpi = int(_u.GetDpiForWindow(int(hwnd)))
+            if dpi > 0:
+                return dpi
+    except Exception:
+        pass
+    try:
+        _u = ctypes.windll.user32
+        hdc = _u.GetDC(0)
+        try:
+            dpi = int(_u.GetDeviceCaps(hdc, 88))   # LOGPIXELSX
+        finally:
+            _u.ReleaseDC(0, hdc)
+        if dpi > 0:
+            return dpi
+    except Exception:
+        pass
+    return 96
+
+
 def memory_scale():
     """机器内存标度 S（见上方说明）。异常一律回退 1.0。"""
     try:

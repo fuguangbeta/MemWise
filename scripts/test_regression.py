@@ -5185,6 +5185,39 @@ _sch71 = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 check("T1 模式段追加 _f<硬缺页>（仅 >0，高压缩）",
       '_mseg += "_f%d" % _pf_n' in _eng71 and "_cycle_pf" in _eng71)
 check("日志规范同步记录 _f 字段", "_f<硬缺页次数>" in _sch71)
+print("\n[72] 2026-12-10 DPI 适配 / 更新校验下沉 / 导出脱敏拒绝 / 看门狗自检串行")
+_g72 = _src47("memwise_gui.py"); _w72 = _src47("core/winapi.py")
+_b72 = _src47("core/backup.py"); _e72 = _src47("core/engine.py")
+_u72 = _src47("core/update.py"); _mw72 = _src47("memwise.py")
+check("DPI：WM_DPICHANGED 分支 + 共享整树重建入口 + 启动缩放",
+      "0x02E0" in _g72 and "def _on_dpi_changed" in _g72
+      and "def _hard_rebuild_ui" in _g72 and '"tk", "scaling"' in _g72
+      and "def get_window_dpi" in _w72)
+check("更新下载：require_sha 兜底下沉到 download 且 GUI 显式要求",
+      "require_sha=False" in _u72 and "require_sha=True" in _g72 and '"no_sha"' in _g72)
+check("无 PyYAML 时禁止共享导出（本机备份允许未脱敏）",
+      "class ExportBlocked" in _b72 and "allow_unredacted" in _b72
+      and "except backup.ExportBlocked" in _g72
+      and "except _backup.ExportBlocked" in _mw72)
+check("看门狗自检「检查-拉起」进程内串行",
+      "_WD_CHECK_LOCK = threading.Lock()" in _e72 and "with _WD_CHECK_LOCK:" in _e72)
+# DPI 行为级（2026-12-10）：144 DPI ⇒ tk scaling 2.0，并采用建议矩形
+import memwise_gui as _G72
+class _Tk72:
+    def __init__(self): self.scalings = []
+    def call(self, *a): self.scalings.append(a)
+class _Root72:
+    def __init__(self):
+        self.tk = _Tk72(); self.geo = []
+    def geometry(self, s): self.geo.append(s)
+_g72o = _G72.MemWiseGUI.__new__(_G72.MemWiseGUI)
+_g72o.root = _Root72(); _g72o._dpi_cur = 96
+_g72o._hard_rebuild_ui = lambda: None
+_g72o._log_op = lambda m: None
+_G72.MemWiseGUI._on_dpi_changed(_g72o, 144, (10, 20, 810, 620))
+check("DPI 变化：scaling=2.0 且采用建议矩形",
+      _g72o.root.tk.scalings == [("tk", "scaling", 2.0)]
+      and _g72o.root.geo == ["800x600+10+20"], f"{_g72o.root.tk.scalings} {_g72o.root.geo}")
 print(f"\n{'='*40}")
 if errors:
     print(f"FAIL: {len(errors)}")
