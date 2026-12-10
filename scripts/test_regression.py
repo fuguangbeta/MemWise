@@ -3015,6 +3015,12 @@ check("W7 静态接线（DEFAULT_CFG/白名单等效/第八道门源码）",
 print("\n[47] 2026-10-15 天花板修复批次回归（P0-P15）")
 def _src47(rel):
     return open(os.path.join(_ROOT34, rel.replace("/", os.sep)), encoding="utf-8").read()
+def _src47_opt(rel):
+    """本地专用脚本（发布工具 gitignore 不入库）：开源检出中缺失时返回空串，断言按“仅本地执行”处理。"""
+    try:
+        return _src47(rel)
+    except FileNotFoundError:
+        return ""
 _wa47 = _src47("core/winapi.py"); _cf47 = _src47("core/config.py")
 _jd47 = _src47("core/judger.py"); _cl47 = _src47("core/cleaner.py")
 _eg47 = _src47("core/engine.py"); _gui47 = _src47("memwise_gui.py")
@@ -3131,11 +3137,14 @@ check("P9 下限统一为 MIN_WS_BYTES 且游戏覆盖项已删",
       "MIN_WS_BYTES = 1 << 20" in _jd47 and "MIN_WS_BYTES" in _cl47
       and "_game_overrides" not in _jd47 and "min_ws_gate" not in _jd47)
 # P10/P11/P12/P13/P14/P15
-check("P10 发布脚本文案不写死旧版本",
-      "v4.6.044" not in _src47("scripts/release_body.py")
-      and "v4.6.044" not in _src47("scripts/release_upload.py")
-      and "v4.6.044" not in _src47("scripts/release_replace_asset.py")
-      and "f'CHANGELOG 未找到 {marker} 节'" in _src47("scripts/release_body.py"))
+_pb47 = _src47_opt("scripts/release_body.py")
+_pu47 = _src47_opt("scripts/release_upload.py")
+_pr47 = _src47_opt("scripts/release_replace_asset.py")
+check("P10 发布脚本文案不写死旧版本（本地发布脚本缺失时不适用）",
+      (not (_pb47 or _pu47 or _pr47))
+      or ("v4.6.044" not in _pb47 and "v4.6.044" not in _pu47
+          and "v4.6.044" not in _pr47
+          and "f'CHANGELOG 未找到 {marker} 节'" in _pb47))
 check("P11 图标脚本产物改到 %TEMP%",
       "tempfile.gettempdir()" in _src47("scripts/_icon_preview.py")
       and "tempfile.gettempdir()" in _src47("scripts/_icon_analyze.py")
@@ -5011,8 +5020,9 @@ check("1.4 运行时数据目录同源", "def _runtime_data_dir" in _e65 and "_L
 check("1.2 ws_cap 失败按次累加", "fail += 1" in _e65 and "self._ws_cap_fail[path] = fail" in _e65)
 check("11.1 导入核心与回滚错误", "def _import_state_core" in _bk65 and "回滚失败" in _bk65)
 check("8.1 backup 包格式 v2", "包格式 v2，含 partial/contains_learning" in _bk65)
-check("8.3 release token 仅环境变量", "或项目根 .gh_token" not in _src47("scripts/release_common.py")
-      and "不再读取 .gh_token" in _src47("scripts/release_common.py"))
+_rc47 = _src47_opt("scripts/release_common.py")
+check("8.3 release token 仅环境变量（本地发布脚本缺失时不适用）",
+      (not _rc47) or ("或项目根 .gh_token" not in _rc47 and "不再读取 .gh_token" in _rc47))
 _bad_tr = _cjk_static_tr_scan()
 check("英文界面静态 tr 字面量零中文残留（CLI/backup/GUI 全量）", _bad_tr == [], str(_bad_tr[:5]))
 
