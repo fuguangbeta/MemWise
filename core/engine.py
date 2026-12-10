@@ -1333,10 +1333,9 @@ class MemWiseEngine:
             ops = _ops_with_combine(ops)
             _push_runtime_cfg(self.judger)   # 手动路径没有 5s 热加载：入口必推（never/深度/紧急阈值）
             # 按调用时模式取参（2026-08-16 模式参数组）：手动优化用该模式自己的参数，
-            # 不受守护周期末同步的"当前模式"影响；策略树权重同步同一模式（审查 P6）
+            # 不受守护周期末同步的"当前模式"影响（审查 P6）
             self.judger.cfg["efis_params"] = self.efis.get_params(mode)
             self.judger.sync_pid_from_cfg()  # 手动优化按本次模式参数驱动 PID
-            self.learner.policy.set_mode(mode)
             try:
                 # 2026-11-25 审查 D5-L1.1：标志置真必须在 try 内（原在 try 外，前几步抛错则永不复位）
                 self.cleaner._manual_run = True  # 手动优化：跳过自动化保守门（前台冷却/连续确认/锚点抑制），保留实时安全门（CPU/IO 活跃）
@@ -1399,7 +1398,6 @@ class MemWiseEngine:
             _push_runtime_cfg(self.judger)   # 手动路径没有 5s 热加载：入口必推（never/深度/紧急阈值）
             self.judger.cfg["efis_params"] = self.efis.get_params(mode)  # 按调用时模式取参
             self.judger.sync_pid_from_cfg()  # 手动优化按本次模式参数驱动 PID
-            self.learner.policy.set_mode(mode)  # 树权重同模式（审查 P6）
             try:
                 # 2026-11-25 审查 D5-L1.1：同 _opt_worker（标志置真移入 try）
                 self.cleaner._manual_run = True
@@ -1524,9 +1522,8 @@ class MemWiseEngine:
 
                 # 清理
                 mode = CFG.get("clean_mode", "normal")  # 读 CFG 镜像：tk 变量非线程安全，daemon 线程不触碰 Tk 对象
-                # 模式参数组同步（2026-08-16）：EFIS 调参与策略树权重按模式隔离，周期开始即对齐
+                # 模式参数组同步（2026-08-16）：EFIS 调参按模式隔离，周期开始即对齐
                 self.efis.set_mode(mode)
-                self.learner.policy.set_mode(mode)
                 # 消费源即时同步（审查 P4）：模式切换后首个周期即用新模式参数，
                 # 不等周期末调参（原实现首周期沿用上一模式参数）
                 self.judger.cfg["efis_params"] = self.efis.get_params()
@@ -2530,8 +2527,6 @@ class MemWiseEngine:
             _dts = list(getattr(self, "_snap_dts", []) or [])
             _s = sorted(_dts) if _dts else []
             _hist = _d.get("cpu_hist") or [0] * 7
-            _tree = _d.get("tree") or []
-            _vote = _d.get("vote") or [0, 0, 0]
             _supp = _d.get("supp") or {}
             _parts = [
                 "T1", str(int(time.time())), _mode, _tag,
@@ -2550,13 +2545,6 @@ class MemWiseEngine:
                 _parts.append("%d/%.1f/%.1f/%d" % (len(_s), _s[len(_s)//2], _s[-1], int(getattr(self, "_snap_n", 0))))
             else:
                 _parts.append("S:0")
-            _tv = []
-            for _i in (0, 1, 4):
-                _row = _tree[_i] if _i < len(_tree) else [0] * 5
-                _tv.append(":".join(str(x) for x in _row))
-            _parts.append("%d/%d/%d/%s" % (int(_vote[0]), int(_vote[1]),
-                                              {"deep": -1, "full": -2, "extreme": -2}.get(getattr(self.judger, "_mode_guard", "normal"), 0),
-                                              "/".join(_tv)))
             _bs = []
             for _k in ("稳态抑制", "回弹后退", "WS未填满"):
                 _n, _r = _supp.get(_k, [0, 0])

@@ -2,14 +2,11 @@
 PARES Judger — PID 压力控制器 + Thompson Sampling 联合判定
 """
 import time
-import os, sys, random, threading
+import os, random, threading
 from .learner import _is_system_core, _is_self_process
 from . import winapi
 from .stable import EXPLORE_RATE
 from .rebound import _key as _norm_ws_path  # 路径规范化（与 stable/锚点同规则）
-
-# frozen windowed 下 sys.stderr 为 None，统一兜底（防异常路径 print 自身崩溃）
-_ERR = sys.stderr or open(os.devnull, "w", encoding="utf-8")
 
 def _mb(b):
     return b / (1 << 20)
@@ -420,10 +417,8 @@ class PareJudger:
         if now < cd: return False, f"失败冷却中({int(cd-now)}s)"
 
         # ── WS 回弹覆盖 ──
-        ws_override = False
         bl, _blt = self.bl_get(snap.name.lower(), getattr(snap, "create", None))
         if bl > 0 and snap.ws >= bl * 2.0:
-            ws_override = True
             theta = 1.0
         else:
             theta = self.learner.thompson_score(name)
@@ -433,37 +428,15 @@ class PareJudger:
         if self.is_system_dir_low_theta(path, theta, _guard):
             return False, "系统目录进程(概率不足)"
 
-        # ── 模式价值底线（MuseRAM MinIdleScore 同构，独立于投票的干净梯度）：
+        # ── 模式价值底线（MuseRAM MinIdleScore 同构的干净梯度）：
         #    deep 0.12 / full 0.06 / normal 无——极限模式也保留极低价值底线，
-        #    防完全无价值进程（θ≈0）白付 PF。ws_override 时 theta=1.0 不触发 ✅ ──
+        #    防完全无价值进程（θ≈0）白付 PF。WS 回弹覆盖时 theta=1.0，不触发 ✅ ──
         _theta_floor = {"deep": 0.12, "full": 0.06}.get(_guard, 0.0)
         if _theta_floor and theta < _theta_floor:
             return False, "价值不足"
 
-        # 策略投票: 综合 Kalman/记忆/因果/时机
-        try:
-            if hasattr(self, 'learner') and hasattr(self.learner, 'policy'):
-                state = {"mem_pct": getattr(self, '_last_mem_pct', 50), "is_fg": getattr(snap, 'fg', False),
-                         "mem_trend": getattr(self, '_mem_trend', 0.0),
-                         "emergency": self._emergency_pct()}
-                if ws_override:
-                    ok, reason = True, "WS回弹覆盖"
-                # 2026-12-10 B3-1：原为全局判据（任一实例有基线 ⇒ 对全池投票）。改为按实例：
-                # 本实例尚无清后基线 ⇒ 信息不足，跳过投票（防严格比较上线后新实例零分恒拒、永不获样本）。
-                elif self.bl_get(name, getattr(snap, "create", None))[0] <= 0:
-                    ok, reason = True, "首轮(无基线)"
-                else:
-                    # 模式梯度投票阈值：normal=0 标准 / deep=-1 略宽 / full=-2 大幅放宽
-                    # （2026-08-14 接线：policy 早已支持 threshold 但调用处未传——设计意图补全）
-                    _vote_thr = {"deep": -1, "full": -2}.get(_guard, 0)
-                    ok, reason, _scores = self.learner.policy.should_trim(
-                        name, state, self.learner, threshold=_vote_thr)
-                    snap._tree_scores = _scores  # 挂到快照上，供 _trim_process 评价
-                if not ok:
-                    return False, f"策略否决({reason})"
-        except Exception as e:
-            print(f"[MemWise] 策略投票异常: {e}", file=_ERR)
-            return False, f"投票异常"
+        # 2026-12-10：策略投票层整层删除（恒真证明见 core/policy.py 头注）。
+        # 价值/压力已由上方 θ 底线、系统目录门与执行通道的稳态/回弹/冷却门承担。
         return True, f"θ={theta:.2f}"
 
     def execution_allowed(self, snap, guard=None, manual=None, check_io=True,

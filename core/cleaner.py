@@ -146,8 +146,6 @@ class PareCleaner:
         # ── D1–D6 只读诊断（2026-11-08）：只统计、不参与任何判定；输出受 log_to_file 门控 ──
         self._diag_cpu_hist = [0] * 7          # D1 **全体候选**的 cpu 桶（<3/3-6/6-8/8-12/12-16/16-25/≥25%）
         self._diag_cpu_rej = 0                  # D1 其中被 CPU 门拒绝的个数
-        self._diag_tree = [[0] * 5 for _ in range(5)]   # D5 各树 -2..+2 计数
-        self._diag_vote = [0, 0, 0]             # D5 [投票样本(通过+否决), 通过, 保留]
         self._diag_supp_prev = {}               # D6 上一轮 name -> ws
         self._diag_supp = {}                    # D6 原因 -> [n, refill]
         self._combine_last = 0.0
@@ -1060,10 +1058,6 @@ class PareCleaner:
                     pass
             if ok:
                 candidates.append(s)
-                try:
-                    self._diag_note_pass(s)     # D5 只读
-                except Exception:
-                    pass
             else:
                 try:
                     self._diag_note_reject(s, reason)   # D1/D6 只读
@@ -1095,12 +1089,6 @@ class PareCleaner:
         """D1：CPU 门拒绝的 cpu 分布；D6：三类抑制的下一轮回涨率样本。"""
         if reason.startswith("CPU活跃"):
             self._diag_cpu_rej += 1   # 桶已在候选阶段记录（见 _diag_note_candidate）
-        # D5（2026-11-10）：投票分支的**否决者也计入样本**——旧口径只统计通过者，
-        # 通过率恒 100%，真实否决率不可见（曾据此误判"投票恒真"）。
-        _sc = getattr(s, "_tree_scores", None)
-        if _sc and len(_sc) == 5:
-            self._diag_note_vote_scores(_sc)
-            self._diag_vote[0] += 1
         base = reason.split("(")[0]
         if base in ("稳态抑制", "回弹后退", "WS未填满"):
             slot = self._diag_supp.setdefault(base, [0, 0])
@@ -1110,24 +1098,6 @@ class PareCleaner:
                 slot[0] += 1
                 if (float(s.ws) - float(prev)) / float(prev) >= 0.6:
                     slot[1] += 1
-
-    def _diag_note_vote_scores(self, scores):
-        """D5：树贡献直方图（通过/否决共用；[0] 是样本，[1] 是通过）。"""
-        for i, v in enumerate(scores):
-            try:
-                k = max(0, min(4, int(v) + 2))
-            except Exception:
-                continue
-            self._diag_tree[i][k] += 1
-
-    def _diag_note_pass(self, s):
-        """D5：投票通过者（样本由 pass + reject 共同累加，真实通过率=通过/样本）。"""
-        scores = getattr(s, "_tree_scores", None)
-        if not scores or len(scores) != 5:
-            return
-        self._diag_note_vote_scores(scores)
-        self._diag_vote[0] += 1
-        self._diag_vote[1] += 1
 
     @staticmethod
     def _diag_key(s):
@@ -1149,15 +1119,11 @@ class PareCleaner:
         out = {
             "cpu_hist": list(self._diag_cpu_hist),
             "cpu_rej": self._diag_cpu_rej,
-            "tree": [list(x) for x in self._diag_tree],
-            "vote": list(self._diag_vote),
             "supp": {k: list(v) for k, v in self._diag_supp.items()},
         }
         if reset:
             self._diag_cpu_hist = [0] * 7
             self._diag_cpu_rej = 0
-            self._diag_tree = [[0] * 5 for _ in range(5)]
-            self._diag_vote = [0, 0, 0]
             self._diag_supp = {}
         return out
 

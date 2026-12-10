@@ -5,7 +5,7 @@ Thompson Sampling + 3x EWMA + Z-score + 趋势线
 import json, os, sys, time, math, random, threading
 from .kalman import KalmanProfile
 from .prior import HierarchicalPrior
-from .policy import PolicyVoter
+from .policy import ProbePolicy
 from .meta import MetaCognition
 from .stable import StableAnchorStore
 from .rebound import ReboundLearner
@@ -466,16 +466,14 @@ class PareLearner:
     def __init__(self):
         self.profiles = {}
         self.prior = HierarchicalPrior()   # 分层先验
-        self.policy = PolicyVoter()        # 策略投票器
+        self.policy = ProbePolicy()        # 试探策略（投票层 2026-12-10 整层删除）
         self.meta = MetaCognition(self)    # 元认知监控
         self._info_msgs = []
         # 稳态锚点存储（P1-D）：按可执行路径学习"应用自然稳态"，低于稳态抑制清理
         self.stable_anchors = StableAnchorStore()
         # 回弹学习（B 方案）：清后回填率 EWMA → 自动后退期（回弹高的应用不再重复白清）
         self.rebound = ReboundLearner()
-        # 树5 的"全池预期释放"统计缓存（2026-11-20 审查 14.1）：避免每个候选 O(P) 重算
-        self._peer_ver = 0
-        self._peer_cache = None
+
     
 
 
@@ -496,25 +494,7 @@ class PareLearner:
         key = name.lower()
         if key not in self.profiles:
             self.profiles[key] = Profile(key, kalman_r=getattr(self, '_kalman_r', 5.0))
-            self._bump_peer()
         return self.profiles[key]
-
-    def _bump_peer(self):
-        self._peer_ver = getattr(self, "_peer_ver", 0) + 1
-        self._peer_cache = None
-
-    @property
-    def peer_freed_stats(self):
-        """"全池预期释放"的 (sum, count) 缓存（2026-11-20 审查 14.1）。
-        失效点：画像新增、清理/试探反馈（effective_freed 与 θ 折扣只在这三处变化）。"""
-        try:
-            if self._peer_cache is None or self._peer_cache[0] != self._peer_ver:
-                vals = [p.effective_freed for p in dict(self.profiles).values()
-                        if p.effective_freed > 0]
-                self._peer_cache = (self._peer_ver, (sum(vals), len(vals)))
-            return self._peer_cache[1]
-        except Exception:
-            return 0.0, 0
 
     def feed(self, snaps):
         """喂入一批快照"""
@@ -658,11 +638,9 @@ class PareLearner:
         p = self.profiles.get(name.lower())
         if p:
             p.record_clean(ok, freed, pf_delta, lr)
-            self._bump_peer()
 
     def record_probe_result(self, name, ok, lr=None, freed=0):
         """记录试探结果"""
         p = self.profiles.get(name.lower())
         if p:
             p.record_probe(ok, lr, freed)
-            self._bump_peer()

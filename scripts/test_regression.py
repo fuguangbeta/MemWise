@@ -19,7 +19,7 @@ from core.learner import Profile, PareLearner, SYSTEM_CORE, _is_system_core, SYS
 from core.judger import PidController, PareJudger
 from core.config import load as config_load, DEFAULT_CFG
 from core.efis import EfisController, PARAMS
-from core.policy import PolicyVoter
+from core.policy import ProbePolicy
 from core.meta import MetaCognition
 from collections import deque
 
@@ -215,21 +215,20 @@ for i in range(10):
             "theta_mean": 0.5, "theta_above_06": 0.3, "agg": 0.6, "suppress_cnt": 5})
 check("抑制多内存高→margin收紧", e3.params["anchor_margin"] < 0.15)
 
-print("\n[10] PolicyVoter")
-pv=PolicyVoter(); check("PolicyVoter ok", pv is not None)
-# 行为验证：内存压力高 → 应通过；内存充足 → 应否决（真实决策，非仅构造）
-learner_v = PareLearner()
-pv_prof = learner_v.get("big.exe")
-pv_prof.kalman.x_freed = 300 << 20; pv_prof.kalman.x_cost = 30
-pv_prof.ws_deque.append(100 << 20); pv_prof.ws_deque.append(100 << 20)
-ok_h, _, _ = pv.should_trim("big.exe", {"mem_pct": 90, "mem_trend": 0.05}, learner_v)
-check("压力高→投票通过", ok_h)
-# 树5 反事实 peers 排除自身（修复：含自身会抬高均值致优势低估）
-pv_b = learner_v.get("small.exe")
-pv_b.kalman.x_freed = 10 << 20; pv_b.kalman.x_cost = 5
-pv_b.ws_deque.append(50 << 20); pv_b.ws_deque.append(50 << 20)
-_, _, sc = pv.should_trim("big.exe", {"mem_pct": 70, "mem_trend": 0.0}, learner_v)
-check("peers 排除自身→优势分=2", sc[4] == 2, f"scores={sc}")
+print("\n[10] ProbePolicy（试探决策；2026-12-10 投票层整层删除）")
+_pp = ProbePolicy()
+check("ProbePolicy ok", _pp is not None)
+_lp10 = PareLearner()
+# 新进程：+1 新进程 +1 未充分评估 +1 内存充足 ⇒ 应试探
+_ok_n, _why_n = _pp.should_probe("brand_new.exe", {"mem_pct": 40, "probe_last_time": {}}, _lp10)
+check("新进程→试探", _ok_n, _why_n)
+# 高置信（confidence 0.8 → -1）+ 刚评估 + 内存紧张（-1）⇒ 不试探
+_p10 = _lp10.get("known.exe")
+_p10.kalman.p_freed = 20; _p10.kalman.p_cost = 20
+_p10.last_feedback_time = time.time()
+_ok_k, _why_k = _pp.should_probe("known.exe",
+                                 {"mem_pct": 90, "probe_last_time": {"known.exe": time.time()}}, _lp10)
+check("充分了解且刚评估→不试探", not _ok_k, _why_k)
 
 print("\n[11] 终极审查修复回归（2026-08-12）")
 # config 白名单清洗：历史遗留键（compress/combine 等）无消费方，load 后必须被过滤
@@ -428,7 +427,6 @@ def _mk_lock_j(mode):
     j.aggressiveness = 0.3  # 低 agg：稳态锁生效区（默认参数高压峰值 0.38，实测从未达豁免阈值）
     if mode != "full":
         j._low_activity[9200] = (2, time.time(), None)
-    j.learner.policy.should_trim = lambda *a, **k: (True, "", [])  # 放行投票：专测稳态锁
     return j
 
 def _mk_lock_snap(ws=60 << 20):
@@ -461,28 +459,6 @@ _random.random = _orig_random
 # efis 参数边界合理化：pid_kp 下限防触底（0.30 时高压峰值 agg 仅 0.38）、pid_kd 上限防触顶（0.50 的 D 项振荡）
 check("pid_kp 下限防触底", PARAMS["pid_kp"]["min"] == 0.45)
 check("pid_kd 上限防触顶", PARAMS["pid_kd"]["max"] == 0.35)
-
-print("\n[16] 投票 threshold 模式梯度接线（normal=0 / deep=-1 / full=-2）")
-# policy 早已支持 threshold 参数但调用处未传——2026-08-14 接线验证（设计意图补全）
-def _mk_vote_j(mode):
-    j = PareJudger(PareLearner(), {"kp":0.6,"ki":0.15,"kd":0.1,"target_usage":60,"never":[]})
-    j._mode_guard = mode
-    j.aggressiveness = 0.3
-    if mode != "full":
-        j._low_activity[9300] = (2, time.time(), None)
-    j.bl_set("vote.exe", None, 150 << 20, time.time())  # 有基线且 ws<2×基线 → 走投票分支（非 ws_override）
-    return j
-_captured = {}
-for mode, expect in (("normal", 0), ("deep", -1), ("full", -2)):
-    j = _mk_vote_j(mode)
-    _orig_vote = j.learner.policy.should_trim
-    def _wrap(name, state, learner, threshold=0, _m=mode):
-        _captured[_m] = threshold
-        return _orig_vote(name, state, learner, threshold)
-    j.learner.policy.should_trim = _wrap
-    sv = Snap(); sv.name="vote.exe"; sv.ws=200<<20; sv.path="d:\\app\\vote.exe"; sv.pid=9300; sv.pf=0; sv.priv=0; sv.fg=False
-    j.can_trim(sv)
-    check(f"投票threshold {mode}={expect}", _captured.get(mode) == expect, f"实际 {_captured.get(mode)}")
 
 
 print("\n[17] 窗口冷却与回弹学习（A/B 方案批次）")
@@ -897,9 +873,9 @@ check("场景维度已删除:控制器不再持有场景属性",
       not hasattr(_efm26b, "current_scene") and not hasattr(_efm26b, "_scene_stable")
       and not hasattr(_efm26b, "_last_scene"))
 os.remove(_tmp25e); os.remove(_tmp26e)
-# ── 在线权重学习已移除（2026-11-10，实测把投票学成反向选择）──
-_pv25 = PolicyVoter()
-check("权重学习已移除：PolicyVoter 无权重状态/方法",
+# ── 在线权重学习已移除（2026-11-10，测试保留防回潮；投票层 2026-12-10 删除）──
+_pv25 = ProbePolicy()
+check("权重学习已移除：ProbePolicy 无权重状态/方法",
       not hasattr(_pv25, "_mode_weights") and not hasattr(_pv25, "_apply_weights")
       and not hasattr(_pv25, "update_weights_per_trim"))
 
@@ -1227,10 +1203,10 @@ _judger26_src = _src26("core", "judger.py")
 _rebound26_src = _src26("core", "rebound.py")
 check("F2 prior 快照迭代", "dict(profiles).items()" in _prior26_src)
 check("F2 meta 探索覆盖快照迭代", _meta26_src.count("dict(self.learner.profiles)") == 2)
-check("F2 policy 树5 走缓存 + 快照迭代", "peer_freed_stats" in _policy26_src
-      and "dict(self.profiles).values()" in _lm26_src)
-# 3 处（save 过滤/淘汰/树5 缓存）+ 1 处 peer_freed_stats 快照 = 4
-check("F2 learner 快照迭代", _lm26_src.count("dict(self.profiles)") == 4)
+check("F2 树5 缓存随投票层删除 + learner 快照迭代",
+      "peer_freed_stats" not in _policy26_src and "dict(self.profiles).values()" in _lm26_src)
+# 3 处（save 过滤/淘汰/回弹学习）；树5 缓存与 peer_freed_stats 已于 2026-12-10 随投票层删除
+check("F2 learner 快照迭代", _lm26_src.count("dict(self.profiles)") == 3)
 check("F2 engine kalman_r 遍历快照迭代", "list(self.learner.profiles.values())" in _eng26_src)
 # ── F3 守护互斥 + tmp 进程隔离 ──
 check("F3 守护互斥 mutex 接线", "MemWise_Daemon" in _eng26_src and "DAEMON_MUTEX_NAME" in _mw26_src)
@@ -1700,12 +1676,6 @@ _j5._last_mem_pct = 85
 check("S5 阈值调高后 85% 不触发", _j5._high_pressure() is False)
 _j5._last_mem_pct = 90
 check("S5 阈值调高后 90% 触发", _j5._high_pressure() is True)
-_pv5 = PolicyVoter(); _l5 = PareLearner()
-_, _, _sc5 = _pv5.should_trim("x.exe", {"mem_pct": 85, "mem_trend": 0, "emergency": 80}, _l5)
-_, _, _sc5b = _pv5.should_trim("x.exe", {"mem_pct": 84, "mem_trend": 0, "emergency": 90}, _l5)
-_, _, _sc5c = _pv5.should_trim("x.exe", {"mem_pct": 92, "mem_trend": 0, "emergency": 90}, _l5)
-check("S5 树2 阈值随用户设定（80%@85=+2 / 90%@84=+1 / 90%@92=+2）",
-      _sc5[1] == 2 and _sc5b[1] == 1 and _sc5c[1] == 2, "%r %r %r" % (_sc5[1], _sc5b[1], _sc5c[1]))
 
 def _run_l3_5(pct, em):
     lr_o = PareLearner()
@@ -3171,15 +3141,15 @@ check("P11 图标脚本产物改到 %TEMP%",
       and "tempfile.gettempdir()" in _src47("scripts/_icon_analyze.py")
       and "os.path.join(OUT" in _src47("scripts/_icon_preview.py"))
 check("P12 watchdog.json 原子写", "_wd_tmp" in _eg47 and "os.replace(_wd_tmp, wd_path)" in _eg47)
-check("P13 文档口径订正（EFIS 头/CLI 头/五树注释）",
+check("P13 文档口径订正（EFIS 头/CLI 头；投票表述随整层删除）",
       "E.F.I.S. v3" not in _ef47 and "不写文件" not in _mw47
-      and "实际启用 3 棵树" in _pl47 and "等权求和" in _pl47)
+      and "should_trim" not in _pl47 and "TREE1_" not in _pl47)
 check("P14 死导入/死字段/死函数清理",
       "import time" not in _src47("core/rebound.py") and "import time" not in _src47("core/stable.py")
       and "import math" not in _pl47 and "import os" not in _src47("core/i18n.py")
       and "def downscale" not in _src47("scripts/_icon_build_ico.py")
       and "layer1_done" not in _cl47 and "_last_standby_time" not in _cl47)
-import core.cleaner as _clm47, core.policy as _pm47, core.efis as _em47
+import core.cleaner as _clm47, core.efis as _em47
 from core.judger import MIN_WS_BYTES as _MW47
 # ── 版本一致性护栏（2026-10-15 补：曾漏改 CHANGELOG 标题）──
 _clhead = [l.strip() for l in open(os.path.join(_ROOT34, "CHANGELOG.md"), encoding="utf-8").read().splitlines()
@@ -3272,8 +3242,7 @@ check("winapi 提供 memory_scale（量化 + 夹取 + 回退）",
 check("7 个尺寸类阈值按 S 缩放（源码形态）",
       _cl53.count("* _S)") == 6 and "int((32 << 20) * _S)" in _st53)
 check("代价/收益量级类阈值不缩放（语义=划不划算，与机器规模无关）",
-      "TREE1_HIGH = int((50 << 20) * _S)" in _src47("core/policy.py")
-      and "MIN_WS_BYTES = 1 << 20" in _src47("core/judger.py")
+      "MIN_WS_BYTES = 1 << 20" in _src47("core/judger.py")
       and "DEEPEN_WASTE_BYTES = 10 << 20" in _src47("core/efis.py")
       and "L3_RETRIM_GROWTH_FLOOR = 8 << 20" in _cl53
       and "WS_CAP_MIN_BYTES = 256 << 20" in _wa53)
@@ -3347,8 +3316,6 @@ check("P15 分类B阈值常量值与原字面量一致（S=1 行为不变）",
       _clm47.TIER_WS_DEEP == 200 << 20 and _clm47.TIER_WS_MID == 50 << 20
       and _clm47.MP_WS_NORMAL == 100 << 20 and _clm47.MP_WS_FULL == 50 << 20
       and _clm47.COMPOSITE_FREED_SCALE == 200 << 20 and _clm47.COMPOSITE_WS_SCALE == 500 << 20
-      and _pm47.TREE1_HIGH == 50 << 20 and _pm47.TREE1_MID == 10 << 20
-      and _pm47.TREE5_ADV_HIGH_MB == 50 and _pm47.TREE5_ADV_MID_MB == 20
       and _em47.DEEPEN_WASTE_BYTES == 10 << 20 and _em47.L3_GAIN_BYTES == 50 << 20
       and _MW47 == 1 << 20)
 
@@ -3853,7 +3820,6 @@ check("P10 执行通道统一复检已接线",
 check("P11 WS 上限对账/复用已接线",
       "for _stale in" in _src47("core/engine.py")
       and "_rec[0] == create" in _src47("core/engine.py"))
-check("P21 树阈值按 S 缩放", "TREE1_HIGH = int((50 << 20) * _S)" in _src47("core/policy.py"))
 check("P22 CLI 复用无 UI 引擎", "MemWiseEngine" in _src47("memwise.py")
       and "engine.events.get" in _src47("memwise.py"))
 check("P31/P32 spec：排除 _hashlib + 构建期 yaml 守卫",
@@ -4650,20 +4616,18 @@ for _i60 in range(3):
 _m60, _a60 = _pts60(_l60t)
 check("N14 θ 统计一次遍历同时给出均值与占比", 0.0 <= _m60 <= 1.0 and 0.0 <= _a60 <= 1.0)
 
-# ── 投票等权求和（2026-11-10 移除权重归一化）──
+# ── 投票层整层删除（2026-12-10；删除前后行为等价，见 policy.py 头注）──
 _pol_text63 = open(os.path.join(_ROOT34, "core", "policy.py"), encoding="utf-8").read()
-check("K 投票等权求和（无 _apply_weights/权重学习残留）",
-      "sum(scores) >= threshold" in _pol_text63
-      and "_apply_weights" not in _pol_text63
-      and "update_weights_per_trim" not in _pol_text63
-      and "_mode_weights" not in _pol_text63)
+check("K 投票层已整层删除（policy 仅剩试探决策）",
+      "should_trim" not in _pol_text63 and "sum(scores) >= threshold" not in _pol_text63
+      and "TREE1_" not in _pol_text63 and "TREE5_" not in _pol_text63
+      and "def should_probe" in _pol_text63)
 
 print("\n[61] 2026-11-08 D1–D6 只读诊断埋点（不改变任何判定）")
 _cl61 = open(os.path.join(_ROOT34, "core", "cleaner.py"), encoding="utf-8").read()
 _eg61 = open(os.path.join(_ROOT34, "core", "engine.py"), encoding="utf-8").read()
 check("D 埋点·cleaner 统计容器与快照方法齐备",
-      all(k in _cl61 for k in ("_diag_cpu_hist", "_diag_tree",
-                               "_diag_vote", "_diag_supp", "def diag_snapshot")))
+      all(k in _cl61 for k in ("_diag_cpu_hist", "_diag_supp", "def diag_snapshot")))
 check("D 埋点·T1 单行高密度遥测方法齐备",
       "def _log_diag_round" in _eg61 and "T1" in _eg61
       and '"|".join(_parts)' in _eg61 and "T1ERR" in _eg61)
@@ -4673,18 +4637,14 @@ check("D 埋点·仅走 _log_write（受 log_to_file 门控）",
 _l61 = PareLearner(); _j61 = PareJudger(_l61, {"never": [], "efis_params": {}})
 _c61 = _PC60(_j61)
 _c61._diag_cpu_hist[3] = 7
-_c61._diag_tree[0][4] = 3
-_c61._diag_vote = [5, 5, 4]
 _c61._diag_supp = {"稳态抑制": [10, 7]}
 _d61 = _c61.diag_snapshot(reset=False)
 check("D 埋点·快照结构完整", _d61["cpu_hist"][3] == 7
-      and _d61["tree"][0][4] == 3 and _d61["vote"] == [5, 5, 4]
       and _d61["supp"]["稳态抑制"] == [10, 7], str(_d61))
 _c61.diag_snapshot(reset=True)
 _d61b = _c61.diag_snapshot(reset=False)
 check("D 埋点·reset 后本轮计数归零",
-      sum(_d61b["cpu_hist"]) == 0
-      and _d61b["vote"] == [0, 0, 0] and _d61b["supp"] == {})
+      sum(_d61b["cpu_hist"]) == 0 and _d61b["supp"] == {})
 
 _s61 = type("s61", (), {})()
 _s61.pid = 6101; _s61.name = "diag.exe"; _s61.ws = 200 << 20
@@ -4717,9 +4677,9 @@ check("卡顿排查埋点：系统操作耗时 + 前台进程清理计数",
 check("D 埋点·D1 记录全体候选 cpu（不依赖是否被 CPU 门拦）",
       "_diag_note_candidate" in _cl61 and "_diag_cpu_rej" in _cl61
       and '"cpu_rej"' in _cl61)
-check("D5 否决算入：否决者也计入样本（真实通过率可见）",
-      "_diag_note_vote_scores" in _cl61 and "投票样本(通过+否决)" in _cl61
-      and '"/".join(_tv)' in _eg61)
+check("D5 投票诊断已随投票层删除",
+      "_diag_note_vote_scores" not in _cl61 and "_diag_vote" not in _cl61
+      and "_diag_tree" not in _cl61 and '"/".join(_tv)' not in _eg61)
 
 print("\n[62] 2026-11-11 决策面与执行域修复（θ 折扣 / 冷却收口 / 预算语义 / 多实例基线 / 预览口径 / 导出脱敏 / 更新日志开关 / 刷新链）")
 
@@ -5006,8 +4966,8 @@ check("2.1 mark_trimmed 按实例删基线", _j65.bl_get("m65.exe", 100)[0] == 0
       and _j65.bl_get("m65.exe", 200)[0] == 60 << 20)
 check("2.2 clean_mode 枚举归一接线", "枚举键归一" in _cfg65 and 'd[_k] = _dflt' in _cfg65)
 check("4.1 T1 avail 已入 stats", "'avail': m['avail']," in _e65)
-check("7.2 should_trim 去 ws", "def should_trim(self, name, state, learner" in _po65
-      and "def _final_consolidation(self, ops_filter):" in _c65)
+check("7.2 探测/收尾路径存在（原投票用例随投票层删除）",
+      "def should_probe" in _po65 and "def _final_consolidation(self, ops_filter):" in _c65)
 check("7.3 ERIS tot 用 total_of", "tot.append(total_of(scores" in _er65)
 check("9.1 回弹二轮走 execution_allowed", "check_rebound=False)[0]" in _c65 and "_rb_list.sort" in _c65)
 check("12.1 更新失败统一 _fail", "def _fail(code, msg):" in _g65
@@ -5044,8 +5004,7 @@ check("extreme 警告每次进入 + ack 持久化",
       "_confirm_extreme" in _g65 and "extreme_warning_ack" in _g65
       and "extreme_warning_ack" in open(os.path.join(_ROOT34, "core", "config.py"), encoding="utf-8").read())
 check("extreme 独立 EFIS/ERIS 池",
-      '"extreme"' in _src47("core/efis.py") and '"extreme"' in _src47("core/eris.py")
-      and '"extreme"' in _src47("core/policy.py"))
+      '"extreme"' in _src47("core/efis.py") and '"extreme"' in _src47("core/eris.py"))
 check("14.1 IO 判定 1s 缓存", "now - prev[1] < 1.0" in _j65s and "len(prev) >= 3" in _j65s)
 check("1.4 运行时数据目录同源", "def _runtime_data_dir" in _e65 and "_LOG_DIR = os.environ.get(\"MEMWISE_LOG_DIR\") or _runtime_data_dir()" in _e65)
 check("1.2 ws_cap 失败按次累加", "fail += 1" in _e65 and "self._ws_cap_fail[path] = fail" in _e65)
@@ -5076,7 +5035,7 @@ _dup66 = sorted({x for x in _sec66 if _sec66.count(x) > 1})
 check("D10-L2.1 段号唯一（无重复标签；乱序段已用 47a/47b/47c 归位）", _dup66 == [], str(_dup66))
 # P2/D10-L2.1：原实现是 `_KNOWN_GAP66 == {"34"}` 的字面量自比较（永远为真），实测真实缺号 7 个。
 # 改为「用源码扫出的段号集求差」再与登记表比对——新增缺号、删段都必须在这里登记才会绿。
-_GAP_EXPECT66 = [34, 45, 46, 51, 52, 53, 64]
+_GAP_EXPECT66 = [16, 34, 45, 46, 51, 52, 53, 64]
 _nums66 = sorted({int(x) for x in _sec66 if str(x).isdigit()})
 # 2026-12-10：上限固定为 71（原用 max(段号)）——否则删掉最后一段会让区间一起缩短，静默通过。
 _MAX_SEC66 = 71

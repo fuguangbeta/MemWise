@@ -3,7 +3,7 @@ import threading
 from . import winapi
 
 class ProcessSnapshot:
-    __slots__ = ("pid","name","ws","pf","priv","cpu","fg","path","parent","create","has_visible","_growth_bonus","_tree_scores")
+    __slots__ = ("pid","name","ws","pf","priv","cpu","fg","path","parent","create","has_visible","_growth_bonus")
     def __init__(self, pid, name, ws, pf, priv, cpu, fg, path=None, parent=0, create=None, has_visible=False):
         self.pid=pid; self.name=name; self.ws=ws; self.pf=pf; self.priv=priv
         self.cpu=cpu; self.fg=fg; self.path=path; self.parent=parent; self.create=create

@@ -30,7 +30,7 @@ This file holds the technical appendices for the README. Each part stands alone,
 
 | 首字段 | 含义 |
 |---|---|
-| T1 | 每周期一行：时间、模式、内存、可用、耗时、整理进程、失败、试探、净释放、压力值、深度聚合、采样与投票、模式专属尾段、拦截原因、用户空闲秒数、前台进程与未变时长 |
+| T1 | 每周期一行：时间、模式、内存、可用、耗时、整理进程、失败、试探、净释放、压力值、深度聚合、采样、模式专属尾段、拦截原因、用户空闲秒数、前台进程与未变时长 |
 | C | 每周期一行：本轮清理汇总、系统操作分项、释放最多的进程、拦截原因、内存与可用、效率五维原始值 |
 | O | full 轮的系统操作明细：次数、合计释放、末次释放、耗时 |
 | S | 启动时的设置快照 |
@@ -67,7 +67,7 @@ High-frequency lines are encoded, and the first field identifies the type:
 
 | Field | Meaning |
 |---|---|
-| T1 | One line per cycle: time, mode, memory, availability, duration, trimmed processes, failures, probes, net release, pressure, deep aggregation, sampling and voting, mode-specific tail, block reasons, idle seconds, foreground process and how long it has been unchanged |
+| T1 | One line per cycle: time, mode, memory, availability, duration, trimmed processes, failures, probes, net release, pressure, deep aggregation, sampling, mode-specific tail, block reasons, idle seconds, foreground process and how long it has been unchanged |
 | C | One line per cycle: cycle summary, per-operation system counts, top releasing processes, block reasons, memory and availability, five raw efficiency dimensions |
 | O | System operation detail for full rounds: call count, total release, last release, elapsed time |
 | S | Settings snapshot at startup |
@@ -92,7 +92,7 @@ A working-set cap limits physical usage rather than commit memory, with up to 32
 
 每个进程都有一份画像，记录它的释放历史、代价与稳定性。清理一个进程之前，程序会依次判断：先过硬保护，再看它最近是否活跃、是否刚被清理过、上次清理是否划算、这次大概能拿回多少。
 
-学习部分由四块组成。Thompson 采样给出"值得一试"的概率，随成功与失败更新；Kalman 滤波维护释放量的预测基线，用来判断结果是否符合预期；分层先验让新进程不必从零起步；三棵策略树分别从收益、压力与反事实角度投票，票数不足就拒绝。normal 的投票阈值是 0，deep 是 -1，full 是 -2，全负分仍然拒绝。
+学习部分由三块组成。Thompson 采样给出「值得一试」的概率，随成功与失败更新；Kalman 滤波维护释放量的预测基线，用来判断结果是否符合预期；分层先验让新进程不必从零起步。是否清理由硬保护、价值底线与压力梯度共同决定——原先的「三棵策略树投票」已于 2026-12-10 删除：该层得分恒不否决（穷举与真实日志均 100% 通过），删除前后判定一致。
 
 还有两个防抖机制。稳态锚点记录进程"清完又长回来"的自然基线，避免反复无效清理；回弹学习记录清理后的回填速度，回填快的进程被推迟。这两个机制在 deep 与 full 下不参与，因为这两个模式并不打算"省着清"。
 
@@ -113,7 +113,7 @@ EFIS 是参数自适应层，按本轮结果微调九个阈值类参数，并受
 
 Each process carries a profile recording its release history, cost and stability. Before trimming a process, MemWise asks a series of questions. The hard protections come first, then whether the process has been active recently, whether it was trimmed moments ago, whether the last trim was worthwhile, and roughly how much this one would return.
 
-Learning has four parts. Thompson sampling yields the probability that a process is worth trying, updated by success and failure; a Kalman filter keeps a predicted baseline for release volume so results can be judged against expectation; a hierarchical prior keeps new processes from starting at zero; and three policy trees vote from the angles of benefit, pressure and counterfactual, with insufficient votes rejecting the candidate. The threshold is 0 in normal, -1 in deep and -2 in full, and an all-negative score is still refused.
+Learning has three parts. Thompson sampling yields the probability that a process is worth trying, updated by success and failure; a Kalman filter keeps a predicted baseline for release volume so results can be judged against expectation; and a hierarchical prior keeps new processes from starting at zero. Whether to clean is decided by hard protections, the value floor and pressure; the former three-tree vote was removed in December 2026 because its score could never reject a candidate (100% pass in both enumeration and the real log), so behaviour is unchanged.
 
 Two damping mechanisms sit on top. A stable-state anchor records the natural baseline a process returns to after trimming, avoiding futile repetition; rebound learning records how quickly memory refills, deferring fast refillers. Neither participates in deep, full or extreme, since those modes are not trying to clean sparingly.
 
