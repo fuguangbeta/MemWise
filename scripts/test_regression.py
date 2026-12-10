@@ -4208,7 +4208,7 @@ class _E60:
         return ([10.0, 20.0, 30.0, 40.0], [False] * 4,
                 [10.0, None, 30.0, 31.0], [["a"], ["计算异常"], ["b"], ["c"]])
 class _S60:
-    pass
+    _bar_color = staticmethod(_MG60.MemWiseGUI._bar_color)
 _s60 = _S60()
 _s60.BAR_W = _MG60.MemWiseGUI.BAR_W
 _s60.BAR_GAP = _MG60.MemWiseGUI.BAR_GAP
@@ -5229,6 +5229,19 @@ _G72.MemWiseGUI._on_dpi_changed(_g72o, 144, (10, 20, 810, 620))
 check("DPI 变化：scaling=2.0 且采用建议矩形",
       _g72o.root.tk.scalings == [("tk", "scaling", 2.0)]
       and _g72o.root.geo == ["800x600+10+20"], f"{_g72o.root.tk.scalings} {_g72o.root.geo}")
+# 图表柱色：长度→颜色连续；主绘制与三条动画路径都必须走 _bar_color（防“已写未接线”）
+_g72s = _src47("memwise_gui.py")
+def _rgb72(h):
+    return (int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16))
+_c72 = [_G72.MemWiseGUI._bar_color(i / 50.0) for i in range(51)]
+_d72 = max(abs(_rgb72(_c72[i])[k] - _rgb72(_c72[i - 1])[k])
+           for i in range(1, 51) for k in range(3))
+check("图表柱色随长度连续变化（无三档硬跳）",
+      _c72[10] != _c72[25] and _c72[25] != _c72[45] and _d72 <= 12, f"max_step={_d72}")
+check("柱色在绘图与三条动画路径均已接线",
+      '_palette = self._bar_color' in _g72s and 'self._bar_color(_cur)' in _g72s
+      and 'color = "#4caf50" if ratio' not in _g72s
+      and 'self._chart_ph' in _g72s)
 print(f"\n{'='*40}")
 if errors:
     print(f"FAIL: {len(errors)}")

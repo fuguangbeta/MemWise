@@ -459,7 +459,6 @@ class PareCleaner:
             except Exception:
                 _avail_frac = 0.0
             if _avail_frac > _COMBINE_NOGAIN_AVAIL:
-                self._combine_skipped = getattr(self, "_combine_skipped", 0) + 1
                 return False
         return True
 
