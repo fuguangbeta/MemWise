@@ -144,7 +144,7 @@ Protected scope: system-critical processes, programs in the exclusion list, a ru
 
 底部为日志与图表。日志区显示最近事件，组内完整显示，组间仅保留最近一组；图表区每轮一根柱，柱高为该轮释放量，折线为效率评分，悬停可查看该轮数值与主导因素，图表下方为平均释放、峰值释放与平均效率。
 
-进程排行窗口列出当前进程的内存占用、CPU 用量与学习状态，支持排序；右键可为指定进程设置工作集上限。学习日志窗口提供更细的画像数据：样本量、可信度、收益比、偏差、趋势、泄漏标记、清理次数与试探成败。设置面板分为十二栏：语言、显示、启动、窗口与托盘、清理、游戏模式、守护、日志、更新、重置、配置传输、全局热键。
+进程排行窗口列出当前进程的内存占用、CPU 用量与学习状态，支持排序；右键可为指定进程设置工作集上限。学习日志窗口提供更细的画像数据：样本量、可信度、收益比、偏差、趋势、泄漏标记、清理次数与试探成败。设置面板分为十二栏：语言、显示、启动、窗口与托盘、清理、游戏模式、守护、日志、更新、重置、配置传输、全局热键。其中日志栏提供「打开日志文件」与「打开数据目录」两个排障入口，反馈问题时可直接定位文件，无需手工查找路径。
 
 The main window comprises four regions.
 
@@ -166,7 +166,7 @@ The Process Ranking window lists current processes with memory usage, CPU usage 
 
 通常无需关注；需确认执行情况或反馈问题时查阅。反馈时建议附最近一两百行日志、当时的清理模式与可复现问题的操作步骤。日志仅存储于本机，程序不上传任何内容。文件中的高密度短行采用压缩记录格式，字段含义见 [附录 A](docs/appendix.md#a)。
 
-File logging is disabled by default. When enabled under Settings, Logging, records are written to data/memwise.log; the file rotates automatically once its capacity is reached, retaining the previous file. Crash information is written separately to data/memwise_crash.log.
+File logging is disabled by default. When enabled under Settings, Logging, records are written to data/memwise.log; the file rotates automatically once its capacity is reached, retaining the previous file. Crash information is written separately to data/memwise_crash.log. The Logging tab also offers "Open log file" and "Open data folder" so you can reach these files directly when reporting a problem.
 
 It normally requires no attention; consult it to confirm what executed or when reporting an issue. A report should include the last one or two hundred lines, the cleaning mode in use, and reproducible steps. Logs are stored locally and nothing is uploaded. The dense short lines in the file are a compact record format, explained in [Appendix A](docs/appendix.md#a).
 

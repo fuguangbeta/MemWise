@@ -2840,6 +2840,16 @@ class MemWiseGUI:
                       "  · 游戏模式切换等\n"
                       "⚠ 日志自动轮转保留最近两份，无需手动清理")
 
+        # 排障入口（2026-12-10 用户定稿 A）：日志/数据目录一键可达，出问题不用再教路径
+        lg_btns = ttk.Frame(lgf)
+        lg_btns.pack(anchor="w", pady=(6, 0))
+        _btn_log = ttk.Button(lg_btns, text=tr("打开日志文件"), command=self._open_log_file)
+        _btn_log.pack(side="left")
+        self._add_tip(_btn_log, "「打开日志文件」\n打开当前运行日志；尚未开启记录时会提示先开启")
+        _btn_dir = ttk.Button(lg_btns, text=tr("打开数据目录"), command=self._open_data_dir)
+        _btn_dir.pack(side="left", padx=(8, 0))
+        self._add_tip(_btn_dir, "「打开数据目录」\n打开配置与学习数据所在目录")
+
         # ── 更新（2026-10-16 新增，第 11 栏）：**默认不联网**，仅开启后启动时自动检查 ──
         self._build_update_section(inner_frame)
 
@@ -2936,6 +2946,26 @@ class MemWiseGUI:
         win.bind("<Escape>", lambda e: _close_settings_win())  # Esc 直接关闭（下拉展开时由 popdown 先消费收起）
         win.deiconify()  # 全部控件就绪，居中后一次显示
 
+    def _open_log_file(self):
+        """排障入口：打开当前运行日志；未开启记录/尚未生成时给出可操作提示（不弹窗）。"""
+        try:
+            p = os.path.join(os.path.dirname(state_file()), "memwise.log")
+            if not os.path.isfile(p):
+                self._log("日志文件尚未生成：请先勾选「记录运行日志到文件」，等待下一轮后再试")
+                return
+            os.startfile(p)
+        except Exception as e:
+            self._log(f"打开日志失败: {e}")
+
+    def _open_data_dir(self):
+        """排障入口：打开数据目录（配置/学习状态/导入导出/日志均在其下）。"""
+        try:
+            d = os.path.dirname(state_file())
+            os.makedirs(d, exist_ok=True)
+            os.startfile(d)
+        except Exception as e:
+            self._log(f"打开数据目录失败: {e}")
+
     def _switch_language(self, lang):
         """语言即时切换：保存配置 → 设置字典 → 重建 UI 层。
         daemon 线程/统计/图表数据全在实例属性——重建不动；消息队列重建后继续消费零丢失；
@@ -2977,6 +3007,16 @@ class MemWiseGUI:
             self._refresh_mem()          # 重启 5s 刷新链（新控件树）
             self._upd_stats()
             self._rerender_log()         # 历史日志按新语言重渲染（原文缓存）
+            # 2026-12-10：语言切换后重置图表动画状态——旧的抑制窗/入场标志会让下面这次
+            # _draw_chart 直接早退，图表停在占位（用户裁定：打字机队列不重置，避免历史行重播动画）。
+            try:
+                if getattr(self, "_chart_anim_id", None):
+                    self.root.after_cancel(self._chart_anim_id)
+            except Exception:
+                pass
+            self._chart_anim_id = None
+            self._chart_intro_pending = False
+            self._chart_suppress_until = 0.0
             self._draw_chart()           # 图表标题/底部指标/悬浮因子随新语言重绘
             if _was_visible:
                 self.root.update_idletasks()

@@ -925,6 +925,15 @@ _EN = {
     "[MemWise] ⚠ 程序所在目录不可写：配置与学习数据将无法保存，请移动到有写入权限的位置": "[MemWise] ⚠ Program folder is not writable: settings and learning data cannot be saved — move the program to a writable location",
     "⚠ 笔记本使用电池供电时同样会启动": "⚠ Also starts on battery power on laptops",
     "开机自启动任务已更新（允许电池供电启动、不限运行时长）": "Auto-start task updated (battery start allowed, no run-time limit)",
+
+    # ── 2026-12-10：设置「日志」栏排障入口（打开日志文件 / 数据目录） ──
+    "打开日志文件": "Open log file",
+    "打开数据目录": "Open data folder",
+    "「打开日志文件」\n打开当前运行日志；尚未开启记录时会提示先开启": "“Open log file”\nOpens the current run log; if logging is off you'll be prompted to turn it on first",
+    "「打开数据目录」\n打开配置与学习数据所在目录": "“Open data folder”\nOpens the folder holding settings and learning data",
+    "日志文件尚未生成：请先勾选「记录运行日志到文件」，等待下一轮后再试": "The log file has not been created yet. Turn on “Log run details to file” and try again after the next cycle",
+    "打开日志失败": "Failed to open the log",
+    "打开数据目录失败": "Failed to open the data folder",
 }
 
 
