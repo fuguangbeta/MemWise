@@ -20,6 +20,7 @@ ASSET_NAME = "MemWise.exe"
 API_LATEST = "https://api.github.com/repos/%s/%s/releases/latest" % (OWNER, REPO)
 HEAD_LATEST = "https://github.com/%s/%s/releases/latest" % (OWNER, REPO)
 RELEASES_PAGE = "https://github.com/%s/%s/releases" % (OWNER, REPO)
+API_LIST = "https://api.github.com/repos/%s/%s/releases?per_page=100" % (OWNER, REPO)
 UA = "MemWise-UpdateCheck/1.0"
 TIMEOUT_CONNECT_MS = 8000
 TIMEOUT_RECV_MS = 30000
@@ -257,7 +258,7 @@ def verify_file(path, sha256=None, size=None):
         return False, "verify_error:%s" % type(e).__name__
 
 
-def check_latest(proxy=None, notes_limit=400, api_url=None, head_url=None):
+def check_latest(proxy=None, notes_limit=0, api_url=None, head_url=None):
     """检查最新版本。返回结构化结果（永不抛异常）。
 
     api_url / head_url 仅供离线测试注入（默认走真实官方渠道）。
@@ -278,8 +279,9 @@ def check_latest(proxy=None, notes_limit=400, api_url=None, head_url=None):
                     if (a.get("name") or "").lower() == ASSET_NAME.lower():
                         size = a.get("size"); sha = a.get("digest"); url = a.get("browser_download_url")
                         break
+                _body = d.get("body") or ""
                 return {"ok": True, "source": "api", "tag": tag, "version": ver, "size": size,
-                        "sha256": sha, "notes": (d.get("body") or "")[:notes_limit],
+                        "sha256": sha, "notes": (_body[:notes_limit] if notes_limit else _body),
                         "url": url, "page": RELEASES_PAGE}
             why = "tag_unparsable"
         except Exception:
@@ -294,6 +296,42 @@ def check_latest(proxy=None, notes_limit=400, api_url=None, head_url=None):
                     "sha256": None, "notes": "", "url": None, "page": RELEASES_PAGE}
         why2 = "tag_unparsable"
     return {"ok": False, "reason": (why or why2 or "unknown"), "page": RELEASES_PAGE}
+
+
+def collect_release_notes(local_version, proxy=None, api_list_url=None, max_bytes=1 << 20):
+    """收集**高于当前版本**的全部发布说明（旧→新拼接；2026-12-11 用户要求跨版本可见）。
+
+    只读公开发布信息，不发任何本机数据；任何失败都返回空串（不阻塞更新流程）。
+    """
+    ok, st, body, final, why = _request(api_list_url or API_LIST,
+                                        proxy=_normalize_proxy(proxy), want_body=True,
+                                        max_bytes=max_bytes)
+    if not ok:
+        return ""
+    try:
+        arr = json.loads(body.decode("utf-8", "ignore"))
+    except Exception:
+        return ""
+    if not isinstance(arr, list):
+        return ""
+    cur = parse_version(local_version) or (0, 0, 0)
+    items = []
+    for d in arr:
+        if not isinstance(d, dict) or d.get("draft"):
+            continue
+        tag = d.get("tag_name") or ""
+        ver = parse_version(tag)
+        if not ver or ver <= cur:
+            continue
+        note = (d.get("body") or "").strip()
+        items.append((ver, tag, note))
+    if not items:
+        return ""
+    items.sort(key=lambda x: x[0])
+    parts = []
+    for _ver, tag, note in items:
+        parts.append(note if note else "## %s" % tag)
+    return "\n\n".join(parts)
 
 
 # ── 分段并发下载（2026-10-17）：安全优先——探测到 Range 支持才并发，任何异常/短读/取消

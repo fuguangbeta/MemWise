@@ -2151,12 +2151,13 @@ class MemWiseGUI:
         self.mem_bar_text = self.mem_canvas.create_text(8, 11, anchor="w", text="--%", font=("Segoe UI", 9, "bold"), fill="#fff")
         self._add_tip(self.mem_canvas,
             "「内存条当前使用率」\n"
-            "1. 代表色：\n"
-            "  · 绿色 — 低于60%\n"
-            "  · 黄色 — 60~74%\n"
-            "  · 橙色 — 75~89%\n"
-            "  · 红色 — 高于90%\n"
-            "⚠ 长期处于紧张色说明物理内存不足")
+            "1. 颜色随占用连续变化，不是固定几档：\n"
+            "  · 深绿 → 绿 — 0~35%\n"
+            "  · 绿 → 浅绿 — 35~60%\n"
+            "  · 浅绿 → 黄 — 60~75%\n"
+            "  · 黄 → 橙 — 75~88%\n"
+            "  · 橙 → 红 — 88~100%\n"
+            "⚠ 长期处于橙红说明物理内存不足")
         info = ttk.Frame(f); info.pack(fill="x")
         self.lbl_total = ttk.Label(info, text=tr("总: ") + "-- GB"); self.lbl_total.pack(side="left", padx=(0,12))
         self.lbl_used = ttk.Label(info, text=tr("已用: ") + "-- GB"); self.lbl_used.pack(side="left", padx=(0,12))
@@ -2208,10 +2209,10 @@ class MemWiseGUI:
             "  · 显示 — 界面动效与日志打印\n"
             "  · 启动 — 开机自启动、自动守护与托盘最小化\n"
             "  · 窗口与托盘 — 关闭按钮行为、托盘左键行为\n"
-            "  · 清理 — 6 种操作独立开关与清理深度\n"
+            "  · 清理 — 六个清理操作与页面合并开关、清理深度\n"
             "  · 游戏模式 — 管理游戏进程名单\n"
-            "  · 守护 — 紧急阈值、守护清理间隔\n"
-            "  · 日志 — 文件日志开关\n"
+            "  · 守护 — 紧急阈值、可用内存兜底、压制间隔与守护周期\n"
+            "  · 日志 — 文件日志开关与日志/数据目录入口\n"
             "  · 更新 — 检查更新、自动下载替换与代理地址\n"
             "  · 全局热键 — 优化/游戏模式快捷键设置\n"
             "  · 重置 — 恢复默认设置与数据\n"
@@ -2338,7 +2339,7 @@ class MemWiseGUI:
             "  · 波动幅度\n"
             "  · 填充速度等\n"
             "⚠ 学习越久，后续的优化决策依据越充分\n"
-            "⚠ 超过 7 天无活动的进程会被自动清除")
+            "⚠ 长期无活动且从未积累反馈的进程会被自动清除")
 
         # 日志 — 上半文本 + 下半实时柱图
         lf = ttk.LabelFrame(self.root, text=tr("日志"), padding=4)
@@ -2556,7 +2557,7 @@ class MemWiseGUI:
         ttk.Checkbutton(sf, text=tr("以管理员权限开机自启动"), variable=asa_var,
                         command=on_autostart_admin).pack(anchor="w", pady=(2,0))
         self._add_tip(sf.winfo_children()[-1],
-            "「管理员权限开机自启动」\n"
+            "「以管理员权限开机自启动」\n"
             "1. 通过 Windows 计划任务实现\n"
             "2. 以最高权限启动后受限的功能可完整执行\n"
             "⚠ 系统缓存类清理需要管理员权限\n"
@@ -2878,10 +2879,10 @@ class MemWiseGUI:
         lg_btns.pack(anchor="w", pady=(6, 0))
         _btn_log = ttk.Button(lg_btns, text=tr("打开日志文件"), command=self._open_log_file)
         _btn_log.pack(side="left")
-        self._add_tip(_btn_log, "「打开日志文件」\n打开当前运行日志；尚未开启记录时会提示先开启")
+        self._add_tip(_btn_log, "「打开日志文件」\n1. 打开当前运行的日志文件\n2. 尚未开启记录时会提示先开启")
         _btn_dir = ttk.Button(lg_btns, text=tr("打开数据目录"), command=self._open_data_dir)
         _btn_dir.pack(side="left", padx=(8, 0))
-        self._add_tip(_btn_dir, "「打开数据目录」\n打开配置与学习数据所在目录")
+        self._add_tip(_btn_dir, "「打开数据目录」\n1. 打开配置、学习数据与日志所在目录\n2. 出问题时可直接查看或复制其中的文件")
 
         # ── 更新（2026-10-16 新增，第 11 栏）：**默认不联网**，仅开启后启动时自动检查 ──
         self._build_update_section(inner_frame)
@@ -4498,7 +4499,7 @@ class MemWiseGUI:
         self._add_tip(btn_upd,
             "「检查更新」\n"
             "1. 立即向官方发布渠道（GitHub）查询是否有更高版本\n"
-            "2. 只读取版本号与下载信息，不发送设备信息\n"
+            "2. 只读取版本信息与发布说明，不发送设备信息\n"
             "⚠ 仅在点击时联网，平时不产生任何网络请求")
         self._add_tip(cb_upd,
             "「启动时自动检查更新」\n"
@@ -4563,7 +4564,14 @@ class MemWiseGUI:
             # 每次启动都检查（2026-10-16 用户定稿：不再按 7 天节流）；last_check 仍记录，
             # 供设置面板显示"上次检查"用。手动检查同样忽略任何节流。
             st = self._upd_state()
-            info = _update.check_latest(proxy=(CFG.get("update_proxy") or "").strip() or None)
+            _px = (CFG.get("update_proxy") or "").strip() or None
+            info = _update.check_latest(proxy=_px, notes_limit=0)
+            if info.get("ok") and _update.is_newer(info.get("tag") or "", APP_VERSION):
+                # 2026-12-11 用户要求：更新弹窗展示「当前版本 → 最高版本」沿途各版本说明
+                try:
+                    info["notes_all"] = _update.collect_release_notes(APP_VERSION, proxy=_px)
+                except Exception:
+                    info["notes_all"] = ""
             st["last_check"] = time.time()
             _update.save_state(base, st)
             if not info.get("ok"):
@@ -4626,9 +4634,9 @@ class MemWiseGUI:
         tag = info.get("tag")
         mb = (info.get("size") or 0) / 1048576.0
         body = tr_fmt("发现新版本 %s（当前 v%s，%.1f MB）", tag, APP_VERSION, mb)
-        notes = (info.get("notes") or "").strip()
+        notes = (info.get("notes_all") or info.get("notes") or "").strip()
         if notes:
-            body += "\n\n" + tr("发布说明（原文）：") + "\n" + (notes[:360] + ("…" if len(notes) > 360 else ""))
+            body += "\n\n" + tr("更新说明（含沿途各版本）：") + "\n" + notes
         return body
 
     def _start_download(self, info):

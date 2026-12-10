@@ -777,9 +777,9 @@ check("即时优化翻译", tr_msg("⚡ 即时优化（full）已启动") == "�
 check("热键 tooltip 首行键", "手动优化全局快捷键" in _EN_A and "游戏模式开关全局快捷键" in _EN_A)
 check("管理员自启日志键", "管理员权限开机自启已启用" in _EN_A and "管理员权限开机自启已关闭" in _EN_A)
 check("T6 八分区键", "  · 窗口与托盘 — 关闭按钮行为、托盘左键行为" in _EN_A
-      and "  · 清理 — 6 种操作独立开关与清理深度" in _EN_A
-      and "  · 守护 — 紧急阈值、守护清理间隔" in _EN_A
-      and "  · 日志 — 文件日志开关" in _EN_A
+      and "  · 清理 — 六个清理操作与页面合并开关、清理深度" in _EN_A
+      and "  · 守护 — 紧急阈值、可用内存兜底、压制间隔与守护周期" in _EN_A
+      and "  · 日志 — 文件日志开关与日志/数据目录入口" in _EN_A
       and "窗口与托盘" in _EN_A and "守护" in _EN_A
       and "触发与日志" not in _EN_A)
 check("托盘初始 tip 键", "MemWise — 智能内存看护" in _EN_A)
@@ -5253,6 +5253,34 @@ check("内存条色阶全程连续渐变（0 深绿 → 100 红）",
       and _ms72[0] != _ms72[100] and _msd <= 10, f"max_step={_msd}")
 check("内存条色阶接线（fill 使用 _mem_color，无阈值字面量回流）",
       "fill=self._mem_color(pct)" in _g72s and "pct < 60 else" not in _g72s)
+# ── 2026-12-11 用户定稿：tooltip 文案纪律（行尾无句号；主条目必须编号）──
+import ast as _ast73, re as _re73
+_tips73 = []
+for _node73 in _ast73.walk(_ast73.parse(_g72s)):
+    if isinstance(_node73, _ast73.Call):
+        _f73 = getattr(_node73.func, "attr", None) or getattr(_node73.func, "id", None)
+        if _f73 in ("_add_tip", "_add_tip_row") and len(_node73.args) >= 2:
+            try:
+                _tips73.append((_node73.lineno, _ast73.literal_eval(_node73.args[1])))
+            except Exception:
+                pass   # f-string / 变量：由英文审计与逐条核对覆盖
+_per73 = [(ln, l) for ln, t in _tips73 for l in t.split("\n") if l.rstrip().endswith("。")]
+check("tooltip 行尾不加句号", _per73 == [], str(_per73[:3]))
+_nonum73 = []
+for _ln73, _t73 in _tips73:
+    for _l73 in _t73.split("\n")[1:]:
+        _s73 = _l73.strip()
+        if not _s73 or _l73.startswith(" ") or _s73.startswith("⚠"):
+            continue
+        if not _re73.match(r"^\d+\. ", _s73):
+            _nonum73.append((_ln73, _s73[:36]))
+check("tooltip 主条目均为编号行（警告/子项/续行除外）", _nonum73 == [], str(_nonum73[:3]))
+check("内存条色阶描述与实现同阶（连续渐变五段）",
+      all(x in _g72s for x in ("0~35%", "35~60%", "60~75%", "75~88%", "88~100%")))
+check("更新说明聚合沿途各版本且不截断",
+      "notes_all" in _g72s and "notes[:360]" not in _g72s
+      and "def collect_release_notes" in _src47("core/update.py")
+      and "API_LIST" in _src47("core/update.py"))
 print(f"\n{'='*40}")
 if errors:
     print(f"FAIL: {len(errors)}")
