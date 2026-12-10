@@ -934,6 +934,10 @@ _EN = {
     "日志文件尚未生成：请先勾选「记录运行日志到文件」，等待下一轮后再试": "The log file has not been created yet. Turn on “Log run details to file” and try again after the next cycle",
     "打开日志失败": "Failed to open the log",
     "打开数据目录失败": "Failed to open the data folder",
+
+    # ── 2026-12-10：CLI 长句模板（先翻译模板再格式化，D8-F51 口径） ──
+    "守护已停止 | 累计释放 %.1f MB | 整理 %d": "Guard stopped | cumulative release %.1f MB | trims %d",
+    "\n本次释放: %.0f MB · 内存净下降: %.0f MB | 累计释放: %.1f MB": "\nThis run freed: %.0f MB · net drop: %.0f MB | cumulative: %.1f MB",
 }
 
 

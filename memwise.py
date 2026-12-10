@@ -153,7 +153,8 @@ def cmd_optimize(args):
     trimmed = [t for t in result.get("layer2", []) if t[1]]
     net = result.get("net_freed", 0)
     released = max(0.0, stats['freed_mb'] - freed0)
-    print(tr_msg(f"\n本次释放: {released:.0f} MB · 内存净下降: {_mb(net):.0f} MB | 累计释放: {stats['freed_mb']} MB"))
+    print(tr_fmt("\n本次释放: %.0f MB · 内存净下降: %.0f MB | 累计释放: %.1f MB",
+                  released, _mb(net), float(stats['freed_mb'])))
     print(tr_msg(f"待机缓存={stats['standby']} 已修改页={stats['modified']} "
           f"文件缓存={stats['filecache']} | "
           f"整理={stats['ws_trim']} | Probe={stats['probe']} | 反馈异常={stats['failed_feedback']}"))
@@ -280,7 +281,7 @@ def cmd_daemon(args):
         except Exception:
             pass
         _s = cleaner.summary()
-        print(tr_msg("守护已停止 | 累计释放 %.1f MB | 整理 %d" % (_s["freed_mb"], _s["ws_trim"])))
+        print(tr_fmt("守护已停止 | 累计释放 %.1f MB | 整理 %d", _s["freed_mb"], _s["ws_trim"]))
 
 def cmd_reset(_):
     print(tr("恢复出厂设置..."))

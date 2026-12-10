@@ -2377,6 +2377,7 @@ class MemWiseGUI:
                         ctypes.windll.user32.SendMessageW(top, 0x0080, 0, sml_h)
                 except Exception:
                     pass
+            win._mw_icon_retry = 0   # 2026-12-10：成功安排设置后复位重试计数（下次重映射重新计）
             self.root.after(100, _set)
         except Exception:
             pass
