@@ -1725,7 +1725,13 @@ class MemWiseEngine:
                         else:
                             ops_tail = {"registry"}
                         self.cleaner.refresh_cycle_gate()
-                        self.cleaner._layer1_memreduct(full=False, ops=ops_tail, clean_self=False)
+                        # 2026-12-10 B3-4 尾段：与 gap 段同口径——非阻塞取锁，避免尾段系统操作
+                        # 与手动优化并发污染 _round_ops/_round_time/_heavy_last_ms。
+                        if self.cleaner._exec_lock.acquire(blocking=False):
+                            try:
+                                self.cleaner._layer1_memreduct(full=False, ops=ops_tail, clean_self=False)
+                            finally:
+                                self.cleaner._exec_lock.release()
                     time.sleep(1.5)
                 # harvest：每轮完整收割（游戏进程由 PID 保护、系统缓存由 game_mode 跳过，
                 # 非游戏进程清理不影响游戏流畅；图表每轮保持真实数据）
@@ -1872,8 +1878,16 @@ class MemWiseEngine:
                                 self.cleaner._stats_inc("extra_harvests")
                             except Exception:
                                 pass
-                    except Exception:
-                        pass
+                    except Exception as _e2:
+                        # 2026-12-10 B3-4b：追加收割超时/异常不再静默——登记待收尾并留痕，
+                        # 避免僵尸任务占住单 worker（此前 deadline 过期后可能轮轮 partial）。
+                        try:
+                            _f2 = locals().get("_fut2")
+                            if _f2 is not None and not _f2.done():
+                                self._pending_harvest = _f2
+                            _event_log("追加收割未完成（%r），已登记待下轮收尾" % (_e2,))
+                        except Exception:
+                            pass
                 self.judger.aggressiveness = agg  # 同步入 judger，下一周期 agg_first 正确
                 if self.cleaner.game_mode:
                     game_seen = True  # 收割期 _layer2_process 可能翻转游戏态（冻结判定覆盖）
