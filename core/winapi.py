@@ -395,6 +395,8 @@ def set_memory_priority(pid, level=0):
         ret = NtSetInformationProcess(h, 42, ctypes.byref(v), ctypes.sizeof(v))
         if ret == 0:
             _NT_PRI_LAST[pid] = _lvl
+            if len(_NT_PRI_LAST) > 4096:   # 2026-12-10：字典只增不删 ⇒ 超界清空（pid 复用误判概率可忽略）
+                _NT_PRI_LAST.clear()
             return True
         if (ret & 0xFFFFFFFF) == 0xC0000048:
             # 2026-12-10 第 5 段 B2-2：ALREADY_COMPLETE 只在「本次要设的值＝上次成功设的值」
@@ -643,6 +645,7 @@ def get_all_processes_memory():
     No OpenProcess needed -- works with protected processes like AV.
     布局运行时自校验跨版本兼容；内置重试(×3)和条目上限(8192)。"""
     global LAST_SNAPSHOT_BUFFER_SHORT
+    LAST_SNAPSHOT_BUFFER_SHORT = False   # 2026-12-10：语义是「最近一次」，每次调用复位
     MAX_RETRIES = 3
     MAX_ITEMS = 8192
     for attempt in range(MAX_RETRIES):

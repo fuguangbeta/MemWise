@@ -137,6 +137,8 @@ def load():
                 import json
                 with open(alt_path, "r", encoding="utf-8") as f:
                     u = json.load(f)
+                # 2026-12-10（D2-L1.1）：读到旧 .json 时必须留痕——否则「静默用过期配置」无从排查。
+                _warn_once("json_fallback", "未找到 PyYAML：已从 config.json 读取配置（config.yaml 未被读取）")
             else:
                 _warn_once("no_yaml_file", "配置文件是 .yaml 但环境无 PyYAML：已回退默认配置")
                 return d
@@ -173,6 +175,9 @@ def load():
                 continue
             if isinstance(_k, str) and _k and 256 <= _mb <= WS_CAP_MAX_MB and _om > 0:
                 _clean[_k.strip().lower().replace("/", "\\")] = {"mb": _mb, "orig_max": _om}
+        if len(_clean) > WS_CAP_MAX_RULES:
+            # 2026-12-10（D2-L1.2）：截断必须留痕，否则用户加规则「没生效也无提示」。
+            _warn_once("ws_caps_trunc", "工作集硬上限规则超过 %d 条，超出部分已忽略" % WS_CAP_MAX_RULES)
         d["ws_caps"] = dict(list(_clean.items())[:WS_CAP_MAX_RULES])
         # efis_params 类型校验（2026-08-15 审查）：畸形配置（列表/字符串）会致
         # Judger 构造 .get 崩溃（启动即崩）；内层数值键清洗——手改字符串会在

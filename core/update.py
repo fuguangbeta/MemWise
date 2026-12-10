@@ -113,8 +113,9 @@ def _request(url, method="GET", proxy=None, want_body=False, on_chunk=None, canc
             return False, 0, b"", "", "request_failed"
         pol = w.DWORD(POL_DISALLOW_HTTPS_TO_HTTP)
         _wh.WinHttpSetOption(req, OPT_REDIRECT_POLICY, ctypes.byref(pol), 4)
-        # 头参数是 LPCWSTR（宽字符）⇒ 传 str，长度按 UTF-16 字节数（2026-10-17 修：此前传 ASCII 字节，
-        # 导致 Range 头实际未发出、分段下载静默退化为单连接）
+        # 头参数是 LPCWSTR（宽字符）⇒ 传 str；WinHttpSendRequest 的 dwHeadersLength 按**字符数**
+        # （2026-10-17 修：此前传 ASCII 字节长度，导致 Range 头实际未发出、分段下载静默退化为单连接）。
+        # ⚠ 不要按「UTF-16 字节数」改成 2*len —— 那会重复计算长度（2026-12-10 更正注释）。
         _hdr = None
         if headers:
             _hdr = "".join("%s: %s\r\n" % (k, v) for k, v in headers.items())

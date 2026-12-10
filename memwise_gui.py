@@ -86,6 +86,9 @@ _LOG_TAG = "logwrap"         # 换行悬挂缩进标签：续行也对齐到文�
 # 图标位策略（2026-11-20 用户定稿）：**所有行首图标一律用默认「圈+M」自绘图**，不保留任何字形
 # （✓✗✅❌↑↓ 也剥离后换默认图标）。_LOG_ICON_KEEP 仅用于识别并剥离行首字形，不再参与渲染。
 _LOG_ICON_KEEP = frozenset("✓✗✅❌↑↓")
+# 2026-12-10：这些「数学/排版符号」与图标同属 Sm/So，但出现在文案里（如"±5%"、"− 已排除"）
+# 不得当图标剥掉。图标判定先排除它们，再走类别兜底。
+_LOG_ICON_EXCLUDE = frozenset("±−×÷≈≠≤≥∞∑√π∫∂∇∈∉⊂⊆∪∩")
 
 
 def _log_is_icon(ch):
@@ -93,6 +96,8 @@ def _log_is_icon(ch):
     if not ch or ord(ch) < 128:
         return False
     o = ord(ch)
+    if ch in _LOG_ICON_EXCLUDE:
+        return False
     if (0x2190 <= o <= 0x21FF or 0x2600 <= o <= 0x27BF or 0x2B00 <= o <= 0x2BFF
             or 0x1F000 <= o <= 0x1FAFF or 0x2300 <= o <= 0x23FF or 0x2710 <= o <= 0x2718):
         return True

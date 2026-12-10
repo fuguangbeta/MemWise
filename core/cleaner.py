@@ -76,7 +76,7 @@ _HEAVY_DEFER_OTHER = 6      # 非 full：连续跳 6 轮强制（≈6 分钟上�
 _HEAVY_FAST_KINDS = ("modified", "filecache")
 # 「小动静」分级（2026-11-19 按四模式义务重划）：light = 单次 <0.5s 且无持续副作用
 # ⇒ full 的义务是"每轮都做"，不择时；heavy = 单次 ≥0.5s ⇒ full 也只择时。
-_HEAVY_LIGHT_OPS = ("standby",)   # 允许"上次快"快路径的操作
+_HEAVY_LIGHT_OPS = ("standby",)   # full/extreme 下不择时的轻操作（"上次快"快路径见 _HEAVY_FAST_KINDS）
 # 每轮择时判定的操作全集：begin_cycle 与 _optimize_locked 共用，登记表只在此维护。
 # ⚠ 未登记的 kind 一律不放行（_heavy_allowed fail-closed）——新增重操作必须显式登记。
 _HEAVY_KINDS = ("modified", "filecache", "standby", "combine")
@@ -154,8 +154,11 @@ class PareCleaner:
         self._combine_backoff = _COMBINE_MIN_INTERVAL
 
     def pop_info(self):
-        msgs = self._info_msgs[:]
-        self._info_msgs.clear()
+        # 2026-12-10：先切片再 clear 会把「间隙里 append 的消息」一并丢弃（trim 线程并发）。
+        # 改为按取走时的长度做切片删除：期间新增的条目留在队列里，不丢。
+        n = len(self._info_msgs)
+        msgs = self._info_msgs[:n]
+        del self._info_msgs[:n]
         return msgs
 
     def _op_fail_note(self, op):

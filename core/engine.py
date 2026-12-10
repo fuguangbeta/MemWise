@@ -1470,7 +1470,14 @@ class MemWiseEngine:
 
                 # 60s 周期从工作阶段继续计算（等待已计入 cycle_start）
                 m = winapi.get_memory_status()
-                if not m: time.sleep(interval); continue
+                if not m:
+                    # 2026-12-10：不可中断的 sleep(interval)（最长 3600s）会让「停守护/退出」长阻塞；
+                    # 改为 1 秒切片并持续检查停止标志。
+                    for _ in range(max(1, int(interval))):
+                        if not self._running:
+                            return
+                        time.sleep(1)
+                    continue
                 self._cycle_avail_start = m["avail"]   # 周期起点可用内存（净留存率维分子基准）
                 snaps = self._snap()
 
