@@ -1554,7 +1554,9 @@ class MemWiseEngine:
                 deadline = time.time() + interval - 3 - overtime_debt
                 # P26：债务不得把本周期压到“连一次 gap 都没有”；至少保留 0.5s 轻量压制段
                 if deadline - 6 <= time.time():
-                    deadline = time.time() + 6.5
+                    # 2026-12-10：下限提到 7.5s——gap 循环入口是 `now < deadline-6`，6.5 时
+                    # interval 较小（如 10s）会一次 gap 都不跑。
+                    deadline = time.time() + 7.5
                 l2_all = []; probe_all = []
                 gap_base = max(8, min(20, CFG.get("gap_seconds", 12)))
                 gap = gap_base

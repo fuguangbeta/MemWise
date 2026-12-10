@@ -1219,44 +1219,8 @@ def report_event(source, message, level=EVENTLOG_INFORMATION_TYPE):
 # 开机自启 — 启动文件夹快捷方式（避免杀软拦截）
 # ============================================================
 
-# ── 开机自启（IShellLink 纯 API，不碰 PowerShell / WScript）──
-
-_CLSID_ShellLink = (b"\x01\x14\x02\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00\x46")
-# 标准 IID_IShellLinkW = {000214F9-0000-0000-C000-000000000046}（小端字节）
-# 曾误用 {EE80CA92-4274-11D2-B3ED-00C04F990E17} → CoCreateInstance 返回 E_NOINTERFACE → 普通自启静默失效
-_IID_IShellLinkW = (b"\xf9\x14\x02\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00\x46")
-# 标准 IID_IPersistFile = {0000010B-0000-0000-C000-000000000046}（小端字节；曾写反为 01 10 0B 00 → QI 失败）
-_IID_IPersistFile = (b"\x0b\x01\x00\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00\x46")
-
-class GUID(ctypes.Structure):
-    _fields_ = [("Data1", w.DWORD), ("Data2", w.WORD), ("Data3", w.WORD),
-                ("Data4", w.BYTE * 8)]
-
-def _guid_from_bytes(b):
-    return GUID(ctypes.c_uint32.from_buffer_copy(b[:4]).value,
-                ctypes.c_uint16.from_buffer_copy(b[4:6]).value,
-                ctypes.c_uint16.from_buffer_copy(b[6:8]).value,
-                (w.BYTE * 8)(*b[8:16]))
-
-def _com_vtbl_call(iface_ptr, vtbl_idx, restype, argtypes, *args):
-    """通过 vtable 调用 COM 方法"""
-    vtbl = ctypes.cast(iface_ptr, ctypes.POINTER(ctypes.c_void_p))[0]
-    method = ctypes.cast(vtbl, ctypes.POINTER(ctypes.c_void_p))[vtbl_idx]
-    func = ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(method)
-    return func(iface_ptr, *args)
-
-_ole32 = ctypes.windll.ole32
-_COM_INITIALIZED = False  # 标记 COM 是否已初始化
-
-# ── GDI+：内存 PNG → HICON（任务栏扁平图标用，零临时文件）──
-# IShellLinkW vtbl indices: QueryInterface=0, AddRef=1, Release=2,
-# GetPath=3, GetIDList=4, SetIDList=5, GetDescription=6, SetDescription=7,
-# GetWorkingDirectory=8, SetWorkingDirectory=9, GetArguments=10, SetArguments=11,
-# GetHotkey=12, SetHotkey=13, GetShowCmd=14, SetShowCmd=15,
-# GetIconLocation=16, SetIconLocation=17, SetRelativePath=18, Resolve=19,
-# SetPath=20
-# IPersistFile vtbl: QI=0, AddRef=1, Release=2, GetClassID=3,
-# IsDirty=4, Load=5, Save=6, SaveCompleted=7, GetCurFile=8
+# 2026-12-10：IShellLink/IPersistFile COM 通道整块删除（自启已改计划任务 + 启动文件夹，
+# 该段全仓零调用；GUID/_com_vtbl_call/_ole32/vtbl 索引注释同属死代码）。
 
 def remove_auto_start(name):
     """移除启动文件夹中的快捷方式"""
