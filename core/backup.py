@@ -368,6 +368,9 @@ def _import_state_core(pkg_path, backup=True, base=None):
             bak = create_backup(base=base) or ""   # 返回单一路径（P18：旧代码误按二元组解包，备份实际从未建立）
         except Exception:
             bak = ""
+        if not bak:
+            # 2026-12-10：备份请求了却失败时中止导入——否则崩溃在半途没有任何回滚依据
+            return False, "自动备份失败，已中止导入（未改动任何文件）"
     paths = _state_paths(base)
     # 导入保持本机代理地址（代理属于机器私有配置，不随包迁移）；同时还原路径令牌
     _local_proxy = ""
@@ -519,47 +522,54 @@ def recover_pending(base=None):
     return tr_msg("检测到未完成的导入，恢复失败；请手动导入最近的备份包")
 
 
+def _two_phase_delete(paths):
+    """原子两阶段删除：先逐个改名为 `<名>.del.<pid>`，全部成功后统一删；
+    任一改名失败立即把已改名的还原（不进入删除阶段）。返回错误串（"" = 成功）。
+    2026-12-10：原 reset_factory 逐个 remove，中途失败会留下「删了一半、配置丢了」的中间态。"""
+    moved = []
+    try:
+        for p in paths:
+            if not os.path.isfile(p):
+                continue
+            dst = p + ".del.%d" % os.getpid()
+            os.replace(p, dst)
+            moved.append((p, dst))
+    except Exception as e:
+        for p, dst in moved:
+            try:
+                os.replace(dst, p)
+            except Exception:
+                pass
+        return "%s" % (e,)
+    for _p, dst in moved:
+        try:
+            os.remove(dst)
+        except Exception:
+            pass   # 已不在原位；残留 .del.* 由启动清理兜底
+    return ""
+
+
 def reset_factory(backup=True, base=None):
     """恢复出厂：可选备份当前状态 → 删除四个状态文件（重启后全默认冷启动）。
     返回 (True, 备份包路径或 "")。仅落盘，调用方负责重启生效。"""
     bak = create_backup(base=base) if backup else None
     errors = []
-    for p in _state_paths(base).values():
-        if os.path.isfile(p):
-            try:
-                os.remove(p)
-            except Exception as e:
-                errors.append("%s: %s" % (os.path.basename(p), e))
-    # ② 自校准数据单独清除（不在 _STATE_NAMES 中，故此处显式处理）
-    try:
-        cp = os.path.join(_data_root(base), _CALIB_NAME)
-        if os.path.isfile(cp):
-            os.remove(cp)
-    except Exception as e:
-        errors.append("%s: %s" % (_CALIB_NAME, e))
-    # ③ 更新运行态（last_check / skip_version）也必须清：否则"恢复默认"后仍会跳过某版本。
-    # 不能并入 _STATE_NAMES——那是配置包内容，跨机迁移 skip 状态与语义相反。
-    try:
-        up = os.path.join(_data_root(base), "memwise_update.json")
-        if os.path.isfile(up):
-            os.remove(up)
-    except Exception as e:
-        errors.append("memwise_update.json: %s" % e)
-    # ④ 未完成导入事务标记（2026-12-10 第 5 段 B1-1）：不清则下次启动 recover_pending 会把旧备份导回，
-    # 使「恢复出厂」被静默撤销；三份标记一并清理，失败计入 errors（不静默）。
-    for _jp in (_journal_path(base), _journal_path(base) + ".done", _journal_path(base) + ".failed"):
-        try:
-            if os.path.isfile(_jp):
-                os.remove(_jp)
-        except Exception as e:
-            errors.append("%s: %s" % (os.path.basename(_jp), e))
-    if errors:
+    # 待删清单（2026-12-10 汇总为一次性两阶段删除）
+    _victims = list(_state_paths(base).values())
+    _victims.append(os.path.join(_data_root(base), _CALIB_NAME))
+    _victims.append(os.path.join(_data_root(base), "memwise_update.json"))
+    _victims.extend([_journal_path(base), _journal_path(base) + ".done",
+                     _journal_path(base) + ".failed"])
+    _del_err = _two_phase_delete(_victims)
+    if _del_err:
         try:
             from core.engine import _event_log
-            _event_log("恢复出厂：部分文件删除失败（%s）" % "; ".join(errors))
+            _event_log("恢复出厂失败（已整体回滚，未删除任何文件）：%s" % _del_err)
         except Exception:
             pass
         return False, bak or ""
+    # §②③④ 的清理项（自校准标尺、更新运行态、未完成导入标记）已并入上面的 _victims 一次性
+    # 两阶段删除；失败路径由上方的整体回滚统一处理（2026-12-10 去重，旧的三段逐个 remove 已删）。
     return True, bak or ""
 
 

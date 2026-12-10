@@ -648,8 +648,8 @@ def get_all_processes_memory():
     LAST_SNAPSHOT_BUFFER_SHORT = False   # 2026-12-10：语义是「最近一次」，每次调用复位
     MAX_RETRIES = 3
     MAX_ITEMS = 8192
+    buf_size = 1 << 20  # 1MB 起始缓冲（2026-12-10：移出重试循环——扩容后失败会白付一次 1MB 重试）
     for attempt in range(MAX_RETRIES):
-        buf_size = 1 << 20  # 1MB starting buffer
         status = 0; ret_len = w.ULONG()
         while True:
             buf = (ctypes.c_ubyte * buf_size)()

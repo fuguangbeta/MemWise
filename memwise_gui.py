@@ -4773,6 +4773,11 @@ class MemWiseGUI:
         ttk.Button(dlg, text=tr("取消"), command=_cancel).pack(pady=(0, 14))
         self._center_fit(dlg, min_w=420)
         dlg.deiconify()
+        try:
+            # 2026-12-10：点 X 原无绑定（宿主回收但下载继续、界面无主）；X 等同「取消」。
+            dlg.protocol("WM_DELETE_WINDOW", _cancel)
+        except Exception:
+            pass
         holder = {"dlg": dlg, "h": getattr(dlg, "master", None),
                   "gen": getattr(getattr(dlg, "master", None), "_mw_gen", 0)}
 

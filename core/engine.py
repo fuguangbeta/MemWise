@@ -196,6 +196,8 @@ def _cleanup_stale_tmp():
                   + _glob.glob(os.path.join(base, "config", "*.tmp"))
                   + _glob.glob(os.path.join(base, "config", "*.import-tmp"))
                   + _glob.glob(os.path.join(base, "config", "*.importing"))
+                  + _glob.glob(os.path.join(base, "data", "*.del.*"))
+                  + _glob.glob(os.path.join(base, "config", "*.del.*"))
                   + _dl):
             try:
                 if _time.time() - os.path.getmtime(f) > 600:

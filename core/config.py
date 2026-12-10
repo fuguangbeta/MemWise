@@ -1,5 +1,5 @@
 """共享配置 — 加载/保存 config.yaml，统一双方 CFG"""
-import os, sys, threading
+import os, sys, threading, time
 
 # frozen windowed 下 sys.stderr 为 None，统一兜底（防 print(file=sys.stderr) 自身崩溃）
 _ERR = sys.stderr or open(os.devnull, "w", encoding="utf-8")
@@ -250,6 +250,11 @@ def save(cfg):
                 yaml.dump(cfg, f, default_flow_style=False, allow_unicode=True)
                 f.flush()
                 os.fsync(f.fileno())   # 原子替换 + 落盘（2026-11-20 审查 11.4）
-            os.replace(tmp, CONFIG_PATH)
+            try:
+                os.replace(tmp, CONFIG_PATH)
+            except Exception:
+                # 2026-12-10：杀软/索引器瞬时锁（与 ReplaceFileW EIO 同族）——等 150ms 重试一次
+                time.sleep(0.15)
+                os.replace(tmp, CONFIG_PATH)
         except Exception as e:
             _warn_once("save_fail", f"配置保存失败（本次设置不会落盘）：{e!r}")
