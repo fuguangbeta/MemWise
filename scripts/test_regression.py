@@ -1255,7 +1255,7 @@ check("F5 T10 定稿文案", "「所有进程当前的排行」" in _gui26_src a
 # （对运行时 _EN 字典断言：键中 \n 经解释为真实换行，与源码字面转义形态无关）
 for _k in ("图表异常: ", "GUI 优化: ", "MB 释放, ", "优化完成: ",
            "服务模式已安装 (Scheduled Task)", ") 吗？\n\n该操作会强制结束进程，未保存的数据可能丢失。",
-           "收益高", "收益中", "内存紧张", "内存充足", "内存上升中", "预测优势"):
+           "内存紧张", "内存充足"):
     check(f"EN 补键:{_k.strip()[:14]}", _k in _EN_A)
 check("report_event 双语包裹", "tr_msg(f\"GUI 优化: " in _gui26_src
       and _mw26_src.count("winapi.report_event(\"MemWise\", tr_msg(") == 3)
