@@ -24,12 +24,12 @@ class ExportBlocked(Exception):
 
 
 PACKAGE_VERSION = 2   # v2：manifest 增加 partial（仅配置/不含学习数据的包）；旧版读 v2 会拒绝导入（安全方向）
-APP_VERSION = "5.9.007"  # 最近一次**正式发布**的版本号（README/CHANGELOG/manifest/发布断言以此为唯一源）
+APP_VERSION = "5.9.026"  # 最近一次**正式发布**的版本号（README/CHANGELOG/manifest/发布断言以此为唯一源）
 # 本地临时构建标识（2026-11-11 用户规则）：正式发布前，本地构建的版本号一律加 ".beta"
 # （如 "5.4.014.beta"）；正式发布时把本行置空、并把 APP_VERSION 升到该正式号。
 # ⚠ 只有**运行时显示**（窗口标题/启动日志/单实例提示）用 display_version()；
 #   仓库文档与发布断言继续用 APP_VERSION —— beta 因此不会污染任何发布检查。
-BUILD_VERSION = "5.9.008.beta"   # 本地试用构建（2026-12-05 优化轮：combine 加频 + ERIS 表述改为「效率较低」；判定口径未动）
+BUILD_VERSION = ""   # 正式发布置空（本地临时构建才写 x.y.z.beta）
 
 
 def display_version():

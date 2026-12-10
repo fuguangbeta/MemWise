@@ -1,4 +1,4 @@
-# MemWise v5.9.007
+# MemWise v5.9.026
 
 [![版本](https://img.shields.io/github/v/release/fuguangbeta/MemWise?label=%E7%89%88%E6%9C%AC&color=blue)](https://github.com/fuguangbeta/MemWise/releases) ![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2010%20%7C%2011-0078D4) ![依赖](https://img.shields.io/badge/%E4%BE%9D%E8%B5%96-%E9%9B%B6%E7%AC%AC%E4%B8%89%E6%96%B9-4CAF50) [![许可](https://img.shields.io/github/license/fuguangbeta/MemWise?label=%E8%AE%B8%E5%8F%AF)](https://github.com/fuguangbeta/MemWise/blob/main/LICENSE) [![Star](https://img.shields.io/github/stars/fuguangbeta/MemWise?label=Star&color=yellow)](https://github.com/fuguangbeta/MemWise/stargazers) [![总下载](https://img.shields.io/github/downloads/fuguangbeta/MemWise/total?label=%E6%80%BB%E4%B8%8B%E8%BD%BD&color=2ea44f)](https://github.com/fuguangbeta/MemWise/releases)
 
@@ -144,7 +144,7 @@ Protected scope: system-critical processes, programs in the exclusion list, a ru
 
 底部为日志与图表。日志区显示最近事件，组内完整显示，组间仅保留最近一组；图表区每轮一根柱，柱高为该轮释放量，折线为效率评分，悬停可查看该轮数值与主导因素，图表下方为平均释放、峰值释放与平均效率。
 
-进程排行窗口列出当前进程的内存占用、CPU 用量与学习状态，支持排序；右键可为指定进程设置工作集上限。学习日志窗口提供更细的画像数据：样本量、可信度、收益比、偏差、趋势、泄漏标记、清理次数与试探成败。设置面板分为十二栏：语言、显示、启动、窗口与托盘、清理、游戏模式、守护、日志、更新、重置、配置传输、全局热键。其中日志栏提供「打开日志文件」与「打开数据目录」两个排障入口，反馈问题时可直接定位文件，无需手工查找路径。
+进程排行窗口列出当前进程的内存占用、CPU 用量与学习状态，支持排序，打开期间自动刷新；右键可为指定进程设置工作集上限。学习日志窗口提供更细的画像数据：样本量、可信度、收益比、偏差、趋势、泄漏标记、清理次数与试探成败。设置面板分为十二栏：语言、显示、启动、窗口与托盘、清理、游戏模式、守护、日志、更新、重置、配置传输、全局热键。其中日志栏提供「打开日志文件」与「打开数据目录」两个排障入口，反馈问题时可直接定位文件，无需手工查找路径。
 
 The main window comprises four regions.
 
@@ -156,7 +156,7 @@ Next, mode and statistics: the cleaning-mode selector on the left, and on the ri
 
 At the bottom, logging and charting. The log area displays recent events, each group in full and only the most recent group retained between groups. The chart draws one bar per cycle, its height being that cycle's release, and a line for the efficiency score; hovering reveals the values and dominant factors for that round, with average release, peak release and average efficiency below.
 
-The Process Ranking window lists current processes with memory usage, CPU usage and learning state, and supports sorting; right-clicking sets a working-set cap for the selected process. The Learning Log window provides more detailed profile data: sample count, confidence, benefit ratio, deviation, trend, leak flag, trim count and probe outcomes. Settings comprises twelve sections: Language, Display, Startup, Window and Tray, Cleaning, Game Mode, Guard, Logging, Update, Reset, Config Transfer, and Global Hotkeys.
+The Process Ranking window lists current processes with memory usage, CPU usage and learning state, supports sorting and refreshes automatically while open; right-clicking sets a working-set cap for the selected process. The Learning Log window provides more detailed profile data: sample count, confidence, benefit ratio, deviation, trend, leak flag, trim count and probe outcomes. Settings comprises twelve sections: Language, Display, Startup, Window and Tray, Cleaning, Game Mode, Guard, Logging, Update, Reset, Config Transfer, and Global Hotkeys. The Logging section also offers "Open log file" and "Open data folder" so you can reach these files directly when reporting a problem.
 
 ---
 
@@ -166,7 +166,7 @@ The Process Ranking window lists current processes with memory usage, CPU usage 
 
 通常无需关注；需确认执行情况或反馈问题时查阅。反馈时建议附最近一两百行日志、当时的清理模式与可复现问题的操作步骤。日志仅存储于本机，程序不上传任何内容。文件中的高密度短行采用压缩记录格式，字段含义见 [附录 A](docs/appendix.md#a)。
 
-File logging is disabled by default. When enabled under Settings, Logging, records are written to data/memwise.log; the file rotates automatically once its capacity is reached, retaining the previous file. Crash information is written separately to data/memwise_crash.log. The Logging tab also offers "Open log file" and "Open data folder" so you can reach these files directly when reporting a problem.
+File logging is disabled by default. When enabled under Settings, Logging, records are written to data/memwise.log; the file rotates automatically once its capacity is reached, retaining the previous file. Crash information is written separately to data/memwise_crash.log.
 
 It normally requires no attention; consult it to confirm what executed or when reporting an issue. A report should include the last one or two hundred lines, the cleaning mode in use, and reproducible steps. Logs are stored locally and nothing is uploaded. The dense short lines in the file are a compact record format, explained in [Appendix A](docs/appendix.md#a).
 
@@ -224,7 +224,7 @@ A working-set cap limits physical usage only and does not change commit memory; 
 | daemon [--mode n|d|f|e] | 以命令行方式运行守护 |
 | profile <pid> | 查看某个进程的详细画像 |
 | export [--config-only] / import | 导出、导入配置包；加 --config-only 时不带学习数据 |
-| service | 安装或移除管理员权限的登录计划任务 |
+| service [remove] | 安装或移除管理员权限的登录计划任务 |
 | reset | 恢复出厂设置 |
 
 命令行与界面共用同一份配置与学习数据，同一时刻只有一个实例在跑，避免两边同时清理互相干扰。
@@ -239,7 +239,7 @@ The same executable also offers a command-line entry point:
 | daemon [--mode n|d|f|e] | Run Guard from the command line |
 | profile <pid> | Show the detailed profile of one process |
 | export [--config-only] / import | Export or import a configuration package; --config-only leaves learning data out |
-| service | Install or remove the administrator logon scheduled task |
+| service [remove] | Install or remove the administrator logon scheduled task |
 | reset | Restore factory settings |
 
 The command line and the window share one set of settings and learning data, and only one instance runs at a time, so the two paths never clean over each other.

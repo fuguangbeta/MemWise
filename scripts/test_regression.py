@@ -3743,7 +3743,8 @@ try:
     check("离线端到端：API 通道解析出版本/大小/SHA-256（回环，不联网）",
           bool(_res54.get("ok")) and _res54.get("tag") == "v9.9.9" and _res54.get("size") == len(_payload)
           and _res54.get("sha256") == _digest, str(_res54.get("reason")))
-    check("离线端到端：版本比较（v9.9.9 > 本地 5.9.007）", _U54.is_newer(_res54.get("tag"), "5.9.007"))
+    check(f"离线端到端：版本比较（v9.9.9 > 本地 {_bkver.APP_VERSION}）",
+          _U54.is_newer(_res54.get("tag"), _bkver.APP_VERSION) and not _U54.is_newer(_res54.get("tag"), "9.9.9"))
     _dst54 = os.path.join(_t54, "dl.exe")
     _ok54, _why54 = _U54.download(_res54["url"], _dst54, sha256=_res54["sha256"], size=_res54["size"])
     check("离线端到端：下载 + 哈希校验通过（逐字节一致）",
