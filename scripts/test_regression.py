@@ -5242,6 +5242,13 @@ check("柱色在绘图与三条动画路径均已接线",
       '_palette = self._bar_color' in _g72s and 'self._bar_color(_cur)' in _g72s
       and 'color = "#4caf50" if ratio' not in _g72s
       and 'self._chart_ph' in _g72s)
+# 内存条色阶：≥60% 连续渐变、<60% 恒绿（既定设计）；接线守卫防静默失效
+_ms72 = [_G72.MemWiseGUI._mem_color(v) for v in (50, 62, 70, 80, 95)]
+check("内存条色阶连续（60/75/90 分段，<60 恒绿为既定设计）",
+      _ms72[0] == "#4caf50" and _ms72[1] != _ms72[0] and _ms72[2] != _ms72[1]
+      and _ms72[4] != _ms72[3], str(_ms72))
+check("内存条色阶接线（fill 使用 _mem_color，无阈值字面量回流）",
+      "fill=self._mem_color(pct)" in _g72s and "pct < 60 else" not in _g72s)
 print(f"\n{'='*40}")
 if errors:
     print(f"FAIL: {len(errors)}")
