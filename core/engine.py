@@ -571,11 +571,13 @@ def _migrate_old_logs(path):
             with open(path, "a", encoding="utf-8") as f:
                 f.write(f"\n──── 迁移自 memwise_crash.log ────\n{delta.rstrip()}\n")
         # 进度标记：写全并改名（改名失败也不影响幂等——标记内容已写全）
+        # 2026-12-10：内容未变时不再重写（原实现每次开日志都重写标记，纯白付 IO）。
         try:
-            with open(m, "w", encoding="utf-8") as f:
-                f.write(data)
-            if os.path.exists(p):
-                os.replace(p, p + ".imported")
+            if done != data:
+                with open(m, "w", encoding="utf-8") as f:
+                    f.write(data)
+                if os.path.exists(p):
+                    os.replace(p, p + ".imported")
         except Exception:
             pass
     except Exception:

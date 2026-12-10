@@ -101,4 +101,13 @@ class Animator:
 
     def cancel(self, key):
         self._jobs.pop(key, None)
+        # 2026-12-10：构造参数 cancel（after_cancel）此前存了却从未使用 ⇒ 停掉最后一个 key 后
+        # 已排期的帧仍会再跑一次。jobs 清空时真正取消定时器。
+        if not self._jobs and self._timer_id is not None:
+            try:
+                if self._cancel:
+                    self._cancel(self._timer_id)
+            except Exception:
+                pass
+            self._timer_id = None
 
