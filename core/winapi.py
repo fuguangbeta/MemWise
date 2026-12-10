@@ -893,6 +893,8 @@ def close_handle(handle):
 def purge_low_priority_standby():
     """清空低优先级 Standby — MemoryPurgeLowPriorityStandbyList = 5 (PHNT standard)"""
     try:
+        # 2026-12-10：六个系统操作里唯此一个未自启用特权（其余 551/1114/1141/1155 都有）
+        _try_enable_privilege("SeIncreaseQuotaPrivilege")
         info = w.ULONG(5)  # MemoryPurgeLowPriorityStandbyList = 5 (PHNT standard)
         return NtSetSystemInformation(80, ctypes.byref(info), ctypes.sizeof(info)) == 0
     except Exception:
