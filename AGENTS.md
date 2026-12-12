@@ -4,13 +4,13 @@
 
 > **适用范围**：本文件服务于作者本地的 AI 协作流程，其中引用的记忆库文件未随仓库分发。外部贡献者与外部 AI 助手请以 `README.md` 与 `LICENSE` 为准，代码改动请走 Pull Request；文中"维护者红线"不约束外部贡献者。
 
-## 0. 启动门
+## 0. 接手
 
-进入项目：先调用 `skill("memwise")`，再读 `workstate.md`；随后读 `.dsh-mounts/handoff.md`（若存在，单次会话接力条）。预热轮按 `session-protocols` 例外。任务篇目由下表路由，按需读，不通读全库。多智能体协作按 `session-protocols` §五（子代理只读、产物落 `.dsh-mounts/review/_parts/`、lead 唯一写者）。
+接手项目或压缩恢复时：读 `workstate.md` + `.dsh-mounts/handoff.md`，其余篇目按下表按需取。定点小改动（改一句文案、查一个数、跑一次回归）不必先读记忆库。预热轮按 `session-protocols` 例外。多智能体协作按 `session-protocols` §五。
 
 ## 📚 知识库索引（14 篇 + MEMORY.md）
 
-新窗口顺序：`skill` → workstate → handoff → memory-writing-rules → red-lines → session-protocols + project-overview → 按任务取用。
+需要时再读：写记忆前读 memory-writing-rules；动清理/学习/发布前读对应规格；改动前扫一眼 red-lines 的相关条目。
 
 | 文件 | 何时读 |
 |---|---|
@@ -31,15 +31,15 @@
 
 用户级规则见 `~/.dsh/AGENTS.md`。
 
-## ⛔ 绝对红线（违反 = 事故）
+## 硬约束（不可越过）
 
-1. **禁 git 回退/checkout 恢复**：不用 `git checkout --`、`git reset --hard`、`git revert` 恢复文件
-2. **禁删除文件**：不删用户文件、`memwise.log`、旧版本发布资产
-3. **禁牺牲功能**：不砍功能换实现、不草率弃用方法；改动最小化
+1. **不用 git 回退还原文件**：`git checkout --`、`git reset --hard`、`git revert` 都不用于恢复内容；要改就正向改
+2. **不删用户文件**：`memwise.log`、旧版本发布资产、用户数据一律保留
+3. **不为省事牺牲功能**：不砍功能换实现、不草率弃用方法；改动最小化
 4. **测试禁写真实状态文件**：`config/config.yaml`、`memwise_state.json`、`memwise_efis_state.json`、`memwise_eris_ewma.json`、`memwise_eris_calib.json`；验证用临时路径
 5. **构建 exe 前确认 config 状态**（`MemWise.spec` 的 `datas=[]` 冷启动，不打包本机配置）
 6. **发布新版本不动旧版本**：旧 tag / release / exe 资产原样保留，只建新 tag + release + 新 exe
-7. **禁留死残留**：功能下线就整块删干净（控件、字段、渲染方法、调用点、i18n 键、测试断言、文档描述一并清）；不留隐藏控件、注释掉的旧实现、`if False` 分支、"留着也许有用"的字段。**不许用"隐藏/不打包/改名兼容"逃避删除责任**；防御性代码必须写明收益且有测试守护，否则删。
+7. **不留死残留**：功能下线就整块删干净（控件、字段、渲染方法、调用点、i18n 键、测试断言、文档描述一并清）；不留隐藏控件、注释掉的旧实现、`if False` 分支、"留着也许有用"的字段。**不许用"隐藏/不打包/改名兼容"逃避删除责任**；防御性代码必须写明收益且有测试守护，否则删。
 
 完整红线、工作伦理与删码/删配置「证明记录六问」见 `red-lines-and-work-ethics.md`。
 
@@ -54,6 +54,6 @@
 
 ## 环境注意（详见 environment-and-tools.md）
 
-- shell 实为 PowerShell：禁内联复杂中文/引号，复杂逻辑写脚本文件。
+- shell 实为 PowerShell：复杂中文与引号不内联，写脚本文件再执行。
 - 卡巴斯基 + Defender：瞬时 Access denied 稍后重试。
 - 项目根禁留临时文件；排查问题先看 `data/memwise.log`。
