@@ -756,7 +756,7 @@ class PareJudger:
         # list() 快照迭代（2026-09-28 审查）：mark_trimmed（trim 线程）可能并发写本字典，
         # 直接迭代 .items() 会 RuntimeError 击落调用线程（与 purge/pop_info 同款防护）
         exclude = {n for n, m in list(self._post_clean_ws.items())
-                   if isinstance(m, dict) and any(rec and now - rec[1] < 120 for rec in m.values())}
+                   if isinstance(m, dict) and any(rec and now - rec[1] < 120 for rec in list(m.values()))}
         self.learner.stable_anchors.feed(snaps, now, exclude)
         self.learner.rebound.observe(snaps, now)
 
