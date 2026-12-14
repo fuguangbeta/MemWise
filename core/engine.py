@@ -768,7 +768,9 @@ def _install_crash_sink():
         return
     try:
         # 2026-12-15（D3-L4.1）：崩溃现场跟随真实运行时目录（迁移回退时不能写新目录）
-        d = os.environ.get("MEMWISE_LOG_DIR") or _LOG_DIR or _runtime_data_dir()
+        # 2026-12-15：以运行时数据目录为准（_LOG_DIR 可能仍指向迁移前的旧 base；
+        # 崩溃现场必须跟状态/日志同目录）。显式 MEMWISE_LOG_DIR 仍优先。
+        d = os.environ.get("MEMWISE_LOG_DIR") or _runtime_data_dir()
         path = os.path.join(d, "memwise_crash.log")
         try:
             if os.path.exists(path) and os.path.getsize(path) > _LOG_MAX:
