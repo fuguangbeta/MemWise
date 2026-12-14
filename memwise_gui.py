@@ -34,6 +34,7 @@ from core.efis import EfisController
 from core.sniffer import Sniffer
 from core.icon_flat import FLAT_48_PNG, decode_png  # 任务栏扁平图标（内嵌 PNG，冷启动 exe 兼容）
 from core.icon_baked import png_for as _baked_png  # 预烘焙图标（2026-11-06：启动省 ~300ms）
+from core.icon_spec import ICO_IDLE, ICO_LOW, ICO_MID, ICO_ORANGE, ICO_HIGH  # 托盘色唯一来源
 from core.i18n import tr, tr_msg, tr_fmt, set_language, LANGUAGES, get_language  # 界面语言
 from core import backup  # 配置包：导出/导入/自动备份/恢复出厂（任务3，2026-09-06）
 from core import config as _config_mod  # 配置读写组件可用性自检（2026-10-15）
@@ -1002,11 +1003,6 @@ TRAY_UID = 1
 GWLP_WNDPROC = -4
 WM_HOTKEY = 0x0312
 # 图标颜色名常量 — 传给 create_memwise_icon
-ICO_IDLE = (70, 130, 180)     # 钢蓝 — 空闲
-ICO_LOW  = (60, 160, 60)      # 绿   — 守护低压力
-ICO_MID  = (200, 180, 40)     # 黄   — 守护中压力
-ICO_ORANGE = (220, 140, 0)    # 橙   — 守护偏高压力
-ICO_HIGH = (200, 60, 60)      # 红   — 守护高压力
 
 # 全局引用 (供窗口过程回调使用)
 _gui_ref = None
@@ -3352,7 +3348,7 @@ class MemWiseGUI:
         # 分享场景警示（2026-11-19 决策 A+B）：先讲清包内含什么，再让用户选择导出内容
         if not self._confirm_dialog(
                 tr("导出配置"),
-                tr("导出的配置包会包含已学习的软件清单与程序路径，可能被识别出你安装过的软件。\n本机恢复或换机迁移需要学习数据；只分享清理设置与调参时请选择「仅配置与调参」。"),
+                tr("导出的配置包会包含已学习的软件清单与程序路径，可能被识别出你安装过的软件。\n本机恢复或换机迁移需要学习数据；只分享清理设置与调参时请选择「仅配置与调参」。\n配置包不含运行日志、崩溃日志与效率校准文件（校准随机器，导入后重新标定）。"),
                 icon="warning"):
             return
         choice = self._choice_dialog(

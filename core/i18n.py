@@ -570,7 +570,7 @@ _EN = {
     "仅配置与调参（不含学习数据，导入后学习从零开始）": "Settings and tuning only (no learning data; learning starts over after import)",
     "本次导出未包含学习数据（导入后学习从零开始）": "This export contains no learning data (learning starts over after import)",
     "（仅配置与调参：不含学习数据）": "(settings and tuning only: no learning data)",
-    "导出的配置包会包含已学习的软件清单与程序路径，可能被识别出你安装过的软件。\n本机恢复或换机迁移需要学习数据；只分享清理设置与调参时请选择「仅配置与调参」。": "The exported package contains the learned software list and program paths, which may reveal what you have installed.\nLocal restore or migration needs the learning data; choose settings-and-tuning-only when sharing just the cleanup setup.",
+    "导出的配置包会包含已学习的软件清单与程序路径，可能被识别出你安装过的软件。\n本机恢复或换机迁移需要学习数据；只分享清理设置与调参时请选择「仅配置与调参」。\n配置包不含运行日志、崩溃日志与效率校准文件（校准随机器，导入后重新标定）。": "The exported package contains the learned software list and program paths, which may reveal what you have installed.\nLocal restore or migration needs the learning data; choose settings-and-tuning-only when sharing just the cleanup setup.\nIt does not include run logs, crash logs or the efficiency calibration file (calibration is machine-specific and is rebuilt after import).",
     "导入配置": "Import Config",
     "确认并备份": "Backup & Continue",
     "确认但不备份": "Continue without Backup",

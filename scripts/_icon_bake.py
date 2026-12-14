@@ -20,17 +20,7 @@ import zlib
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE)
 from core.winapi import _draw_memwise_pixels_hq
-
-# 与 memwise_gui.py 的图标常量保持一致（托盘 5 档）
-COMBOS = [
-    ("tray_idle", 32, (70, 130, 180), False, 0.12),
-    ("tray_low",  32, (60, 160, 60),  False, 0.12),
-    ("tray_mid",  32, (200, 180, 40), False, 0.12),
-    ("tray_mid2", 32, (220, 140, 0),  False, 0.12),
-    ("tray_high", 32, (200, 60, 60),  False, 0.12),
-    ("win32",     32, (45, 45, 50),    True, 0.47),   # 对话框大图标（create_memwise_icon(32) 默认）
-    ("win16",     16, (45, 45, 50),    True, 0.47),   # 窗口小图标 / 对话框小图标
-]
+from core.icon_spec import ICON_COMBOS as COMBOS  # 2026-12-15（D13-L5.1）：颜色/组合唯一来源
 
 
 def render_bgra(size, color, shadow, gradient):

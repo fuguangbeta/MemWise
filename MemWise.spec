@@ -14,7 +14,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['ssl','_ssl','_hashlib','email','http','urllib','xml','unittest','pydoc','asyncio','multiprocessing'],
+    excludes=['ssl','_ssl','_hashlib','hashlib','email','http','urllib','xml','unittest','pydoc','asyncio','multiprocessing'],
     noarchive=False,
     optimize=2,
 )

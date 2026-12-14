@@ -3140,11 +3140,21 @@ check("P9 下限统一为 MIN_WS_BYTES 且游戏覆盖项已删",
 _pb47 = _src47_opt("scripts/release_body.py")
 _pu47 = _src47_opt("scripts/release_upload.py")
 _pr47 = _src47_opt("scripts/release_replace_asset.py")
-check("P10 发布脚本文案不写死旧版本（本地发布脚本缺失时不适用）",
-      (not (_pb47 or _pu47 or _pr47))
-      or ("v4.6.044" not in _pb47 and "v4.6.044" not in _pu47
-          and "v4.6.044" not in _pr47
-          and "f'CHANGELOG 未找到 {marker} 节'" in _pb47))
+# 2026-12-15（D9-L2.2）：从「3 个脚本 + 旧版本 v4.6.044」扩展为扫描全部 release_*.py 的
+# 任意 x.y.zzz 版本字面量；发布脚本缺失（CI 干净检出）时不适用。
+_rel_files47 = [f for f in os.listdir(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+                if f.startswith("release_") and f.endswith(".py")]
+_badver47 = []
+for _f47 in _rel_files47:
+    try:
+        _t47 = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", _f47), encoding="utf-8").read()
+    except Exception:
+        continue
+    for _m47 in re.findall(r"\bv?\d+\.\d+\.\d{3}\b", _t47):
+        _badver47.append((_f47, _m47))
+check("P10 发布脚本不写死版本号（全量 release_*.py）",
+      (not _rel_files47) or (not _badver47 and "f'CHANGELOG 未找到 {marker} 节'" in (_pb47 or "\n")),
+      str(_badver47[:5]))
 check("P11 图标脚本产物改到 %TEMP%",
       "tempfile.gettempdir()" in _src47("scripts/_icon_preview.py")
       and "tempfile.gettempdir()" in _src47("scripts/_icon_analyze.py")
@@ -4257,13 +4267,7 @@ check("J17 权限助手返回布尔真值（不再恒 True）",
 import ctypes as _ct62
 import core.icon_baked as _IB62
 from core.icon_flat import decode_png as _dp62
-_COMBOS62 = [("tray_idle", 32, (70, 130, 180), False, 0.12),
-             ("tray_low", 32, (60, 160, 60), False, 0.12),
-             ("tray_mid", 32, (200, 180, 40), False, 0.12),
-             ("tray_mid2", 32, (220, 140, 0), False, 0.12),
-             ("tray_high", 32, (200, 60, 60), False, 0.12),
-             ("win32", 32, (45, 45, 50), True, 0.47),
-             ("win16", 16, (45, 45, 50), True, 0.47)]
+from core.icon_spec import ICON_COMBOS as _COMBOS62
 _bad62 = []
 for _nm62, _sz62, _cl62, _sh62, _gr62 in _COMBOS62:
     _png62 = _IB62.png_for(_nm62)
@@ -4497,10 +4501,10 @@ check("J19b 托盘 8 个状态名全部映射到预烘焙键（tray_*）",
 #    提示共 6 处曾半中半英）。f-string 片段（含 "{"）跳过——由 [19]/[24] 的场景断言覆盖。──
 def _cjk_static_tr_scan():
     import re as _rx
+    import ast as _ax
     _paths = [os.path.join(_ROOT34, "memwise.py"), os.path.join(_ROOT34, "memwise_gui.py")]
     _core = os.path.join(_ROOT34, "core")
     _paths += [os.path.join(_core, n) for n in os.listdir(_core) if n.endswith(".py")]
-    _pat = _rx.compile(r'tr(?:_msg)?\(\s*"((?:[^"\\]|\\.){2,200})"\s*\)')
     _CJK = _rx.compile(r"[\u4e00-\u9fff]")
     _bad = []
     _old = get_language()
@@ -4511,17 +4515,30 @@ def _cjk_static_tr_scan():
                 _txt = open(_p, encoding="utf-8").read()
             except Exception:
                 continue
-            for _m in _pat.finditer(_txt):
-                _lit = _m.group(1)
-                if "{" in _lit:
+            # 2026-12-15（D10-L5.2）：改用 AST 收集 tr/tr_msg 的字符串实参（含括号内多行隐式拼接、
+            # 三元分支）；原正则只认同行单字面量，多行/三元写法会漏扫。f-string 仍跳过。
+            try:
+                _tree = _ax.parse(_txt)
+            except Exception:
+                continue
+            for _n in _ax.walk(_tree):
+                if not (isinstance(_n, _ax.Call) and getattr(_n.func, "id", None) in ("tr", "tr_msg")):
                     continue
-                try:
-                    _s = (_lit.encode().decode("unicode_escape")
-                          if ("\\n" in _lit or "\\u" in _lit) else _lit)
-                except Exception:
-                    _s = _lit
-                if _CJK.search(tr(_s)):
-                    _bad.append("%s:%s" % (os.path.basename(_p), _s[:24]))
+                if not _n.args:
+                    continue
+                _arg = _n.args[0]
+                _lits = []
+                if isinstance(_arg, _ax.Constant) and isinstance(_arg.value, str):
+                    _lits = [_arg.value]
+                elif isinstance(_arg, _ax.IfExp):
+                    for _sub in _ax.walk(_arg):
+                        if isinstance(_sub, _ax.Constant) and isinstance(_sub.value, str):
+                            _lits.append(_sub.value)
+                for _lit in _lits:
+                    if not _lit or len(_lit) < 2 or len(_lit) > 200 or "{" in _lit:
+                        continue
+                    if _CJK.search(tr(_lit)):
+                        _bad.append("%s:%s" % (os.path.basename(_p), _lit[:24]))
     finally:
         set_language(_old)
     return _bad
@@ -5048,8 +5065,8 @@ check("D10-L2.1 段号唯一（无重复标签；乱序段已用 47a/47b/47c 归
 # 改为「用源码扫出的段号集求差」再与登记表比对——新增缺号、删段都必须在这里登记才会绿。
 _GAP_EXPECT66 = [16, 34, 45, 46, 51, 52, 53, 64]
 _nums66 = sorted({int(x) for x in _sec66 if str(x).isdigit()})
-# 2026-12-10：上限固定为 71（原用 max(段号)）——否则删掉最后一段会让区间一起缩短，静默通过。
-_MAX_SEC66 = 71
+# 2026-12-15（D10-L5.1）：上限 71→72（第 72 段纳入缺号守卫）
+_MAX_SEC66 = 72
 _gaps66 = [n for n in range(1, _MAX_SEC66 + 1) if n not in set(_nums66)]
 check("D10-L2.1 已知缺号表与实现一致（不得新增缺号）", _gaps66 == _GAP_EXPECT66, str(_gaps66))
 _CNT_BASE66 = 17   # 2026-12-04 实测基线（原写 19 留了 2 条余量；本值即当前真实处数）
@@ -5281,6 +5298,129 @@ check("更新说明聚合沿途各版本且不截断",
       "notes_all" in _g72s and "notes[:360]" not in _g72s
       and "def collect_release_notes" in _src47("core/update.py")
       and "API_LIST" in _src47("core/update.py"))
+
+# ── 2026-12-15 第5段 D/E 修复补强断言（不新增段号，避免破坏段号登记）──
+_ROOT72 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_eng72 = open(os.path.join(_ROOT72, "core", "engine.py"), encoding="utf-8").read()
+_cl72 = open(os.path.join(_ROOT72, "core", "cleaner.py"), encoding="utf-8").read()
+_tr72 = open(__file__, encoding="utf-8").read()
+_gui72 = _g72s
+_ci72 = open(os.path.join(_ROOT72, ".github", "workflows", "ci.yml"), encoding="utf-8").read()
+_va72 = open(os.path.join(_ROOT72, "scripts", "version_audit.py"), encoding="utf-8").read()
+_spec72 = open(os.path.join(_ROOT72, "MemWise.spec"), encoding="utf-8").read()
+_schema72 = open(os.path.join(_ROOT72, "docs", "log-schema.md"), encoding="utf-8").read()
+_dev72 = open(os.path.join(_ROOT72, "scripts", "dev_rebuild.py"), encoding="utf-8").read()
+_sync72 = open(os.path.join(_ROOT72, "scripts", "release_sync.py"), encoding="utf-8").read()
+
+check("D10-L5.1 段号缺号守卫覆盖到 72 段", _MAX_SEC66 == 72 and "72" in _sec66)
+
+# D4-L2.1：ProbePolicy 读取 emergency（不做行为回归的缺口）
+from core.policy import ProbePolicy as _PP72
+class _K72:
+    confidence = 0.6
+class _P72:
+    kalman = _K72()
+    last_feedback_time = 1
+class _L72:
+    profiles = {"probe.exe": _P72()}
+_st72 = {"mem_pct": 60, "probe_last_time": {"probe.exe": 1e18}}
+check("D4-L2.1 ProbePolicy：紧急阈值 80 允许、50 否决（同一状态仅阈值变）",
+      _PP72().should_probe("probe.exe", dict(_st72, emergency=80), _L72())[0] is True
+      and _PP72().should_probe("probe.exe", dict(_st72, emergency=50), _L72())[0] is False)
+
+check("D5-L2.2 超时分支不再抢先写冷却（L3 同理；真实结果由 straggler 独占）",
+      "不写失败冷却/学习" in _cl72
+      and "self.judger.mark_failed(_s.name.lower(), max(1, _tc))" not in _cl72
+      and "不抢先写冷却" in _tr72)
+
+_id72 = json.load(open(os.path.join(_ROOT72, "release_identity.json"), encoding="utf-8"))
+check("D9-L2.1 版本/身份审计接入 CI，CI 解释器统一 3.14",
+      "version_audit.py --strict" in _ci72 and "python-version: '3.14'" in _ci72
+      and "audit_release_identity" in _va72 and "def _excluded_modules_from_spec" in _va72)
+check("D9-L1.1 身份档案移除会漂移的 current_head，改记 head_note/build_tool",
+      "current_head" not in _id72 and "head_note" in _id72 and "build_tool" in _id72)
+check("D9-L2.3 旧资产统计闭合（早期 23 个）",
+      "23 个" in str(_id72.get("old_assets", "")) and "闭合" in str(_id72.get("old_assets", "")))
+check("D13-L5.2 / D9-L2.2 排除清单单一来源（spec → audit），无第二份硬编码",
+      "hashlib" in _spec72 and "_EXCLUDED_MODULES = {" not in _va72
+      and "def _excluded_modules_from_spec" in _va72)
+check("D13-L5.1 图标参数单一来源（icon_spec）",
+      "from core.icon_spec import" in _gui72
+      and "from core.icon_spec import ICON_COMBOS" in open(os.path.join(_ROOT72, "scripts", "_icon_bake.py"), encoding="utf-8").read()
+      and not re.search(r"^_COMBOS62 = \[", _tr72, re.M) and "ICO_IDLE = (70" not in _gui72)
+
+# D10-L1.3：所有判定原因必须映射成稳定 ASCII K 码
+from core.engine import MemWiseEngine as _ME72
+_rs72 = ["游戏进程(保护)", "程序自身", "系统核心进程", "用户黑名单", "已设硬上限", "前台窗口",
+         "工作集太小", "刚切走", "CPU活跃", "IO活跃", "活动确认中", "稳态抑制", "回弹后退",
+         "失败冷却中(12s)", "系统目录进程(概率不足)", "价值不足", "WS未填满(80/120)",
+         "执行前转前台", "执行前游戏启动", "执行前IO活跃", "执行前复检异常", "执行前CPU活跃",
+         "执行前游戏进程(保护)", "WS太小", "超时"]
+_badk72 = [r for r in _rs72 if not re.fullmatch(r"[A-Za-z0-9_]+", _ME72._reason_code(r))]
+check("D10-L1.3 K 原因码全量映射为 ASCII（无中文/截断中文）", _badk72 == [], str(_badk72[:5]))
+
+_t1line72 = [l for l in _schema72.splitlines() if l.startswith("T1|")][0]
+check("D10-L2.1 T1 规范头 27 字段且末列 F（代码与规范同口径）",
+      len(_t1line72.split("|")) == 27 and _t1line72.rstrip().endswith("|F")
+      and "F:%s/%d" in _eng72)
+
+# D11-L2.1：双通道行为桩（K32 失败 → Nt 成功 → ALREADY=缓存命中；异值不命中）
+import core.winapi as _W72
+_orig72 = (_W72.OpenProcess, _W72.CloseHandle, _W72.SetProcessInformation, _W72.NtSetInformationProcess)
+try:
+    _W72.OpenProcess = lambda *a, **k: 12345
+    _W72.CloseHandle = lambda h: None
+    _W72.SetProcessInformation = lambda *a, **k: False
+    _W72._NT_PRI_LAST.clear()
+    _W72.NtSetInformationProcess = lambda *a, **k: 0
+    _r72a = _W72.set_memory_priority(424242, 5)
+    _W72.NtSetInformationProcess = lambda *a, **k: 0xC0000048
+    _r72b = _W72.set_memory_priority(424242, 5)
+    _r72c = _W72.set_memory_priority(424242, 4)
+finally:
+    (_W72.OpenProcess, _W72.CloseHandle, _W72.SetProcessInformation, _W72.NtSetInformationProcess) = _orig72
+    _W72._NT_PRI_LAST.clear()
+check("D11-L1.2/L2.1 内存优先级：Nt 成功入缓存，ALREADY 命中同值、异值拒绝",
+      _r72a is True and _r72b is True and _r72c is False, "%r/%r/%r" % (_r72a, _r72b, _r72c))
+
+check("D13-L4.1/2/3 本地重建：--clean、失败恢复旧 exe、存活+日志校验",
+      "--clean" in _dev72 and "恢复旧 exe" in _dev72 and "新程序存活且已产生启动日志" in _dev72)
+check("D9-L3.1/L4.2/L4.3 发布同步：增量跳过、非 404 失败、缺文件提示",
+      "内容未变，跳过" in _sync72 and "strict=True" in _sync72
+      and "本地文件缺失" in _sync72 and "NEWS = [" not in _sync72)
+check("D7-L2.1 旧资产无哈希时做 PE 形态校验并提示有限校验",
+      "仅做大小 + PE 头校验（有限校验）" in open(os.path.join(_ROOT72, "scripts", "release_replace_asset.py"), encoding="utf-8").read())
+check("D13-L1.1 README 命令行承诺与发布 exe 实际一致",
+      "发布版的 `MemWise.exe` 只提供图形界面" in open(os.path.join(_ROOT72, "README.md"), encoding="utf-8").read()
+      and "command-line entry point is `memwise.py`" in open(os.path.join(_ROOT72, "README.md"), encoding="utf-8").read())
+
+# D1 文档承诺一致性（D1-L1.1/L1.2/L2.1/L2.2/L3.1/L5.1、D2-L1.1、D12-L2.2）
+_app72 = open(os.path.join(_ROOT72, "docs", "appendix.md"), encoding="utf-8").read()
+_arch72 = open(os.path.join(_ROOT72, "docs", "ARCHITECTURE.md"), encoding="utf-8").read()
+_readme72 = open(os.path.join(_ROOT72, "README.md"), encoding="utf-8").read()
+_c_line72 = [l for l in _schema72.splitlines() if l.startswith("C|")][0]
+check("D1-L1.1/L1.2/L3.1 中英附录周期/EFIS 数量与 README 同口径",
+      "周期长度恒为设定值" in _app72 and "always the configured value" in _app72
+      and "shortens to" not in _app72
+      and "周期长度不受内存波动影响" in _readme72 and "cycle length does not move" in _readme72
+      and "九个" not in _app72 and "nine threshold" not in _app72
+      and "十二个" in _app72 and "twelve threshold" in _app72)
+check("D1-L2.1 文件结构：policy.py 不再标为三棵策略树",
+      "policy.py           三棵策略树" not in _app72 and "policy.py           试探策略" in _app72)
+check("D1-L2.2 分层/门数口径一致（17 = 15+2，无 18）",
+      "17 个短路分支（15 道硬门 + 2 道收尾" in _arch72 and "18 个短路分支" not in _arch72
+      and "[判定层] core/judger.py（清理判定）, core/policy.py（试探策略）" in _arch72)
+check("D1-L5.1 附录不再使用旧词效率异常/efficiency anomaly",
+      "效率异常" not in _app72 and "efficiency anomaly" not in _app72
+      and "效率较低" in _app72 and "lower efficiency" in _app72)
+check("D2-L1.1 日志规范 C 行头 18 列且首列 cycle_freed、无 fail 列",
+      _c_line72.startswith("C|cycle_freed|") and len(_c_line72.split("|")) == 18
+      and "|fail|" not in _c_line72)
+check("D12-L2.2 导出包不含日志/校准的说明在 GUI、README、附录齐备",
+      "配置包不含运行日志、崩溃日志与效率校准文件" in _gui72
+      and "不包含运行日志、崩溃日志与效率校准文件" in _readme72
+      and "不包含运行日志、崩溃日志与效率校准文件" in _app72
+      and "excludes run logs, crash logs and the efficiency calibration file" in _readme72.lower())
 print(f"\n{'='*40}")
 if errors:
     print(f"FAIL: {len(errors)}")

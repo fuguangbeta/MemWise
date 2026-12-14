@@ -15,7 +15,7 @@
   输出: θ/画像、稳态锚点、回弹率、Kalman 预期释放/代价
         │ θ + 抑制信号
         ▼
-[判定层] core/judger.py, core/policy.py
+[判定层] core/judger.py（清理判定）, core/policy.py（试探策略）
   输入: 快照、θ、aggressiveness、冷却、锚点/回弹、EFIS 门限
   输出: (can_trim, reason)、(can_probe, reason)
         │ 清理名单
@@ -54,7 +54,7 @@
 ## 三、三个最值得优化的点
 
 1. `core/judger.py` — `can_trim()` / `execution_allowed()`
-   现状：同一套门控写了两遍。`can_trim` 有 18 个短路分支；`execution_allowed` 只复刻 5 类硬保护、冷却、活动/锚点/回弹与 CPU/IO，缺前台、WS 太小、WS 基线、系统目录 θ 与价值底线。源码注释已承认"各执行通道靠各自补门，新增通道极易漏"。建议抽一张有序 `_GATES` 表（名称、谓词、模式豁免），两处共用 `evaluate(snap, phase)`，新增通道只接一处；收益是消除同源分叉，门顺序可单测。验证：同一快照分别跑两入口，断言拒绝原因序列一致。
+   现状：同一套门控写了两遍。`can_trim` 有 17 个短路分支（15 道硬门 + 2 道收尾，与上文一致）；`execution_allowed` 只复刻 5 类硬保护、冷却、活动/锚点/回弹与 CPU/IO，缺前台、WS 太小、WS 基线、系统目录 θ 与价值底线。源码注释已承认"各执行通道靠各自补门，新增通道极易漏"。建议抽一张有序 `_GATES` 表（名称、谓词、模式豁免），两处共用 `evaluate(snap, phase)`，新增通道只接一处；收益是消除同源分叉，门顺序可单测。验证：同一快照分别跑两入口，断言拒绝原因序列一致。
 
 2. `core/efis.py` — `_apply()`
    现状：协方差冲突用 `PARAMS[p1]["step"] < PARAMS[p2]["step"]` 直接比较，但 step 量纲不同：pid_kp 为 0.1/1.55≈6.5%，target_usage 为 2/35≈5.7%，cooloff_base 为 30/300=10%，cpu_gate 为 1/22≈4.5%。按原始 step 比较会把 pid_kp 与 target_usage 的冻结对象判反，与"冻结变动幅度较小的一方"本意不符。建议改为归一化步长 `step/(hi-lo)`（target_usage 取模式下限），并把归一化幅度写入 `adjust_log`；收益是 PID 响应不被系统性锁死。验证：构造 pid_kp 与 cooloff_base 反向症状，检查冻结对象随归一化幅度变化。

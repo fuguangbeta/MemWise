@@ -57,7 +57,7 @@ One complete pass moves through three layers. The system layer runs the operatio
 | Gap (adaptive, 8 to 20 s) | Lightweight system work only: registry caches by default, plus standby and dirty pages under high pressure; no process work. Game Mode multiplies it by 1.5, up to about 30 s. |
 | Harvest | The full pipeline in the current mode: idle process pages, system operations, deep aggregation, and the idle-time wrap-up for normal and deep. |
 
-After two consecutive heavy-refill rounds the cycle shortens to min(configured, max(15, configured times 0.6)) and recovers when refill slows. After 5 seconds without input, normal adds a light wrap-up and deep a system wrap-up, usually under a second. An emergency threshold inserts an immediate full pass instead of waiting.
+The cycle length is always the configured value. When memory refills quickly, the program does not shorten the cycle; instead it adjusts the gap full-sweep interval by memory pressure (32 s comfortable, 12 s tight, 6 s short) and, if memory is above its cycle-start level and time remains, adds one extra harvest within the same cycle. After 5 seconds without input, normal adds a light wrap-up and deep a system wrap-up, usually under a second. An emergency threshold inserts an immediate full pass instead of waiting.
 
 If the main process exits unexpectedly the watchdog restarts it within seconds and restores the previous Guard state; a single-instance mutex prevents duplicates.
 
@@ -96,7 +96,7 @@ A working-set cap limits physical usage rather than commit memory, with up to 32
 
 还有两个防抖机制。稳态锚点记录进程"清完又长回来"的自然基线，避免反复无效清理；回弹学习记录清理后的回填速度，回填快的进程被推迟。这两个机制在 deep 与 full 下不参与，因为这两个模式并不打算"省着清"。
 
-EFIS 是参数自适应层，按本轮结果微调九个阈值类参数，并受上下限约束：
+EFIS 是参数自适应层，按本轮结果微调十二个阈值类参数，并受上下限约束：
 
 | 参数 | 默认 | 范围 | 作用 |
 |---|---|---|---|
@@ -117,7 +117,7 @@ Learning has three parts. Thompson sampling yields the probability that a proces
 
 Two damping mechanisms sit on top. A stable-state anchor records the natural baseline a process returns to after trimming, avoiding futile repetition; rebound learning records how quickly memory refills, deferring fast refillers. Neither participates in deep, full or extreme, since those modes are not trying to clean sparingly.
 
-EFIS adjusts nine threshold-type parameters from each cycle's outcome, within fixed bounds:
+EFIS adjusts twelve threshold-type parameters from each cycle's outcome, within fixed bounds:
 
 | Parameter | Default | Range | Purpose |
 |---|---|---|---|
@@ -142,7 +142,7 @@ EFIS adjusts nine threshold-type parameters from each cycle's outcome, within fi
 
 **自标定基线（冻结后不再漂移）**：每台机器、每种清理模式在用满一段（跳过预热期约 200 轮、再积累约 300 轮）后，用**自己的分位**建立基线并**冻结**——因此同一个表现**永远得到同一个分数**，读数不随使用时段或当天做什么而变；标定期间先以出厂基准起步、随本机实测逐步收敛（不会出现极端读数），冻结后即稳定在本机水平。基线存放在 `memwise_eris_calib.json`：不随配置包导出（机器相关）、恢复默认时清除；删除该文件即重新自标定。**长期偏离自检**：若近 200 轮的读数中位与冻结时的期望值相差超过 15 个百分点（说明基线不再描述这台机器），自动重标一次并在日志诊断行留痕。**四种清理模式彼此独立**：各自持有刻度锚点、参与合成的维度、平滑窗口与冻结基线数据——切换模式不会把上一模式的数值带进新模式，也不会破坏另一个模式已积累的窗口（切换后的第一轮只提示"分析中"，从下一轮起用新模式自己的数据比较）。
 
-影响因素（词条）判定：效率上升时，在"本轮分数也上升"的维度中取分数最高者报正面词条；效率下降时，在"本轮分数也下降"的维度中取分数最低者报负面词条；两轮变化不足 1 个百分点显示"相对平稳"；同一维度的正反两面不会在相邻两轮接连出现，避免同一信息正着说反着说来回复读。连续三轮同向时追加"🔥持续改善"/"⚠持续下滑"标签（仅在 50–100% 区间内）。前 3 轮为收敛期，显示"影响因素分析中…"；效率 ≥100% 折点显示金色并标注"🚀效率超常"，≤50% 显示珊瑚红并标注"⚠效率异常"。鼠标悬浮可查看真实数值及当轮主导因素；图表区域下方标注平均效率与关键统计指标。
+影响因素（词条）判定：效率上升时，在"本轮分数也上升"的维度中取分数最高者报正面词条；效率下降时，在"本轮分数也下降"的维度中取分数最低者报负面词条；两轮变化不足 1 个百分点显示"相对平稳"；同一维度的正反两面不会在相邻两轮接连出现，避免同一信息正着说反着说来回复读。连续三轮同向时追加"🔥持续改善"/"⚠持续下滑"标签（仅在 50–100% 区间内）。前 3 轮为收敛期，显示"影响因素分析中…"；效率 ≥100% 折点显示金色并标注"🚀效率超常"，≤50% 显示珊瑚红并标注"⚠效率较低"。鼠标悬浮可查看真实数值及当轮主导因素；图表区域下方标注平均效率与关键统计指标。
 
 A single unified freed-bytes accumulator feeds all displays. Per-cycle deltas are computed via cumulative differencing, keeping logs, the status bar, and the chart in lockstep. The X axis shows recent cycles (one bar per daemon cycle; the covered time span follows the adjustable cycle length).
 
@@ -152,7 +152,7 @@ Each cleaning mode has its own baseline and calibration data (the same dimension
 
 Self-calibrated baseline (frozen, no drift) — after a mode has run enough cycles (skipping the about 200-cycle warm-up, then accumulating about 300 cycles), the program builds that mode's baseline from **this machine's own measured quantiles** and freezes it: the same behaviour **always** scores the same, unaffected by time of day or by what else you were doing. During calibration readings start from the factory baseline and converge to this machine's own measurements; no extreme readings appear, and the scale settles once frozen. The baseline lives in `memwise_eris_calib.json`: excluded from config packages (machine-specific) and cleared by factory reset — deleting that file triggers a fresh self-calibration. **Drift check**: if the median of the last 200 cycles deviates from the value recorded at freeze time by more than 15 points (the baseline no longer describes this machine), the program re-calibrates once and records it in the diagnostic log line. **The four cleaning modes are independent**: each keeps its own baseline, participating dimensions and smoothing windows. Switching modes never pulls one mode's values into another, and never discards what another mode has accumulated (the first cycle after a switch only reports "analysing", and comparisons resume from the next cycle).
 
-Factor wording: when efficiency rises, the highest-scoring dimension among those that also rose this round reports its positive word; when it falls, the lowest-scoring dimension among those that also fell reports its negative word; a change under 1 point shows "relatively steady"; the two sides of the same dimension never appear on adjacent rounds, so the same fact is not restated in reverse right after being reported. Three consecutive same-direction rounds append a 🔥 sustained-improvement / ⚠ sustained-decline tag (within the 50–100% band only). The first 3 rounds show "analysing factors…"; ≥100% marks gold dots with 🚀 exceptional efficiency, ≤50% coral-red dots with ⚠ efficiency anomaly. Hover tooltips reveal true values and the dominant factors; below the chart: average efficiency and key statistics.
+Factor wording: when efficiency rises, the highest-scoring dimension among those that also rose this round reports its positive word; when it falls, the lowest-scoring dimension among those that also fell reports its negative word; a change under 1 point shows "relatively steady"; the two sides of the same dimension never appear on adjacent rounds, so the same fact is not restated in reverse right after being reported. Three consecutive same-direction rounds append a 🔥 sustained-improvement / ⚠ sustained-decline tag (within the 50–100% band only). The first 3 rounds show "analysing factors…"; ≥100% marks gold dots with 🚀 exceptional efficiency, ≤50% coral-red dots with ⚠ lower efficiency. Hover tooltips reveal true values and the dominant factors; below the chart: average efficiency and key statistics.
 
 ---
 
@@ -178,13 +178,17 @@ MemWise/
 │  ├─ cleaner.py          三层清理与模式分派
 │  ├─ judger.py           候选判定与安全门
 │  ├─ learner.py          画像、先验与学习
-│  ├─ policy.py           三棵策略树
+│  ├─ policy.py           试探策略（ProbePolicy）
 │  ├─ efis.py             参数自适应
 │  ├─ eris.py             效率评分
 │  └─ winapi.py           Windows 接口封装
 ├─ scripts/               开发与发布脚本
 └─ assets/                图标
 ```
+
+配置包只包含 `config.yaml`、`memwise_state.json`、`memwise_efis_state.json`、`memwise_eris_ewma.json`；**不包含运行日志、崩溃日志与效率校准文件 `memwise_eris_calib.json`**（校准随机器，导入后重新标定）。
+
+A config package contains only `config.yaml`, `memwise_state.json`, `memwise_efis_state.json` and `memwise_eris_ewma.json`; it does **not** include run logs, crash logs or the efficiency calibration file `memwise_eris_calib.json` (calibration is machine-specific and is rebuilt after import).
 
 ---
 

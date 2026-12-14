@@ -229,6 +229,8 @@ A working-set cap limits physical usage only and does not change commit memory; 
 
 命令行与界面共用同一份配置与学习数据，同一时刻只有一个实例在跑，避免两边同时清理互相干扰。
 
+配置包包含配置、学习数据与调参/效率平滑窗；不包含运行日志、崩溃日志与效率校准文件（校准随机器，导入后重新标定）。
+
 The release `MemWise.exe` provides the graphical interface only; the command-line entry point is `memwise.py` in the source tree (requires Python).
 
 | Command | Purpose |
@@ -243,6 +245,8 @@ The release `MemWise.exe` provides the graphical interface only; the command-lin
 | reset | Restore factory settings |
 
 The command line and the window share one set of settings and learning data, and only one instance runs at a time, so the two paths never clean over each other.
+
+A config package contains settings, learned data and tuning/efficiency smoothing windows; it excludes run logs, crash logs and the efficiency calibration file (calibration is machine-specific and is rebuilt after import).
 
 ---
 

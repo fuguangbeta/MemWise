@@ -5,7 +5,7 @@
 
 ## T1（每周期一行）
 
-T1|epoch|mode|G|mem%|availMB|dur|trim|fail|probe_ok/probe_total|netMB|agg|L3|L3x|deepen_cnt|deepen_MB|ws_sweep_rounds|trim_rounds|avg_pass|CPU|S|B|M|K|idle|P
+T1|epoch|mode|G|mem%|availMB|dur|trim|fail|probe_ok/probe_total|netMB|agg|L3|L3x|deepen_cnt|deepen_MB|ws_sweep_rounds|trim_rounds|avg_pass|CPU|S|B|M|K|idle|P|F
 
 - epoch：Unix 秒
 - G：- 普通 / G 游戏
@@ -25,7 +25,7 @@ T1|epoch|mode|G|mem%|availMB|dur|trim|fail|probe_ok/probe_total|netMB|agg|L3|L3x
 
 ## C（清理+效率一行）
 
-C|opt_bytes|netMB|sys|trim|fail|probe_ok/probe_total|avg_pass|ops(5)|top|reasons|mem%|availGB|eff|scores|raws|valid|K|calib_n
+C|cycle_freed|netMB|sys|trim|probe_ok/probe_total|avg_pass|ops(5)|top|reasons|mem%|availGB|eff|scores|raws|valid|K|calib_n
 
 - top：name[:10]:MB
 - reasons：code:count，最多 8
