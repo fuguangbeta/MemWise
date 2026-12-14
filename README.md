@@ -214,7 +214,7 @@ A working-set cap limits physical usage only and does not change commit memory; 
 
 ## 命令行与自动化 · *Command Line and Automation*
 
-同一个 exe 也提供命令行入口。常用子命令：
+发布版的 `MemWise.exe` 只提供图形界面；命令行入口由源码包中的 `memwise.py` 提供（需要 Python 环境）。常用子命令：
 
 | 命令 | 作用 |
 |---|---|
@@ -229,7 +229,7 @@ A working-set cap limits physical usage only and does not change commit memory; 
 
 命令行与界面共用同一份配置与学习数据，同一时刻只有一个实例在跑，避免两边同时清理互相干扰。
 
-The same executable also offers a command-line entry point:
+The release `MemWise.exe` provides the graphical interface only; the command-line entry point is `memwise.py` in the source tree (requires Python).
 
 | Command | Purpose |
 |---|---|
