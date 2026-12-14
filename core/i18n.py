@@ -932,6 +932,20 @@ _EN = {
     "\n本次释放: %.0f MB · 内存净下降: %.0f MB | 累计释放: %.1f MB": "\nThis run freed: %.0f MB · net drop: %.0f MB | cumulative: %.1f MB",
     "显示缩放已适配": "Display scaling adapted",
     "缺少配置解析组件，无法安全导出配置包": "The configuration parser is unavailable, so a safely redacted package cannot be exported",
+
+    # ── 2026-12-15：导出 fail-closed / 导入中止 / 更新原因 / 跨版本提示（D7-L1.1、D12-L4.2、D14-L1.2、D2-L2.1、D12-L5.1） ──
+    "配置包中有文件无法安全隐去敏感信息（已中止导出）": "A file in the package cannot be safely redacted (export aborted)",
+    "本机配置无法读取，已中止导入（未改动任何文件）": "Cannot read local configuration; import aborted (no files changed)",
+    "自动备份失败，已中止导入（未改动任何文件）": "Automatic backup failed; import aborted (no files changed)",
+    "；回滚失败：%s": "; rollback failed: %s",
+    "导入失败：%s": "Import failed: %s",
+    "网络请求失败": "Network request failed",
+    "更新包响应过大": "Update response too large",
+    "更新包校验失败": "Update package verification failed",
+    "更新包缺少哈希校验信息（拒绝下载）": "The update package lacks checksum information (download refused)",
+    "配置包未记录程序版本，无法判断跨版本兼容性": "The package does not record the app version; cross-version compatibility cannot be determined",
+    "配置包来自其他程序版本（%s），导入后部分状态可能按当前版本重建，已移除的配置项会被忽略": "The package is from another app version (%s); some state may be rebuilt for the current version and removed settings will be ignored",
+    "导入后将删除本机文件：%s": "Local files that will be deleted after import: %s",
 }
 
 

@@ -244,6 +244,9 @@ def _upd_reason_text(why):
         "no_asset_url": "发布页未找到更新包",
         "spawn_helper_failed": "无法启动更新助手",
         "exception": "内部错误",
+        "request_failed": "网络请求失败",
+        "too_large": "更新包响应过大",
+        "verify_error": "更新包校验失败",
     }.get(key)
     if mapped:
         return tr(mapped)
@@ -3427,6 +3430,10 @@ class MemWiseGUI:
         src = tr("备份") if manifest.get("source") == "backup" else tr("导出")
         info = tr_msg(f"包来源：{src} · 导出时间：{manifest.get('exported_at', '')}"
                       f" · 程序版本：{manifest.get('app_version', '')}")
+        # 2026-12-15（D12-L5.1）：跨版本与“完整复刻会删除本机较新状态文件”的提示，
+        # 先让用户看到再确认（不改变校验/落位语义）。
+        for _w in backup.import_warnings(manifest):
+            info += "\n" + tr_msg(_w)
         choice = self._confirm_reset_dialog(tr("导入配置"),
             tr("确认导入该配置包？\n当前全部配置、学习数据与调参结果将被覆盖。\n"
                "选择\"确认并备份\"会先保存当前状态（可供再次导入）。"), extra_info=info)

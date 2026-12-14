@@ -86,6 +86,12 @@ _PA_TOKEN = "%USERPROFILE%"
 # 比路径更可识别；导出包会被分享，故用哨兵替换、导入端保留本机原值（与 update_proxy 同策略，
 # 功能不丢：导入后排除名单/游戏名单仍是本机那份）。backup 包（本机回滚用）不脱敏。
 _REDACT_SENTINEL = "__memwise_redacted__"
+# 2026-12-15（D12-L2.1）：学习画像键=进程名，会暴露用户装过/用过的软件。共享导出时
+# 与软件清单同策略去标识化（本机 backup 包仍原样）。导入后这些匿名画像不会匹配真实进程，
+# 静默失效即可——跨机本来也无法复用进程名画像；至少不泄露、不破坏导入。
+_PROFILE_TOKEN_PREFIX = "__memwise_redacted_profile_"
+# 2026-12-15（D12-L1.1）：机器私有偏好，导入时保留本机值（与代理、软件清单同策略）。
+_LOCAL_PREF_KEYS = ("update_check", "language")
 
 
 def _path_tokenize(p):
@@ -122,9 +128,10 @@ def _map_keys(d, fn):
 
 def _pack_bytes(name, p, redact_pii=True):
     """导出前脱敏：移除代理地址（机器/账号私有）、路径中的用户名替换为令牌、
-    用户软件清单（never/game_processes）替换为哨兵。
-    redact_pii=False 时只做代理与路径脱敏（backup 包用于本机回滚，清单必须原样）。
-    解析失败时退回原文（宁可功能可用，也不能产出损坏包）。"""
+    用户软件清单（never/game_processes）替换为哨兵、学习画像键去标识化。
+    redact_pii=False 时只做代理与路径脱敏（backup 包用于本机回滚，清单/画像必须原样）。
+    redact_pii=True（共享导出）时解析失败必须抛 ExportBlocked（fail-closed，不产出明文包）；
+    本机备份（redact_pii=False）解析失败仍退回原文（宁可本机回滚可用，也不产出损坏包）。"""
     try:
         raw = open(p, "rb").read().decode("utf-8")
     except Exception:
@@ -133,37 +140,70 @@ def _pack_bytes(name, p, redact_pii=True):
         except Exception:
             return b""
     try:
-        if name == "config.yaml" and yaml is not None:
-            d = yaml.safe_load(raw) or {}
-            if isinstance(d, dict):
-                if "update_proxy" in d:
-                    d["update_proxy"] = ""      # 凭据不随包外流（导入端保留本机值）
+        if name == "config.yaml":
+            if yaml is None:
                 if redact_pii:
-                    for _k in ("never", "game_processes"):
-                        if isinstance(d.get(_k), list) and d[_k]:
-                            d[_k] = [_REDACT_SENTINEL]
-                if isinstance(d.get("ws_caps"), dict):
-                    d["ws_caps"] = _map_keys(d["ws_caps"], _path_tokenize)
-                return yaml.safe_dump(d, allow_unicode=True, sort_keys=False).encode("utf-8")
-        elif name == "memwise_state.json":
-            d = json.loads(raw)
-            if isinstance(d, dict):
-                if isinstance(d.get("stable_anchors"), dict):
-                    d["stable_anchors"] = _map_keys(d["stable_anchors"], _path_tokenize)
-                rb = d.get("rebound")
-                if isinstance(rb, dict):
-                    for k in ("ewma", "count", "backoff_until", "last_record"):
-                        if isinstance(rb.get(k), dict):
-                            rb[k] = _map_keys(rb[k], _path_tokenize)
+                    raise ExportBlocked("配置包中有文件无法安全隐去敏感信息（已中止导出）")
+                return raw.encode("utf-8")
+            try:
+                d = yaml.safe_load(raw) or {}
+            except Exception:
+                if redact_pii:
+                    raise ExportBlocked("配置包中有文件无法安全隐去敏感信息（已中止导出）")
+                return raw.encode("utf-8")
+            if not isinstance(d, dict):
+                if redact_pii:
+                    raise ExportBlocked("配置包中有文件无法安全隐去敏感信息（已中止导出）")
+                return raw.encode("utf-8")
+            if "update_proxy" in d:
+                d["update_proxy"] = ""      # 凭据不随包外流（导入端保留本机值）
+            if redact_pii:
+                for _k in ("never", "game_processes"):
+                    if isinstance(d.get(_k), list) and d[_k]:
+                        d[_k] = [_REDACT_SENTINEL]
+            if isinstance(d.get("ws_caps"), dict):
+                d["ws_caps"] = _map_keys(d["ws_caps"], _path_tokenize)
+            return yaml.safe_dump(d, allow_unicode=True, sort_keys=False).encode("utf-8")
+        if name == "memwise_state.json":
+            try:
+                d = json.loads(raw)
+            except Exception:
+                if redact_pii:
+                    raise ExportBlocked("配置包中有文件无法安全隐去敏感信息（已中止导出）")
+                return raw.encode("utf-8")
+            if not isinstance(d, dict):
+                if redact_pii:
+                    raise ExportBlocked("配置包中有文件无法安全隐去敏感信息（已中止导出）")
+                return raw.encode("utf-8")
+            if isinstance(d.get("stable_anchors"), dict):
+                d["stable_anchors"] = _map_keys(d["stable_anchors"], _path_tokenize)
+            rb = d.get("rebound")
+            if isinstance(rb, dict):
+                for k in ("ewma", "count", "backoff_until", "last_record"):
+                    if isinstance(rb.get(k), dict):
+                        rb[k] = _map_keys(rb[k], _path_tokenize)
+            if redact_pii and isinstance(d.get("profiles"), dict):
+                _anon = {}
+                for _i, _v in enumerate(d["profiles"].values()):
+                    _key = "%s%d" % (_PROFILE_TOKEN_PREFIX, _i)
+                    if isinstance(_v, dict):
+                        _v = dict(_v)
+                        _v["name"] = _key
+                    _anon[_key] = _v
+                d["profiles"] = _anon
             return json.dumps(d, ensure_ascii=False).encode("utf-8")
+    except ExportBlocked:
+        raise
     except Exception:
-        pass
+        if redact_pii:
+            raise ExportBlocked("配置包中有文件无法安全隐去敏感信息（已中止导出）")
     return raw.encode("utf-8")
 
 
-def _unpack_bytes(name, data, local_proxy="", local_lists=None):
+def _unpack_bytes(name, data, local_proxy="", local_lists=None, local_prefs=None):
     """导入前还原令牌；config.yaml 的代理地址保持本机原值（代理是机器私有配置）。
-    local_lists: 本机 never/game_processes —— 遇到脱敏哨兵时用它回填，导入后功能不丢。"""
+    local_lists: 本机 never/game_processes —— 遇到脱敏哨兵时用它回填，导入后功能不丢。
+    local_prefs: 本机 update_check/language —— 导入时保留（机器私有偏好，与代理同策略）。"""
     try:
         raw = data.decode("utf-8")
     except Exception:
@@ -179,6 +219,8 @@ def _unpack_bytes(name, data, local_proxy="", local_lists=None):
                 for _k in ("never", "game_processes"):
                     if d.get(_k) == [_REDACT_SENTINEL]:
                         d[_k] = list((local_lists or {}).get(_k) or [])
+                for _k, _v in (local_prefs or {}).items():
+                    d[_k] = _v
                 return yaml.safe_dump(d, allow_unicode=True, sort_keys=False).encode("utf-8")
         elif name == "memwise_state.json":
             d = json.loads(raw)
@@ -237,11 +279,20 @@ def export_state(source="export", base=None, include_learning=True, allow_unreda
         # 供导入方判断包内是否含学习数据（画像键=软件清单；2026-11-20 审查 10.3）
         "contains_learning": bool(include_learning),
     }
-    with zipfile.ZipFile(pkg_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        for name, p in sorted(files.items()):
-            # 脱敏打包：config 去代理、路径去用户名（详见 _pack_bytes）
-            zf.writestr(name, _pack_bytes(name, p, redact_pii=(source == "export")))
-        zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+    try:
+        with zipfile.ZipFile(pkg_path, "w", zipfile.ZIP_DEFLATED) as zf:
+            for name, p in sorted(files.items()):
+                # 脱敏打包：config 去代理、路径去用户名（详见 _pack_bytes）
+                zf.writestr(name, _pack_bytes(name, p, redact_pii=(source == "export")))
+            zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+    except Exception:
+        # 2026-12-15（D7-L1.1）：共享导出在脱敏失败时可能已写出半个 zip；
+        # 清理残包再抛出，绝不留“看起来存在、实际含明文半包”的资产。
+        try:
+            os.remove(pkg_path)
+        except Exception:
+            pass
+        raise
     return pkg_path, sorted(set(paths.keys()) - set(files.keys()))
 
 
@@ -351,6 +402,27 @@ def validate_package(pkg_path):
     return manifest, errors
 
 
+def import_warnings(manifest, base=None):
+    """导入前的兼容性/影响提示（只作确认信息，不改变校验与落位语义）。
+
+    2026-12-15（D12-L5.1）：format_version 只保证格式能读；app_version 差异与
+    “完整复刻会删除本机较新版本生成的文件”必须在导入前告知用户。
+    返回待翻译的中文串列表（GUI/CLI 用 tr_msg 逐条显示）。"""
+    warns = []
+    pv = str(manifest.get("app_version") or "").strip()
+    if not pv:
+        warns.append("配置包未记录程序版本，无法判断跨版本兼容性")
+    elif pv != APP_VERSION:
+        warns.append("配置包来自其他程序版本（%s），导入后部分状态可能按当前版本重建，已移除的配置项会被忽略" % pv)
+    if not manifest.get("partial", False):
+        files = set(manifest.get("files") or [])
+        sp = _state_paths(base)
+        for n in _STATE_NAMES:
+            if n not in files and sp.get(n) and os.path.isfile(sp[n]):
+                warns.append("导入后将删除本机文件：%s" % n)
+    return warns
+
+
 def _journal_path(base=None):
     """P18：导入事务日志（跨四文件）。存在 ⇒ 上次导入未完成。"""
     return os.path.join(_data_root(base), "import.pending")
@@ -383,16 +455,24 @@ def _import_state_core(pkg_path, backup=True, base=None):
     # 导入保持本机代理地址（代理属于机器私有配置，不随包迁移）；同时还原路径令牌
     _local_proxy = ""
     _local_lists = {}
-    try:
-        _cp = paths.get("config.yaml")
-        if yaml is not None and _cp and os.path.isfile(_cp):
+    _local_prefs = {}
+    _cp = paths.get("config.yaml")
+    if _cp and os.path.isfile(_cp):
+        # 2026-12-15（D12-L4.2）：本机配置读不出时不能带着空清单/空偏好继续导入——
+        # 脱敏哨兵会还原成空名单、代理/语言等本机值会丢。明确中止且不改任何文件。
+        if yaml is None:
+            return False, tr_msg("本机配置无法读取，已中止导入（未改动任何文件）")
+        try:
             _cd = yaml.safe_load(open(_cp, "r", encoding="utf-8").read()) or {}
+            if not isinstance(_cd, dict):
+                raise ValueError("bad config")
             _local_proxy = _cd.get("update_proxy", "")
             # 本机软件清单：供脱敏哨兵回填（2026-11-11）
             _local_lists = {k: list(_cd.get(k) or []) for k in ("never", "game_processes")}
-    except Exception:
-        _local_proxy = ""
-        _local_lists = {}
+            # 本机私有偏好（2026-12-15）
+            _local_prefs = {k: _cd[k] for k in _LOCAL_PREF_KEYS if k in _cd}
+        except Exception:
+            return False, tr_msg("本机配置无法读取，已中止导入（未改动任何文件）")
     temps = {}
     journal = _journal_path(base)
     done = journal + ".done"
@@ -406,7 +486,7 @@ def _import_state_core(pkg_path, backup=True, base=None):
                 target = paths.get(name)
                 if not target:
                     continue  # manifest 声明了当前程序不认识的文件名（format_version 已挡，防御）
-                data = _unpack_bytes(name, zf.read(name), _local_proxy, _local_lists)
+                data = _unpack_bytes(name, zf.read(name), _local_proxy, _local_lists, _local_prefs)
                 tmp = "%s.%d.importing" % (target, os.getpid())
                 with open(tmp, "wb") as f:
                     f.write(data)

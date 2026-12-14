@@ -298,33 +298,43 @@ def check_latest(proxy=None, notes_limit=0, api_url=None, head_url=None):
     return {"ok": False, "reason": (why or why2 or "unknown"), "page": RELEASES_PAGE}
 
 
-def collect_release_notes(local_version, proxy=None, api_list_url=None, max_bytes=1 << 20):
+def collect_release_notes(local_version, proxy=None, api_list_url=None, max_bytes=4 << 20):
     """收集**高于当前版本**的全部发布说明（旧→新拼接；2026-12-11 用户要求跨版本可见）。
 
     只读公开发布信息，不发任何本机数据；任何失败都返回空串（不阻塞更新流程）。
     """
-    ok, st, body, final, why = _request(api_list_url or API_LIST,
-                                        proxy=_normalize_proxy(proxy), want_body=True,
-                                        max_bytes=max_bytes)
-    if not ok:
-        return ""
-    try:
-        arr = json.loads(body.decode("utf-8", "ignore"))
-    except Exception:
-        return ""
-    if not isinstance(arr, list):
-        return ""
     cur = parse_version(local_version) or (0, 0, 0)
     items = []
-    for d in arr:
-        if not isinstance(d, dict) or d.get("draft"):
-            continue
-        tag = d.get("tag_name") or ""
-        ver = parse_version(tag)
-        if not ver or ver <= cur:
-            continue
-        note = (d.get("body") or "").strip()
-        items.append((ver, tag, note))
+    seen = set()
+    base_url = api_list_url or API_LIST
+    # 2026-12-15（D15-L5.1）：分页拉取直到覆盖当前版本/取完；过滤草案与预发布。
+    # 旧实现只看第一页（最多 100 个 release），版本多时会漏掉沿途版本。
+    for page in range(1, 51):
+        url = base_url
+        if page > 1:
+            url += ("&" if "?" in url else "?") + "page=%d" % page
+        ok, st, body, final, why = _request(url, proxy=_normalize_proxy(proxy),
+                                             want_body=True, max_bytes=max_bytes)
+        if not ok:
+            break
+        try:
+            arr = json.loads(body.decode("utf-8", "ignore"))
+        except Exception:
+            break
+        if not isinstance(arr, list):
+            break
+        for d in arr:
+            if not isinstance(d, dict) or d.get("draft") or d.get("prerelease"):
+                continue
+            tag = d.get("tag_name") or ""
+            ver = parse_version(tag)
+            if not ver or ver <= cur or ver in seen:
+                continue
+            seen.add(ver)
+            note = (d.get("body") or "").strip()
+            items.append((ver, tag, note))
+        if len(arr) < 100:
+            break
     if not items:
         return ""
     items.sort(key=lambda x: x[0])
@@ -544,5 +554,4 @@ def save_state(base, d):
         return True
     except Exception:
         return False
-
 

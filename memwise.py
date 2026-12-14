@@ -349,6 +349,11 @@ def cmd_import(args):
         else:
             print(tr("配置包不存在"))
             return
+    # 2026-12-15（D12-L5.1）：导入前展示跨版本/文件删除提示（CLI 无需交互确认，但必须可见）
+    _mf, _merrs = _backup.validate_package(pkg)
+    if _mf is not None and not _merrs:
+        for _w in _backup.import_warnings(_mf):
+            print("⚠ " + tr_msg(_w))
     ok, err = _backup.import_state(pkg, backup=True)
     if not ok:
         # 错误串在 backup 内已翻译（显示层零残留由 [26] 扫描保证）
