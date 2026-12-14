@@ -186,9 +186,17 @@ class PareCleaner:
     def pop_game_msgs(self):
         """实时提取游戏检测/退出消息（其余消息留给 pop_info 批量处理）。
         就地切片赋值而非重新绑定（2026-09-11 审查 F30）：trim 池线程可能正 append 到旧列表
-        对象，重新绑定会让那条消息永久丢失。"""
-        game_msgs = [m for m in self._info_msgs if "🎮" in m]
-        self._info_msgs[:] = [m for m in self._info_msgs if "🎮" not in m]
+        对象，重新绑定会让那条消息永久丢失。
+        2026-12-15（D5-L5.1/D5-L1.2）：生产端两条启停消息不带 🎮，原判据永远匹配不到；
+        改为单遍按长度快照拆分，并同时匹配生产文案（保留 🎮 形态兼容历史/测试）。"""
+        n = len(self._info_msgs)
+        msgs = self._info_msgs[:n]
+        game_msgs, rest = [], []
+        for m in msgs:
+            is_game = isinstance(m, str) and (
+                "🎮" in m or m in ("检测到游戏运行 · 启用 游戏模式", "游戏已退出 · 恢复正常模式"))
+            (game_msgs if is_game else rest).append(m)
+        self._info_msgs[:n] = rest
         return game_msgs
 
     def __del__(self):
@@ -1153,6 +1161,9 @@ class PareCleaner:
                         from core.engine import _swallow
                         _swallow("l2_priority.game_restore", _e)
                     self._low_pri_pids.discard(s.pid)
+                    # 2026-12-15（D6-L4.1）：恢复后同步清理“已设优先级”集合，
+                    # 否则游戏退出后该 PID 仍被视为已降级，后续恢复/重评延迟。
+                    self._mem_pri_set.discard(s.pid)
                 continue
             if s.pid in self._low_pri_pids:
                 # full 模式：恢复已设置的 EcoQoS（K32 可撤销；Nt 一次性机器无效无害）——
@@ -1314,8 +1325,9 @@ class PareCleaner:
                 self._trim_partial = True
             for s, r in _trim_out:
                 if r is None:
-                    # 执行超时（排队不计时）：递增冷却防重试（任务在池中继续执行，
-                    # 其真实结果会自行反馈——不在此双重记录成功/失败，防 θ 被矛盾信号拉偏）
+                    # 执行超时（排队不计时）：只记 timeout_count/partial；**不写失败冷却/学习**。
+                    # 2026-12-15（D5-L1.1）：任务仍在池中继续跑，稍后 _trim_record 会写真实
+                    # 成功/失败；此处再 mark_failed 会与真实结果矛盾并双重记账。
                     ok, freed, pf_delta, reason = False, 0, 0, "超时"
                     with self._lock:
                         self.stats["skipped"] += 1
@@ -1323,8 +1335,6 @@ class PareCleaner:
                         tc = getattr(p, 'timeout_count', 0) + 1 if p else 1
                         if p:
                             p.timeout_count = tc
-                        # 递增冷却：超时次数越多冷却越长，最多 4 倍
-                        self.judger.mark_failed(s.name.lower(), fail_count=tc)
                 else:
                     ok, freed, pf_delta, reason = r
                 results.append((s, ok, freed, reason))
@@ -1498,14 +1508,14 @@ class PareCleaner:
             self._trim_partial = True
         for _s, _r in _l3_out:
             if _r is None:
-                # P35：与 Layer2 同口径——L3 超时任务也要记失败/冷却，防反复重试
+                # 2026-12-15（D5-L1.1）：与 Layer2 同口径——超时分支只记 timeout_count/skipped，
+                # 真实成功/失败由 straggler 的 _trim_record 独占写入，避免冷却与学习信号矛盾。
                 with self._lock:
                     self.stats["skipped"] += 1
                     _p = learner.get_profile(_s.name.lower())
                     _tc = getattr(_p, "timeout_count", 0) + 1 if _p else 1
                     if _p:
                         _p.timeout_count = _tc
-                    self.judger.mark_failed(_s.name.lower(), max(1, _tc))
 
 
     # ── F1 压力自适应 ──
@@ -1620,6 +1630,15 @@ class PareCleaner:
                 # 同步为 _manual_run，但手动轮结束后无人复位——守护 fast_retrim/紧急检测在下一轮
                 # optimize 之前会以手动口径（跳过活动确认/锚点/回弹）放行。收尾统一归位 False。
                 self.judger._manual_mode = False
+                # 2026-12-15（D4-L4.1）：_mode_guard 同样会残留手动 full/extreme 严格度，
+                # 令 gap fast_retrim 跳过 CPU/IO/活跃等实时安全门。收尾恢复到当前配置模式。
+                try:
+                    _cfg_mode = (self.judger.cfg or {}).get("clean_mode", "normal")
+                    self.judger._mode_guard = ("full" if _cfg_mode == "extreme"
+                                               else _cfg_mode if _cfg_mode in ("normal", "deep", "full")
+                                               else "normal")
+                except Exception:
+                    pass
 
     def _optimize_locked(self, snaps, learner, mode="normal", operations=None, aggressiveness=None, allow_layer3=True, lite=False, deadline=None, force_gate=False, internal_gap=False):
         """optimize 加锁后的主体：准备轮次上下文 → 按模式分派到 _run_*（C12，2026-11-06）。

@@ -4460,9 +4460,9 @@ _c64c._bounded_submit = _bs64c
 _fail64 = []
 _j64c.mark_failed = lambda name, fail_count=1: _fail64.append((name, fail_count))
 _r64c, _p64c = _c64c._layer2_process([_l2snap(1, "ok.exe")], _l64c)
-check("J27c L2 清理超时：reason=超时、timeout_count=1、冷却",
+check("J27c L2 清理超时：reason=超时、timeout_count=1、不抢先写冷却（straggler 独占记账）",
       _r64c and _r64c[0][3] == "超时" and _c64c.stats.get("skipped", 0) >= 1
-      and _fail64 and _fail64[0][0] == "ok.exe" and _fail64[0][1] >= 1, str((_r64c, _fail64)))
+      and not _fail64, str((_r64c, _fail64)))
 _c64d, _j64d, _l64d = _l2env()
 _j64d.can_trim = lambda s: (True, "")
 _j64d.can_probe = lambda s: False

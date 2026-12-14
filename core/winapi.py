@@ -414,17 +414,22 @@ def set_memory_priority(pid, level=0):
     if not h:
         return False
     try:
-        info = PROCESS_MEMORY_PRIORITY_INFORMATION(max(0, min(5, level)))
+        _lvl = max(0, min(5, level))
+        info = PROCESS_MEMORY_PRIORITY_INFORMATION(_lvl)
         if SetProcessInformation(h, 0, ctypes.byref(info), ctypes.sizeof(info)):
+            # 2026-12-15（D11-L1.2）：K32 成功同样算“已设置”，写入缓存供后续
+            # K32 失效转 Nt 的 ALREADY_COMPLETE 分支判定；超上限逐出最旧而非清空。
+            _NT_PRI_LAST[pid] = _lvl
+            while len(_NT_PRI_LAST) > 4096:
+                _NT_PRI_LAST.pop(next(iter(_NT_PRI_LAST)), None)
             return True
         # K32 失效 → Nt 42 直通（ALREADY_COMPLETE 掩码判定同 EcoQoS）
-        _lvl = max(0, min(5, level))
         v = w.ULONG(_lvl)
         ret = NtSetInformationProcess(h, 42, ctypes.byref(v), ctypes.sizeof(v))
         if ret == 0:
             _NT_PRI_LAST[pid] = _lvl
-            if len(_NT_PRI_LAST) > 4096:   # 2026-12-10：字典只增不删 ⇒ 超界清空（pid 复用误判概率可忽略）
-                _NT_PRI_LAST.clear()
+            while len(_NT_PRI_LAST) > 4096:   # 2026-12-15：逐出最旧，避免已设进程全部失忆
+                _NT_PRI_LAST.pop(next(iter(_NT_PRI_LAST)), None)
             return True
         if (ret & 0xFFFFFFFF) == 0xC0000048:
             # 2026-12-10 第 5 段 B2-2：ALREADY_COMPLETE 只在「本次要设的值＝上次成功设的值」
@@ -691,6 +696,10 @@ def get_all_processes_memory():
                 # 防 ret_len 异常为 0 时死循环。
                 LAST_SNAPSHOT_BUFFER_SHORT = True
                 # 上限 64MB（2026-12-10 子代理桩实验：ret_len=0xFFFFFFFF 会一路翻倍到 MemoryError）
+                # 2026-12-15（D11-L4.1）：到上限仍不足必须退出内层循环（原来 min 后保持 64MB，
+                # 每轮重新分配 64MB 永不返回）；外层最多 MAX_RETRIES 次，有界失败。
+                if buf_size >= (64 << 20):
+                    break
                 buf_size = min(64 << 20, max(int(ret_len.value) + (512 << 10), buf_size * 2))
                 continue
             break
@@ -999,6 +1008,55 @@ LAST_FILE_CACHE_NOOP = False   # 上次 filecache 调用是否"缓存≤32MB 未
 LAST_FILE_CACHE_RESTORE_FAILED = False   # 上次钳制后"恢复失败"（2026-11-25 审查 D6-L4.1；启动自检会补救）
 
 
+def _fc_orig_path():
+    """钳制前原始文件缓存上下限的持久化位置（data 目录；失败返回 ""）。"""
+    try:
+        from core.config import get_state_path
+        return os.path.join(os.path.dirname(get_state_path()), "memwise_filecache_orig.json")
+    except Exception:
+        return ""
+
+
+def _fc_orig_save(orig):
+    p = _fc_orig_path()
+    if not p:
+        return
+    try:
+        import json
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        tmp = p + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"min": int(orig[0]), "max": int(orig[1]), "ts": time.time()}, f)
+        os.replace(tmp, p)
+    except Exception:
+        pass
+
+
+def _fc_orig_load():
+    p = _fc_orig_path()
+    if not p or not os.path.isfile(p):
+        return None
+    try:
+        import json
+        with open(p, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        mn, mx = int(d["min"]), int(d["max"])
+        if mn < 0 or mx < mn:
+            return None
+        return (mn, mx)
+    except Exception:
+        return None
+
+
+def _fc_orig_clear():
+    p = _fc_orig_path()
+    if p:
+        try:
+            os.remove(p)
+        except Exception:
+            pass
+
+
 def clear_system_file_cache_ex():
     """强制 OS 回收文件缓存 —— 可回收 + 可验证 + 不留系统级副作用（2026-09-11 审查 F45 重写）。
     旧实现两处缺陷（均实测）：① 把字节口径的 PeakSize 写进页口径的 Min/Max 字段 ⇒ 等于请求
@@ -1026,6 +1084,9 @@ def clear_system_file_cache_ex():
     if before <= (32 << 20):
         LAST_FILE_CACHE_NOOP = True   # 未执行任何清理（调用方据此不计"成功"）
         return True
+    # 2026-12-15（D6-L1.2）：钳制前把原值持久化——进程在 0.4–0.8s 钳制窗口内被杀时，
+    # 下次启动优先按原值恢复，而不是猜成“无上限”。
+    _fc_orig_save(orig)
     info = _SFCI()
     ret_len = w.ULONG()
     if NtQuerySystemInformation(0x15, ctypes.byref(info), ctypes.sizeof(info), ctypes.byref(ret_len)) != 0:
@@ -1063,12 +1124,14 @@ def clear_system_file_cache_ex():
             time.sleep(0.12)
         if not restored:
             LAST_FILE_CACHE_RESTORE_FAILED = True
+        else:
+            _fc_orig_clear()
     released = max(0, before - low)
     return bool(restored and ok_set and (released > (1 << 20) or before <= (32 << 20)))
 
 
 def _page_bytes():
-    """系统页大小（字节）：GetPerformanceInfo().PageSize；取不到回退 4096。
+    """系统页大小（字节）：GetPerformanceInfo().PageSize；取不到返回 0（不猜 4096）。
 
     2026-12-10 第 5 段 B2-4：文件缓存钳制的残留签名不得写死 4096 字节/页——
     64KB 页系统上 4096×64KB 与 4096×4096 永不相等，自检会永久失效。
@@ -1079,7 +1142,8 @@ def _page_bytes():
             return int(pi["page_size"])
     except Exception:
         pass
-    return 4096
+    # 2026-12-15（D6-L1.2）：猜 4096 会让 64KB 页系统自检永不命中；返回 0 供调用方放弃签名判定。
+    return 0
 
 
 def fix_file_cache_clamp_on_startup():
@@ -1095,7 +1159,27 @@ def fix_file_cache_clamp_on_startup():
         return False, True
     if not lim:
         return False, True
+    # 2026-12-15（D6-L1.2）：优先恢复上次钳制前持久化的原值（进程被杀也能自愈）。
+    _orig = _fc_orig_load()
+    if _orig is not None:
+        if not _try_enable_privilege("SeIncreaseQuotaPrivilege"):
+            return True, False
+        try:
+            SetSystemFileCacheSize(_orig[0], _orig[1], 0)
+        except Exception:
+            pass
+        for _ in range(3):
+            try:
+                if get_system_file_cache_limits() == _orig:
+                    _fc_orig_clear()
+                    return True, True
+            except Exception:
+                pass
+            time.sleep(0.1)
+        return True, False
     _pg = _page_bytes()
+    if _pg <= 0:
+        return False, True   # 页大小未知：不猜 4096、不误判签名；保留现场等下次 PSAPI 正常
     if int(lim[1]) != _SFCI_CACHE_TARGET_PAGES * _pg:
         return False, True
     if not _try_enable_privilege("SeIncreaseQuotaPrivilege"):
@@ -1541,6 +1625,8 @@ def _sharpen_bgra(buf, size, amount=0.8):
 def create_hicon_from_rgba(width, height, rgba):
     """BGRA 像素 → HICON（CreateDIBSection + CreateIconIndirect，与动态渲染同通道。
     替代 GDI+ 解码：GDI+ HICON 句柄经 ctypes c_int 截断后 WM_SETICON 无效（v3.4.19 图标失效根因）"""
+    if width <= 0 or height <= 0 or rgba is None or len(rgba) < width * height * 4:
+        return None   # 2026-12-15（D11-L5.1）：短缓冲不再越界读
     bmi = BITMAPINFO()
     bmi.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
     bmi.bmiHeader.biWidth = width

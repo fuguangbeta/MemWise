@@ -29,7 +29,14 @@ def decode_png(png):
         raise ValueError("非 PNG 数据")
     pos, w, h, bit, ctype, idat = 8, 0, 0, 8, 0, b""
     while pos < len(png):
+        if pos + 12 > len(png):
+            raise ValueError("PNG 块越界")
         ln, typ = struct.unpack(">I4s", png[pos:pos + 8])
+        if pos + 12 + ln > len(png):
+            raise ValueError("PNG 块越界")
+        if zlib.crc32(png[pos + 4:pos + 8 + ln]) & 0xffffffff != \
+                struct.unpack(">I", png[pos + 8 + ln:pos + 12 + ln])[0]:
+            raise ValueError("PNG CRC 校验失败")
         data = png[pos + 8:pos + 8 + ln]
         if typ == b"IHDR":
             w, h, bit, ctype, comp, filt, interlace = struct.unpack(">IIBBBBB", data)
@@ -40,9 +47,13 @@ def decode_png(png):
         elif typ == b"IEND":
             break
         pos += 12 + ln
+    if w <= 0 or h <= 0:
+        raise ValueError("PNG 缺少 IHDR")
     raw = zlib.decompress(idat)
     ch = 3 if ctype == 2 else 4
     stride = w * ch
+    if len(raw) < h * (stride + 1):
+        raise ValueError("PNG IDAT 数据不足")
     out = bytearray(h * w * 4)
     prev = bytearray(stride)
     for y in range(h):
@@ -68,6 +79,8 @@ def decode_png(png):
                 pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
                 pr = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
                 line[i] = (line[i] + pr) & 255
+        elif f != 0:
+            raise ValueError("未知 PNG 滤波类型")
         for x in range(w):
             o = (y * w + x) * 4
             if ctype == 6:

@@ -555,6 +555,7 @@ class PareJudger:
         boost = 1.0
         if hasattr(self, 'learner') and hasattr(self.learner, 'policy'):
             state = {"mem_pct": getattr(self, '_last_mem_pct', 50), "mem_trend": getattr(self, '_mem_trend', 0.0),
+                     "emergency": self._emergency_pct(),
                      "probe_last_time": self._probe_last_time}
             ok, _ = self.learner.policy.should_probe(name, state, self.learner)
             boost = 0.3 if ok else 1.0
@@ -657,7 +658,9 @@ class PareJudger:
             if not isinstance(m, dict):
                 self._post_clean_ws.pop(k, None)
                 continue
-            for c in [c for c, rec in m.items() if not rec or now - rec[1] > 3600]:
+            # 2026-12-15（D5-L4.1）：内层 dict 也须快照——straggler 超时线程的 bl_set
+            # 会并发写同一 m；只快照外层仍会在 m.items() 迭代中抛 RuntimeError。
+            for c in [c for c, rec in list(m.items()) if not rec or now - rec[1] > 3600]:
                 m.pop(c, None)
             if not m:
                 self._post_clean_ws.pop(k, None)

@@ -71,7 +71,7 @@ def _check_writable():
     return False
 
 
-def sweep_stale_mei_dirs(temp_dir=None, max_dirs=20, min_age_hours=24 * 7, count_bytes=True):
+def sweep_stale_mei_dirs(temp_dir=None, max_dirs=200, min_age_hours=24 * 7, count_bytes=True):
     """清扫 PyInstaller onefile 的解包残留目录（形如 _MEI<数字>）。
 
     背景：每次启动都会在 %TEMP% 解包一个 _MEI 目录，正常退出由引导器删除；
@@ -82,6 +82,8 @@ def sweep_stale_mei_dirs(temp_dir=None, max_dirs=20, min_age_hours=24 * 7, count
     2. 只处理 mtime 早于 min_age_hours 的（默认 7 天）；
     3. **先做改名存活测试**：改名失败 ⇒ 仍有进程占用（正在运行的应用），跳过；
     4. 每次最多 max_dirs 个，由调用方放进 daemon 线程，不阻塞启动。
+       （2026-12-15 D6-L3.1：默认 20→200；实测积压 770 个按 20/启动需约 39 次启动，
+       200/启动约 4 次；仍由后台 daemon 执行、不改安全校验与年龄门槛。）
     返回 (已删个数, 跳过个数, 释放字节)。"""
     import re as _re, shutil as _sh, glob as _glob, time as _time
     base = temp_dir or os.environ.get("TEMP") or os.environ.get("TMP")
@@ -2511,6 +2513,14 @@ class MemWiseEngine:
         "系统核心进程": "core", "系统目录进程(概率不足)": "dir", "工作集太小": "small",
         "刚切走": "fg", "失败冷却中": "cool", "IO活跃": "io", "价值不足": "low",
         "回涨不足(收益闸)": "rb", "轻量轮候选上限": "lite", "轻量轮(跳过深度整理)": "liteL3",
+        # 2026-12-15（D10-L1.3）：补齐 can_trim / 执行前复检的全部原因，K 只写稳定 ASCII 码
+        "游戏进程(保护)": "game", "程序自身": "self", "用户黑名单": "black",
+        "已设硬上限": "cap", "前台窗口": "fgw", "CPU活跃": "cpu",
+        "活动确认中": "act", "稳态抑制": "anchor", "回弹后退": "rebound",
+        "锚点判定异常": "anchor_err", "回弹判定异常": "rebound_err",
+        "转前台": "fgw", "WS太小": "small", "超时": "timeout",
+        "游戏启动": "game", "复检异常": "err",
+        "API失败": "api", "进程已退出·内存随之释放": "gone",
     }
     @classmethod
     def _reason_code(cls, k):
@@ -2519,6 +2529,15 @@ class MemWiseEngine:
             return cls._REASON_CODE[k]
         if k.startswith("失败冷却中("):
             return "cool" + k[len("失败冷却中("):-1]
+        if k.startswith("WS未填满("):
+            return "ws"
+        if k.startswith("执行前"):
+            _sub = k[len("执行前"):]
+            if _sub in cls._REASON_CODE:
+                return "pre_" + cls._REASON_CODE[_sub]
+            if _sub.startswith("WS未填满("):
+                return "pre_ws"
+            return "pre_" + cls._reason_code(_sub)
         return k[:6]
 
     def _log_diag_round(self, game=False):
