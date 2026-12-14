@@ -789,7 +789,7 @@ _EN = {
     "用法: py memwise.py <命令> [参数]": "Usage: py memwise.py <command> [args]",
     "  status                    内存状态": "  status                    Memory status",
     "  learn [分钟]              学习进程行为 (默认10分钟)": "  learn [minutes]           Learn process behavior (default 10)",
-    "  optimize [--mode n|d|f|e] 执行优化": "  optimize [--mode n|d|f|e] Run optimization",
+    "  optimize [--mode n|d|f|e] [--extreme] 执行优化": "  optimize [--mode n|d|f|e] [--extreme] Run optimization",
     "  daemon [--mode n|d|f|e] 守护模式": "  daemon [--mode n|d|f|e]  Guard mode",
     "  profile <pid>             进程详情 (含 PARES 指标)": "  profile <pid>             Process details (PARES metrics)",
     "  service [remove]          安装/移除 Scheduled Task 服务": "  service [remove]          Install/remove Scheduled Task service",
@@ -946,6 +946,9 @@ _EN = {
     "配置包未记录程序版本，无法判断跨版本兼容性": "The package does not record the app version; cross-version compatibility cannot be determined",
     "配置包来自其他程序版本（%s），导入后部分状态可能按当前版本重建，已移除的配置项会被忽略": "The package is from another app version (%s); some state may be rebuilt for the current version and removed settings will be ignored",
     "导入后将删除本机文件：%s": "Local files that will be deleted after import: %s",
+    "图形界面运行中，无法恢复默认——请先关闭界面": "The GUI is running; cannot reset to defaults — close the window first",
+    "图形界面运行中，无法导入配置——请先关闭界面": "The GUI is running; cannot import configuration — close the window first",
+    "优化进行中，无法导入配置——请等待优化完成后再试": "Optimization is in progress; cannot import configuration — wait until it finishes",
 }
 
 

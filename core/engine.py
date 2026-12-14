@@ -189,6 +189,8 @@ def _cleanup_stale_tmp():
         _dl = []
         if _tmpdir and os.path.isdir(_tmpdir):
             _dl = (_glob.glob(os.path.join(_tmpdir, "MemWise_*.exe.p[0-9]*"))
+                   # 2026-12-15（D6-L1.1）：实际分段文件是 .exe.part.p0/.p1/.p2
+                   + _glob.glob(os.path.join(_tmpdir, "MemWise_*.exe.part.p[0-9]*"))
                    + _glob.glob(os.path.join(_tmpdir, "MemWise_*.exe.part")))
         for f in (_glob.glob(os.path.join(base, "data", "*.tmp"))
                   + _glob.glob(os.path.join(base, "data", "*.import-tmp"))
@@ -539,6 +541,9 @@ _ERR = sys.stderr or open(os.devnull, "w", encoding="utf-8")
 
 # 常驻崩溃现场 fd（_install_crash_sink 接管；None=未安装，统一日志兜底 faulthandler）
 _CRASH_FD = None
+# 2026-12-15（D14-L2.1）：init_runtime 早于 _install_crash_sink，期间的迁移/恢复告警
+# 先入此缓冲，待崩溃通道建立后回放，避免最需要诊断的启动失败场景零留痕。
+_EARLY_EVENTS = []
 
 # atexit 一次性注册标志（2026-09-11 审查 F27）：日志开关反复"关→开"时原先每次都注册一个
 # 退出钩子（实测 1→2→3→4 累积）；同一幂等函数多注册无功能害处但属无界累积，故只注册一次
@@ -725,7 +730,7 @@ def _log_open(announce=True):
 # 未捕获异常始终写入 data/memwise_crash.log（2MB×1 轮转；下次启动经 _migrate_old_logs
 # 并入统一日志后改名 .imported，不残留）。看门狗子进程与回归测试不调用本函数。
 def _install_crash_sink():
-    global _CRASH_FD
+    global _CRASH_FD, _EARLY_EVENTS
     if _CRASH_FD is not None or "--watchdog" in sys.argv:
         return
     try:
@@ -740,6 +745,13 @@ def _install_crash_sink():
         except Exception:
             pass
         _CRASH_FD = open(path, "a", encoding="utf-8", buffering=1)
+        if _EARLY_EVENTS:
+            try:
+                for _line in _EARLY_EVENTS:
+                    _CRASH_FD.write(_line)
+                _CRASH_FD.flush()
+            finally:
+                _EARLY_EVENTS.clear()
         import faulthandler
         try:
             faulthandler.enable(_CRASH_FD, all_threads=True)
@@ -845,11 +857,15 @@ def _event_log(msg):
     """重启/退出类事件的持久痕迹（2026-09-06 任务3）：写入崩溃现场通道——
     不受「记录运行日志到文件」开关控制，保证 os._exit 类主动退出在任何
     设置下都留有记录；下次启动经 _migrate_old_logs 并入统一日志。"""
-    global _CRASH_FD
+    global _CRASH_FD, _EARLY_EVENTS
     try:
         if _CRASH_FD is not None:
             _CRASH_FD.write(f"[{_log_ts()}][系统] {msg}\n")
             _CRASH_FD.flush()
+        else:
+            _line = f"[{_log_ts()}][系统] {msg}\n"
+            if len(_EARLY_EVENTS) < 200:
+                _EARLY_EVENTS.append(_line)
     except Exception:
         pass
 

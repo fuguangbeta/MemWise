@@ -110,6 +110,8 @@ def cmd_optimize(args):
     while i < len(args):
         if args[i] == "--extreme":
             mode = "extreme"
+        elif args[i].startswith("--mode="):
+            mode = _norm_mode(args[i].split("=", 1)[1])
         elif args[i] == "--mode" and i+1 < len(args): mode = _norm_mode(args[i+1]); i += 1
         i += 1
     if mode not in ("normal", "deep", "full", "extreme"):
@@ -203,7 +205,9 @@ def cmd_daemon(args):
     mode = CFG.get("clean_mode", "normal")
     i = 0
     while i < len(args):
-        if args[i] == "--mode" and i + 1 < len(args):
+        if args[i].startswith("--mode="):
+            mode = _norm_mode(args[i].split("=", 1)[1])
+        elif args[i] == "--mode" and i + 1 < len(args):
             mode = _norm_mode(args[i + 1]); i += 1
         elif args[i] == "--minimized":
             pass  # 自启兼容参数（CLI 无窗口，忽略）
@@ -286,11 +290,14 @@ def cmd_daemon(args):
 def cmd_reset(_):
     print(tr("恢复出厂设置..."))
     # 守护互斥（2026-09-06 任务3）：CLI daemon 运行中拒绝（防写回竞态，与 GUI 同语义）
-    from core.engine import DAEMON_MUTEX_NAME
-    _mx = ctypes.windll.kernel32.CreateMutexW(None, False, DAEMON_MUTEX_NAME)
-    if ctypes.windll.kernel32.GetLastError() in (0xB7, 5):
-        print(tr("守护模式运行中，无法恢复默认——请先停止守护"))
-        return
+    # 2026-12-15（D14-L4.1）：同时检查 GUI 单实例互斥，防止界面打开时被 CLI 改写状态
+    from core.engine import DAEMON_MUTEX_NAME, SINGLE_MUTEX_NAME
+    for _nm in (DAEMON_MUTEX_NAME, SINGLE_MUTEX_NAME):
+        _mx = ctypes.windll.kernel32.CreateMutexW(None, False, _nm)
+        if ctypes.windll.kernel32.GetLastError() in (0xB7, 5):
+            print(tr("守护模式运行中，无法恢复默认——请先停止守护") if _nm == DAEMON_MUTEX_NAME
+                  else tr("图形界面运行中，无法恢复默认——请先关闭界面"))
+            return
     from core import backup as _backup
     # 恢复出厂=全量状态复位（2026-09-06 任务3：共用 backup.reset_factory，
     # 备份形态从散落 .bak 文件升级为标准配置包——可经导入完整复刻）
@@ -323,11 +330,14 @@ def cmd_export(args):
 
 
 def cmd_import(args):
-    from core.engine import DAEMON_MUTEX_NAME
-    _mx = ctypes.windll.kernel32.CreateMutexW(None, False, DAEMON_MUTEX_NAME)
-    if ctypes.windll.kernel32.GetLastError() in (0xB7, 5):
-        print(tr("守护模式运行中，无法导入配置——请先停止守护"))
-        return
+    # 2026-12-15（D14-L4.1）：同时检查 GUI 单实例互斥
+    from core.engine import DAEMON_MUTEX_NAME, SINGLE_MUTEX_NAME
+    for _nm in (DAEMON_MUTEX_NAME, SINGLE_MUTEX_NAME):
+        _mx = ctypes.windll.kernel32.CreateMutexW(None, False, _nm)
+        if ctypes.windll.kernel32.GetLastError() in (0xB7, 5):
+            print(tr("守护模式运行中，无法导入配置——请先停止守护") if _nm == DAEMON_MUTEX_NAME
+                  else tr("图形界面运行中，无法导入配置——请先关闭界面"))
+            return
     from core import backup as _backup
     idir = _backup.import_export_dir()
     if not args:
@@ -455,7 +465,7 @@ def main():
         print(tr("用法: py memwise.py <命令> [参数]"))
         print(tr("  status                    内存状态"))
         print(tr("  learn [分钟]              学习进程行为 (默认10分钟)"))
-        print(tr("  optimize [--mode n|d|f|e] 执行优化"))
+        print(tr("  optimize [--mode n|d|f|e] [--extreme] 执行优化"))
         print(tr("  daemon [--mode n|d|f|e] 守护模式"))
         print(tr("  profile <pid>             进程详情 (含 PARES 指标)"))
         print(tr("  export [--config-only]    导出配置包（可选不含学习数据）"))

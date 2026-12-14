@@ -473,7 +473,9 @@ def _update_housekeeping():
             import glob as _g
             import tempfile as _tf
             for p in (_g.glob(os.path.join(_tf.gettempdir(), "MemWise_*.exe"))
-                      + _g.glob(os.path.join(_tf.gettempdir(), "MemWise_*.exe.part"))):
+                      + _g.glob(os.path.join(_tf.gettempdir(), "MemWise_*.exe.part"))
+                      # 2026-12-15（D6-L1.1）：分段下载实际落 .part.p0/.p1/.p2；旧清理漏掉
+                      + _g.glob(os.path.join(_tf.gettempdir(), "MemWise_*.exe.part.p[0-9]*"))):
                 try:
                     # P35：只清“程序自己留下的陈旧下载”（>1 小时），不误删用户刚放的同名文件
                     if time.time() - os.path.getmtime(p) > 3600:
@@ -1384,6 +1386,7 @@ class MemWiseGUI:
         self._elev_declined_now = False
         if ((not winapi.is_elevated()) and winapi.is_admin_group()
                 and "--restored" not in sys.argv
+                and "--elevated-retry" not in sys.argv
                 and not CFG.get("elevate_declined", False)):
             if _relaunch_elevated():
                 try:
@@ -3010,6 +3013,12 @@ class MemWiseGUI:
         → 淡入 → 对齐守护/优化按钮态与托盘提示。**不动**实例上的 daemon/统计/图表历史数据，
         也不重置打字机队列（历史行只重渲染，不重播动画）。异常由调用方兜底（旧树已销毁，失败须再重建一次）。
         """
+        # 2026-12-15（D8-L5.1）：任何整树重建（DPI）都要先记录当前可见行数，
+        # 否则重建后 log 为空，_rerender_log 按空面板取历史只剩 1 条。
+        try:
+            self._pre_switch_log_lines = max(0, int(self.log.index('end-1c').split('.')[0]) - 1)
+        except Exception:
+            self._pre_switch_log_lines = 0
         # 重建在整个窗口不可见时进行（2026-11-20 UI 批）：防「清空再重绘」的空白闪
         _was_visible = self.root.state() == "normal"
         if _was_visible:
@@ -3380,6 +3389,11 @@ class MemWiseGUI:
             self._dark_message(tr("导入配置"),
                 tr("守护模式运行中，无法导入配置——请先停止守护"), kind="warning")
             return
+        # 2026-12-15（D12-L4.1）：手动/即时优化进行中拒绝导入，避免覆盖运行中的状态
+        if self._optimizing or getattr(self, "_once_optimizing", False):
+            self._dark_message(tr("导入配置"),
+                tr("优化进行中，无法导入配置——请等待优化完成后再试"), kind="warning")
+            return
         idir = backup.import_export_dir()
         # 导入候选 = import_export 目录全部 zip（导出包/自动备份包/用户放入的包三合一）
         candidates = sorted(
@@ -3491,6 +3505,9 @@ class MemWiseGUI:
                     never.remove(name)
                     CFG["never"] = list(never)
                     _save_cfg()
+                    # 2026-12-15（D8-L2.1）：删除后立即推送，与添加分支同口径；
+                    # 关闭按钮/X 也走统一 close_excl（见下）
+                    _push_runtime_cfg(self.judger)
 
         bf = ttk.Frame(win); bf.pack(fill="x", padx=12, pady=4)
         ttk.Button(bf, text=tr("+ 添加"), command=add_excl).pack(side="left", padx=(0,6))
@@ -3501,6 +3518,10 @@ class MemWiseGUI:
             _save_cfg()
             _push_runtime_cfg(self.judger)
             win.destroy()
+        try:
+            win.protocol("WM_DELETE_WINDOW", close_excl)
+        except Exception:
+            pass
         ttk.Button(win, text=tr("关闭"), command=close_excl).pack(pady=8)
         win.deiconify()  # 全部控件就绪，居中后一次显示
 
@@ -3760,7 +3781,8 @@ class MemWiseGUI:
             if ok:
                 if winapi.terminate_process(pid):
                     self._dark_message(tr("已完成"), tr_msg(f"进程「{name}」已终止"))
-                    _refresh()
+                    # 2026-12-15（D8-L3.1）：终止后只做一次性刷新，不再新增定时链
+                    _refresh(False)
                 else:
                     self._dark_message(tr("失败"), tr_msg(f"无法终止进程「{name}」\n可能权限不足或进程已退出"), kind="error")
 
@@ -3805,7 +3827,7 @@ class MemWiseGUI:
         _first_refresh = True  # 首帧强制采集：打开即显示（2026-08-16 热补丁——原 viewable 检查
         # 在 withdraw 期跳过首帧（_refresh 先于 deiconify 调用），打开白屏且要等下个周期才有数据）
 
-        def _refresh():
+        def _refresh(chain=True):
             nonlocal _first_refresh, _cur_hover
             if _rank_gen != getattr(self, "_rank_tok", 0) or not tree.winfo_exists():
                 return
@@ -3813,7 +3835,8 @@ class MemWiseGUI:
                 return
             # 窗口最小化/隐藏时暂停采集（仅续期定时器）——首帧除外（打开时需立即显示数据）
             if not _first_refresh and not win.winfo_viewable():
-                win.after(_refresh_ms, _refresh)
+                if chain:
+                    win.after(_refresh_ms, _refresh)
                 return
             _first_refresh = False
             try:
@@ -3824,7 +3847,8 @@ class MemWiseGUI:
                     snaps = self.sniffer.snapshot()
             except Exception as e:
                 import sys; print(f"[MemWise] _refresh sniffer error: {e}", file=_ERR)
-                win.after(_refresh_ms, _refresh)
+                if chain:
+                    win.after(_refresh_ms, _refresh)
                 return
             # 差量刷新（2026-11-20 UI 批）：iid=pid，存在则改值、新增插入、消失删除；
             # 不再整表 delete+insert（原实现每 10s 闪一次并丢悬停/选择）。
@@ -3866,7 +3890,8 @@ class MemWiseGUI:
             if not getattr(win, "_mw_tree_revealed", False):
                 win._mw_tree_revealed = True
                 pass
-            win.after(_refresh_ms, _refresh)
+            if chain:
+                win.after(_refresh_ms, _refresh)
             self.root.after(10, _restore_hover)
 
         _refresh()
@@ -4860,8 +4885,9 @@ class MemWiseGUI:
             dlg.protocol("WM_DELETE_WINDOW", _cancel)
         except Exception:
             pass
-        holder = {"dlg": dlg, "h": getattr(dlg, "master", None),
-                  "gen": getattr(getattr(dlg, "master", None), "_mw_gen", 0)}
+        # 2026-12-15（D14-L5.1）：代际令牌在宿主自身（_host_win 返回的就是宿主），
+        # dlg.master 是 root，没有 _mw_gen，原校验恒等 0==0 形同虚设。
+        holder = {"dlg": dlg, "h": dlg, "gen": getattr(dlg, "_mw_gen", 0)}
 
         def _set(done, total):
             d = holder.get("dlg")
@@ -4921,7 +4947,7 @@ class MemWiseGUI:
             pass
 
         _daemon_on = bool(getattr(self.engine, "daemon_running", False))
-        _dlg_host = getattr(dlg, "master", None)
+        _dlg_host = dlg
         _dlg_gen = getattr(_dlg_host, "_mw_gen", 0)
 
         def _go():
@@ -5075,6 +5101,15 @@ class MemWiseGUI:
                     self.mode_var.set("normal")
                 finally:
                     self._mode_warn_guard = False
+                # 2026-12-15（D8-L1.1）：取消确认必须真正落盘并同步控件——
+                # 原实现只改显示变量，CFG/磁盘仍是 extreme，界面与真实模式分叉。
+                CFG["clean_mode"] = "normal"
+                _save_cfg()
+                try:
+                    self._sync_ops_widgets()
+                    self._sync_passes_widget()
+                except Exception:
+                    pass
         except Exception:
             pass
 
@@ -5947,6 +5982,9 @@ class MemWiseGUI:
 
     def _chart_hide_tip(self, event):
         # 2026-12-10：改为隐藏（不删除）——快速横扫时复用同一对 item，避免每列重建
+        # 2026-12-15（D8-L4.1）：移出图表后必须复位悬停列，否则回到同一列时被
+        # _chart_on_motion 的“同列跳过”误判，提示永不恢复。
+        self._last_hover_col = -1
         c = self.chart_canvas
         for _tid in (getattr(self, "_tip_text_id", None), getattr(self, "_tip_rect_id", None)):
             if not _tid:
