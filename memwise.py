@@ -13,6 +13,7 @@ from core.sniffer import Sniffer
 from core import winapi
 from core.config import load as _load_cfg
 from core.config import get_state_path
+from core.config import CLEAN_MODES
 from core.i18n import tr, tr_msg, set_language  # 界面语言（跟随 GUI 设置）
 from core.i18n import tr_fmt
 import core.config as _config
@@ -114,7 +115,7 @@ def cmd_optimize(args):
             mode = _norm_mode(args[i].split("=", 1)[1])
         elif args[i] == "--mode" and i+1 < len(args): mode = _norm_mode(args[i+1]); i += 1
         i += 1
-    if mode not in ("normal", "deep", "full", "extreme"):
+    if mode not in CLEAN_MODES:
         print(tr_msg(f"未知模式 {mode}，回退 normal"))
         mode = "normal"
     if mode == "extreme":
@@ -214,7 +215,7 @@ def cmd_daemon(args):
         i += 1
     # 2026-11-25 审查 D2-L1.1：daemon 的 --mode 也必须过白名单（原实现不校验，
     # 非法值会直接写进 _eng.CFG["clean_mode"] 并被引擎每周期读走）
-    if mode not in ("normal", "deep", "full", "extreme"):
+    if mode not in CLEAN_MODES:
         print(tr_msg(f"未知模式 {mode}，回退 normal"))
         mode = "normal"
     _cli_mode_override = mode != CFG.get("clean_mode", "normal")

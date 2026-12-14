@@ -7,6 +7,7 @@ ERIS 计算时机从"图表渲染时"改为"轮次数据产生时"（消除渲�
 
 import os, sys, time, threading, queue, concurrent.futures, datetime, atexit, ctypes, subprocess
 from collections import deque
+from core.config import CLEAN_MODES
 
 # ── 数据/资源路径（与原 GUI 同规则：exe 旁；dist 目录特判上移）──
 # 进程级副作用（DPI 感知 + 目录预建）改为显式调用 init_runtime()（2026-09-11 审查 F38）：
@@ -146,6 +147,7 @@ def init_runtime():
             pass
     _migrate_runtime_data()
     _migrate_state_location()   # 3.1：旧分叉位置 → <base>/data（失败自动回退旧目录）
+    _quarantine_corrupt_state_files()   # 2026-12-15（D3-L4.3）：损坏状态先改名保留并告警
     _cleanup_stale_tmp()
     # onefile 解包残留清扫（2026-12-06）：daemon 线程，不阻塞启动；只删「改名测试通过」的 7 天以上目录
     try:
@@ -177,6 +179,33 @@ def init_runtime():
     return _check_writable()
 
 
+def _quarantine_corrupt_state_files():
+    """2026-12-15（D3-L4.3）：加载前检查状态 JSON；损坏则改名保留并写入事件通道，
+    防止“静默丢学习成果/校准/平滑窗”。仅处理解析失败，不碰版本/结构合法文件。"""
+    try:
+        import json as _json
+        _dir = _runtime_data_dir()
+    except Exception:
+        return
+    for _name in ("memwise_state.json", "memwise_efis_state.json",
+                  "memwise_eris_ewma.json", "memwise_eris_calib.json"):
+        _p = os.path.join(_dir, _name)
+        if not os.path.isfile(_p):
+            continue
+        try:
+            with open(_p, "r", encoding="utf-8") as _f:
+                _json.load(_f)
+        except Exception:
+            try:
+                _bak = "%s.corrupt.%s" % (_p, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
+                if os.path.exists(_bak):
+                    _bak += ".%d" % os.getpid()
+                os.replace(_p, _bak)
+                _event_log("状态文件损坏，已改名保留：%s" % os.path.basename(_bak))
+            except Exception:
+                _event_log("状态文件损坏且无法改名保留：%s" % _name)
+
+
 def _cleanup_stale_tmp():
     """清掉数据/配置目录里中断的原子写残留（*.tmp 与旧版命名的 *.import-tmp）——
     2026-09-26 实测发现 `data/memwise_state.json.<pid>.tmp` 0 字节残留（写盘中断）。
@@ -194,15 +223,18 @@ def _cleanup_stale_tmp():
                    # 2026-12-15（D6-L1.1）：实际分段文件是 .exe.part.p0/.p1/.p2
                    + _glob.glob(os.path.join(_tmpdir, "MemWise_*.exe.part.p[0-9]*"))
                    + _glob.glob(os.path.join(_tmpdir, "MemWise_*.exe.part")))
-        for f in (_glob.glob(os.path.join(base, "data", "*.tmp"))
-                  + _glob.glob(os.path.join(base, "data", "*.import-tmp"))
-                  + _glob.glob(os.path.join(base, "data", "*.importing"))
-                  + _glob.glob(os.path.join(base, "config", "*.tmp"))
-                  + _glob.glob(os.path.join(base, "config", "*.import-tmp"))
-                  + _glob.glob(os.path.join(base, "config", "*.importing"))
-                  + _glob.glob(os.path.join(base, "data", "*.del.*"))
-                  + _glob.glob(os.path.join(base, "config", "*.del.*"))
-                  + _dl):
+        # 2026-12-15（D3-L4.1）：清理跟随真实运行时目录（迁移失败回退时也不落错处）；
+        # 同时保留 base 指向的目录（测试/多 base 形态）——两处都是本程序约定目录。
+        _dirs = []
+        for _d in (_runtime_data_dir(), os.path.join(base, "data")):
+            if _d and _d not in _dirs:
+                _dirs.append(_d)
+        _scan = []
+        for _d in _dirs:
+            for _pat in ("*.tmp", "*.import-tmp", "*.importing", "*.del.*"):
+                _scan += _glob.glob(os.path.join(_d, _pat))
+                _scan += _glob.glob(os.path.join(os.path.dirname(_d), "config", _pat))
+        for f in dict.fromkeys(_scan + _dl):
             try:
                 if _time.time() - os.path.getmtime(f) > 600:
                     os.remove(f)
@@ -261,8 +293,8 @@ def _migrate_runtime_data():
         # 配置包目录（2026-09-06 任务3）：导出/自动备份/待导入三合一，启动即预建
         # （曾另建空壳 data/import/——全仓零消费方，导入只扫 import_export，2026-09-10 移除）
         os.makedirs(os.path.join(base, "data", "import_export"), exist_ok=True)
-        for name in ("memwise_state.json", "memwise_efis_state.json", "memwise_eris_ewma.json",
-                     "watchdog.json", "memwise.log", "memwise.log.1"):
+        from core.config import RUNTIME_MIGRATE_FILES as _runtime_files
+        for name in _runtime_files:
             src = os.path.join(base, name)
             dst = os.path.join(base, "data", name)
             if os.path.isfile(src) and not os.path.isfile(dst):
@@ -279,9 +311,8 @@ def _legacy_state_base():
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-_STATE_MIGRATE_NAMES = ("memwise_state.json", "memwise_efis_state.json",
-                        "memwise_eris_ewma.json", "memwise_eris_calib.json",
-                        "memwise_update.json")
+# 2026-12-15（D3-L2.2）：与 config 唯一清单同源
+from core.config import MIGRATE_STATE_FILES as _STATE_MIGRATE_NAMES
 
 
 def _migrate_state_location():
@@ -736,7 +767,8 @@ def _install_crash_sink():
     if _CRASH_FD is not None or "--watchdog" in sys.argv:
         return
     try:
-        d = os.environ.get("MEMWISE_LOG_DIR") or _LOG_DIR or os.path.join(base, "data")
+        # 2026-12-15（D3-L4.1）：崩溃现场跟随真实运行时目录（迁移回退时不能写新目录）
+        d = os.environ.get("MEMWISE_LOG_DIR") or _LOG_DIR or _runtime_data_dir()
         path = os.path.join(d, "memwise_crash.log")
         try:
             if os.path.exists(path) and os.path.getsize(path) > _LOG_MAX:
@@ -1691,7 +1723,7 @@ class MemWiseEngine:
                                         self.cleaner._extreme_global_ws()
                                 finally:
                                     self.cleaner._exec_lock.release()
-                            if mode in ("normal", "deep", "full", "extreme"):
+                            if mode in CLEAN_MODES:
                                 # fast_track 重清限流：每循环最多 5 个（0.1s 测速 × 5 ≈ 循环间隔；
                                 # 成功者移队尾轮转覆盖全池）——full 池扩大后防循环拖慢。
                                 # ⛔ 执行域隔离（2026-10-25 原理审查）：手动优化持 exec_lock 期间
@@ -1768,7 +1800,7 @@ class MemWiseEngine:
                             gap = min(20.0, gap + 3)
                     prev_per_proc = per_proc
                 while time.time() < deadline - 4 and self._running:
-                    if mode in ("normal", "deep", "full", "extreme"):
+                    if mode in CLEAN_MODES:
                         # 尾段轻压制同 gap 梯度：full 含 standby/脏页持续清，deep 含 standby/脏页
                         if self.cleaner.game_mode:
                             ops_tail = {"registry"}
@@ -2823,20 +2855,16 @@ class MemWiseEngine:
                 # 2026-11-25 审查 D3-L4.1：迭代共享 dict 必须在内存锁内取快照（守护线程可能新增模式桶，
                 # 跨锁迭代会抛 "dict changed size" 并被外层吞掉 ⇒ 整轮 ERIS 不落盘）
                 # D3-L2.2：落盘只保留四种现行模式——已删模式的"幽灵桶"在此被清除（旧文件下次保存即收敛）
-                _valid_modes = ("normal", "deep", "full", "extreme")
+                _valid_modes = CLEAN_MODES
                 with self._eris_lock:
                     _hist_snap = {m: [list(h) for h in hs]
                                   for m, hs in getattr(self, "_eris_hist_by_mode", {}).items()
                                   if m in _valid_modes}
-                    _prev_scores = getattr(self, "_eris_prev_scores", None)
-                    _prev_eff = getattr(self, "_eris_prev_eff", None)
-                    _trend_snap = list(getattr(self, "_eris_trend", []))
                 payload = {"v": _SV,
                            # 平滑窗按清理模式分桶（v8）：模式间量级不同，混窗会互相带偏
-                           "hist_by_mode": _hist_snap,
-                           "prev_scores": _prev_scores,
-                           "prev_eff": _prev_eff,
-                           "trend": _trend_snap}
+                           # 2026-12-15（D3-L1.1）：prev_scores/prev_eff/trend 每次加载都丢弃，
+                           # 不再写进文件（写读契约一致；旧文件多余字段被忽略）。
+                           "hist_by_mode": _hist_snap}
                 root = os.path.dirname(self._state_file)
                 path = os.path.join(root, "memwise_eris_ewma.json")
                 tmp = f"{path}.{os.getpid()}.tmp"
@@ -2911,12 +2939,15 @@ class MemWiseEngine:
                     h = payload.get("hist")
                     if isinstance(h, list) and len(h) == 5:
                         _m = (globals().get("CFG") or {}).get("clean_mode", "normal")
-                        if _m not in ("normal", "deep", "full", "extreme"):
+                        if _m not in CLEAN_MODES:
                             _m = "normal"
                         hist = self._eris_hist_for(_m)
                         for j, one in enumerate(h):
                             if isinstance(one, list):
                                 _pull(one, hist[j])
+                        _event_log("效率平滑窗旧版(v7)已迁移入当前模式")
+                elif isinstance(payload, dict):
+                    _event_log("效率平滑窗旧版本(v%s)已按当前规则忽略重建" % payload.get("v"))
         except Exception:
             pass
         self._eris_prev_scores = None
@@ -2934,6 +2965,17 @@ class MemWiseEngine:
                 with open(_cpath, "r", encoding="utf-8") as _f:
                     _cal = _json.load(_f)
             self._eris_calib = _cal if (_cal and _calib_valid(_cal)) else _new_calib()
+            _flag = _os.path.join(_os.path.dirname(self._state_file), "memwise_eris_recalib.flag")
+            if _os.path.isfile(_flag):
+                # 2026-12-15（D3-L2.1）：共享导出包带平滑窗不带校准；下次启动重标定
+                self._eris_calib = _new_calib()
+                try:
+                    _os.remove(_flag)
+                except Exception:
+                    pass
+                _event_log("导入后效率基线将重新标定")
+            elif _os.path.exists(_cpath) and not (_cal and _calib_valid(_cal)):
+                _event_log("效率校准文件不可用，已重置为冷启动标定")
         except Exception:
             from core.eris import new_calib as _new_calib
             self._eris_calib = _new_calib()

@@ -187,6 +187,13 @@ class EfisController:
                 data = json.load(f)
             efis = data.get("efis", {})
             version = efis.get("version", 3)
+            if isinstance(version, (int, float)) and version < 5:
+                # 2026-12-15（D3-L5.2）：旧调参 schema 的兼容迁移留痕（不静默）
+                try:
+                    from core.engine import _event_log
+                    _event_log("调参状态旧版(v%s)已兼容加载/迁移" % version)
+                except Exception:
+                    pass
             if version >= 4:
                 if version >= 5:
                     # v5：每模式一组（扁平）——mode_params[mode] = {"params":…, "symptoms":…}

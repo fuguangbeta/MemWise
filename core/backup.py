@@ -18,6 +18,7 @@ except ImportError:
     yaml = None
 
 from core.i18n import tr, tr_msg
+from core.config import PACKAGE_STATE_FILES
 
 class ExportBlocked(Exception):
     """拒绝导出（无法安全脱敏时抛出）——调用方必须给出可操作提示，不得静默产出明文包。"""
@@ -39,8 +40,8 @@ PACKAGE_FILE_MAX = 8 * 1024 * 1024    # 单个状态文件上限（2026-09-11 �
                                        # 实际四文件约 1MB，64MB 只会让校验期多占 4×64MB 内存）
 PACKAGE_TOTAL_MAX = 16 * 1024 * 1024  # 四文件解压总量上限（7.1：四个单文件 8MB 合计正好 32MB，32MB 上限永远触发不了）
 
-_STATE_NAMES = ("config.yaml", "memwise_state.json",
-                "memwise_efis_state.json", "memwise_eris_ewma.json")
+# 2026-12-15（D3-L2.2）：与 config 唯一清单同源
+_STATE_NAMES = PACKAGE_STATE_FILES
 # ② ERIS 自校准数据：**刻意不进配置包**（机器相关，跨机迁移会把曲线置于错误位置），
 # 但恢复默认必须清除（属"学习到的标尺"）——见记忆 learning-engine-specs §B5
 _CALIB_NAME = "memwise_eris_calib.json"
@@ -420,6 +421,10 @@ def import_warnings(manifest, base=None):
         for n in _STATE_NAMES:
             if n not in files and sp.get(n) and os.path.isfile(sp[n]):
                 warns.append("导入后将删除本机文件：%s" % n)
+    if manifest.get("source") == "export" and "memwise_eris_ewma.json" in set(manifest.get("files") or []):
+        # 2026-12-15（D3-L2.1）：共享包只带平滑窗、不带校准基线；不处理会让效率读数
+        # 用本机基线给外来窗口打分。延后到启动时重置校准并重新标定（不删包/不改包内容）。
+        warns.append("配置包含其他机器/时点的效率平滑窗（不含校准基线），下次启动将重新标定效率基线")
     return warns
 
 
@@ -528,6 +533,15 @@ def _import_state_core(pkg_path, backup=True, base=None):
                     os.remove(done)
                 except Exception:
                     pass
+        # 2026-12-15（D3-L2.1）：共享导出包带 ERIS 平滑窗却不带校准；标记下次启动重标定，
+        # 避免本机旧校准与导入窗口混配。本机自动备份（source=backup）不触发。
+        if manifest.get("source") == "export" and "memwise_eris_ewma.json" in set(manifest.get("files") or []):
+            try:
+                _flag = os.path.join(os.path.dirname(paths["memwise_state.json"]), "memwise_eris_recalib.flag")
+                with open(_flag, "w", encoding="utf-8") as _f:
+                    _f.write("cross-import")
+            except Exception:
+                pass
         return True, ""
     except Exception as e:
         for tmp in temps.values():

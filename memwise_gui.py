@@ -2243,7 +2243,7 @@ class MemWiseGUI:
         mode_lbl = ttk.Label(mf, text=tr("清理模式:")); mode_lbl.pack(side="left")
         self.mode_var = tk.StringVar(value=CFG.get("clean_mode", "normal"))
         self.mode_combo = ttk.Combobox(mf, textvariable=self.mode_var, width=12,
-                                        values=["normal","deep","full","extreme"], state="readonly")
+                                        values=list(_config_mod.CLEAN_MODES), state="readonly")
         self.mode_combo.bind("<MouseWheel>", lambda e: "break")  # 禁用滚轮：只接受点击选择，防误改
         self.mode_combo.pack(side="left", padx=(4,0))
         self._add_tip(mode_lbl,

@@ -83,9 +83,22 @@ DEFAULT_CFG = {
 # 无任何消费方——加载时白名单清洗，防止死配置残留（名不副实）
 CLEAN_OPS_WHITELIST = {"ws", "standby", "modified", "filecache", "volume", "registry"}
 
+# 2026-12-15（D4-L5.1）：清理模式名称唯一来源（参数表仍按模式各自定义，但合法模式集不再手抄）
+CLEAN_MODES = ("normal", "deep", "full", "extreme")
+CLEAN_MODE_SET = frozenset(CLEAN_MODES)
+
 # 工作集硬上限的界面/配置共用上限（P19：两处口径必须同一常量，防“界面能设、加载被截”）
 WS_CAP_MAX_MB = 65536
 WS_CAP_MAX_RULES = 32
+
+# 2026-12-15（D3-L2.2）：状态文件清单唯一来源——迁移/备份/导入/清理都从这里取，
+# 避免各模块各写一份导致新增状态文件漏迁移。
+PACKAGE_STATE_FILES = ("config.yaml", "memwise_state.json",
+                       "memwise_efis_state.json", "memwise_eris_ewma.json")
+MIGRATE_STATE_FILES = ("memwise_state.json", "memwise_efis_state.json",
+                       "memwise_eris_ewma.json", "memwise_eris_calib.json",
+                       "memwise_update.json")
+RUNTIME_MIGRATE_FILES = MIGRATE_STATE_FILES + ("watchdog.json", "memwise.log", "memwise.log.1")
 
 
 def _norm_proc_name(raw):
@@ -214,10 +227,15 @@ def load():
             d["clean_operations"] = [k for k in d["clean_operations"] if k in CLEAN_OPS_WHITELIST]
     except Exception as e:
         _warn_once("load_fail", f"配置加载失败，本次使用默认配置：{e!r}")
+        # 2026-12-15（D2-L4.1）：异常前 d 已混入部分加载值；提示既称“默认配置”，
+        # 就必须真的回到完整默认（防非法 clean_operations 等残留继续传下去）。
+        d = {k: (list(v) if isinstance(v, list) else (dict(v) if isinstance(v, dict) else v))
+             for k, v in DEFAULT_CFG.items()}
+        d["efis_params"] = {}
     # 枚举键归一（2026-11-24 2.1）：必须在异常路径之后执行；未知模式曾走
     # cleaner._run_fallback（normal 语义）而 ERIS/日志仍带原串，口径漂移。
     try:
-        for _k, _allowed, _dflt in (("clean_mode", {"normal", "deep", "full", "extreme"}, "normal"),
+        for _k, _allowed, _dflt in (("clean_mode", CLEAN_MODE_SET, "normal"),
                                     ("close_action", {"ask", "minimize", "exit"}, "ask"),
                                     ("tray_left_action", {"show", "clean"}, "show")):
             if d.get(_k) not in _allowed:

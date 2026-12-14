@@ -168,7 +168,8 @@ class StableAnchorStore:
                 del self.anchors[k]
 
     def to_dict(self):
-        return {k: v.to_dict() for k, v in self.anchors.items()}
+        # 2026-12-15（D3-L4.2）：后台 feed 可能增键，保存侧先快照防 dict changed size
+        return {k: v.to_dict() for k, v in list(self.anchors.items())}
 
     @classmethod
     def from_dict(cls, d):

@@ -99,11 +99,12 @@ class ReboundLearner:
                 self.last_record.pop(k, None)
 
     def to_dict(self):
+        # 2026-12-15（D3-L4.2）：返回拷贝，避免 json.dump 期间后台清理/写入导致迭代异常
         return {
-            "ewma": self.ewma,
-            "count": self.count,
-            "backoff_until": self.backoff_until,
-            "last_record": self.last_record,
+            "ewma": dict(self.ewma),
+            "count": dict(self.count),
+            "backoff_until": dict(self.backoff_until),
+            "last_record": dict(self.last_record),
         }
 
     @classmethod

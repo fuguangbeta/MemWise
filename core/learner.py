@@ -11,6 +11,9 @@ from .stable import StableAnchorStore
 from .rebound import ReboundLearner
 from collections import deque
 
+# 2026-12-15（D3-L5.1）：学习状态显式版本号；兼容读取旧版（≤5），拒绝未来版本。
+STATE_VERSION = 5
+
 WINDOW = 20  # 趋势窗口大小
 EWMA_LAMBDA = 0.5  # EWMA 衰减因子 (高=更快适应新数据)；EFIS learning_rate 可逐进程覆盖
 TREND_SAMPLES = 3  # 趋势线使用的采样数（原6。缩短窗口让预判式清理更快响应）
@@ -586,7 +589,7 @@ class PareLearner:
                            if now - v.last_seen >= cutoff and v.alpha == 2 and v.beta == 1]:
                     self.profiles.pop(_k, None)
                 data = {
-                    "version": 4,
+                    "version": STATE_VERSION,
                     "profiles": {k: v.to_dict() for k, v in filtered.items()},
                     "stable_anchors": self.stable_anchors.to_dict(),
                     "rebound": self.rebound.to_dict(),
@@ -615,6 +618,20 @@ class PareLearner:
                 data = json.load(f)
         except Exception:
             return learner
+        _ver = data.get("version") if isinstance(data, dict) else None
+        if isinstance(_ver, int) and _ver > STATE_VERSION:
+            try:
+                from core.engine import _event_log
+                _event_log("学习状态版本(v%d)高于当前支持(v%d)，已忽略加载" % (_ver, STATE_VERSION))
+            except Exception:
+                pass
+            return learner
+        if isinstance(_ver, int) and _ver < STATE_VERSION:
+            try:
+                from core.engine import _event_log
+                _event_log("学习状态旧版(v%d)已兼容加载，下次保存升级为 v%d" % (_ver, STATE_VERSION))
+            except Exception:
+                pass
         profiles = data.get("profiles", {})
         if not isinstance(profiles, dict):
             return learner

@@ -10,6 +10,7 @@ from . import winapi
 from .learner import _is_system_core, _is_self_process, _is_self_path
 from .rebound import _key as _norm_ws_path
 from .judger import MIN_WS_BYTES, FULL_AGG  # 工作集下限与 full agg 下限的单一来源
+from .config import CLEAN_MODES
 
 # 机器内存标度（2026-10-16 启用）：尺寸类阈值统一按 S 缩放（本机 S=1.0 ⇒ 逐位不变）
 _S = winapi.memory_scale()
@@ -412,7 +413,7 @@ class PareCleaner:
         """守护周期开头判定一次重操作放行（gap 与 harvest 共用同一结果，见 9.1）。"""
         # 周期内是否发生过进程裁剪（gap/harvest 合并计），供 normal 尾段判定
         self._cycle_any_trim = False
-        _mode = mode if mode in ("normal", "deep", "full", "extreme") else "normal"
+        _mode = mode if mode in CLEAN_MODES else "normal"
         _prev = getattr(self, "_last_mode", None)
         self._last_mode = _mode
         self._cur_mode = _mode
@@ -1659,7 +1660,7 @@ class PareCleaner:
         _prev_mode = getattr(self, "_last_mode", None)
         # 2026-11-25 审查 D5-L4.3：gap 段（高频轻量）不得改写"用户当前模式"——原实现恒传 normal
         # 覆盖 _last_mode，导致随后 harvest 以真实模式进入时重判重操作门并二次累加 defer。
-        self._cur_mode = mode if mode in ("normal", "deep", "full", "extreme") else "normal"
+        self._cur_mode = mode if mode in CLEAN_MODES else "normal"
         if not internal_gap:
             self._last_mode = self._cur_mode
         if _prev_mode != self._last_mode and not getattr(self, "_in_cycle", False):
