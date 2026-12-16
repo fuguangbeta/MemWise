@@ -3,21 +3,22 @@
 本文件是 MemWise 仓库工作区行为准则，每次会话注入。**只写稳定规则**：数字与状态一律现跑脚本或读 `workstate`。
 
 > **适用范围**：本文件服务于作者本地的 AI 协作流程，其中引用的记忆库文件未随仓库分发。外部贡献者与外部 AI 助手请以 `README.md` 与 `LICENSE` 为准，代码改动请走 Pull Request；文中"维护者红线"不约束外部贡献者。
+> **优先级**：系统/开发者指令 > 用户当前指令 > 本文件 > 记忆库与 skill；**用户当前指令优先于 skill**；冲突时先说明依据。
 
 ## 0. 接手
 
-接手项目或压缩恢复时：读 `workstate.md` + `.dsh-mounts/handoff.md`，其余篇目按下表按需取。定点小改动（改一句文案、查一个数、跑一次回归）不必先读记忆库。预热轮按 `session-protocols` 例外。多智能体协作按 `session-protocols` §五。
+接手项目或压缩恢复时：读 `workstate.md` + `.dsh-mounts/handoff.md`，其余篇目按下表按需取。新窗口首次接手默认走 L2 全量审查 + 修复一轮；后续零星更新按 L0/L1。定点小改动（改一句文案、查一个数、跑一次回归）不必先读记忆库。预热与子代理首轮预热按 `session-protocols` / 团队约定执行。多智能体协作按 `session-protocols` §五。
 
 ## 📚 知识库索引（14 篇 + MEMORY.md）
 
-需要时再读：写记忆前读 memory-writing-rules；动清理/学习/发布前读对应规格；改动前扫一眼 red-lines 的相关条目。
+需要时再读：写记忆前读 memory-writing-rules；动清理/学习/发布前读对应规格；red-lines 只读与本改动相关条目；发布、写记忆、测试数据、旧资产前读完整红线。
 
 | 文件 | 何时读 |
 |---|---|
 | workstate.md | 压缩后第一件事：版本/任务/基线/发布状态 |
 | pending-release-notes.md | 每次用户可见维护后追加 |
 | memory-writing-rules.md | 写记忆前 |
-| red-lines-and-work-ethics.md | 任何改动前（完整红线/伦理/证明记录六问） |
+| red-lines-and-work-ethics.md | 相关改动前读相关条目；发布/写记忆/测试数据/旧资产前读完整（含证明记录六问） |
 | session-protocols.md | 会话开头、压缩后 |
 | doc-style-guide.md | 写文档/CHANGELOG/README、发布前核查 |
 | tooltip-and-i18n.md | 改 UI 文案、翻译 |
@@ -29,7 +30,7 @@
 | audit-archive.md | 追溯"为什么这么写" |
 | environment-and-tools.md | MCP/Skills/环境与诊断 |
 
-用户级规则见 `~/.dsh/AGENTS.md`。
+用户级规则见 `~/.dsh/AGENTS.md`；当前用户指令优先于本文件、记忆与 skill。
 
 ## 硬约束（不可越过）
 
@@ -40,16 +41,17 @@
 5. **构建 exe 前确认 config 状态**（`MemWise.spec` 的 `datas=[]` 冷启动，不打包本机配置）
 6. **发布新版本不动旧版本**：旧 tag / release / exe 资产原样保留，只建新 tag + release + 新 exe
 7. **不留死残留**：功能下线就整块删干净（控件、字段、渲染方法、调用点、i18n 键、测试断言、文档描述一并清）；不留隐藏控件、注释掉的旧实现、`if False` 分支、"留着也许有用"的字段。**不许用"隐藏/不打包/改名兼容"逃避删除责任**；防御性代码必须写明收益且有测试守护，否则删。
+8. **改代码前先报批**：先给范围、方案、验证与回退点；批准后的本地 commit 默认可；push/tag/Release 需明确授权。
 
 完整红线、工作伦理与删码/删配置「证明记录六问」见 `red-lines-and-work-ethics.md`。
 
 ## 🔧 日常命令与指针
 
-- **回归**：`python -B scripts\test_regression.py`；日常改动用回归验证，非必要不构建 exe。
+- **回归**：`python -B scripts\test_regression.py`；阶段跑相关断言，收尾全量复跑；全绿仍是交付门槛；非必要不构建 exe。
 - **构建**：回归全绿后 `python -B -m PyInstaller MemWise.spec --distpath dist --workpath build --noconfirm`（版本/图标加 `--clean`）；构建永不放进含管道的条件链。完整纪律（taskkill、cmd /c 引号坑、`datas=[]`、残留清理、禁删日志）见 `project-overview.md`。
 - **发布**：流程 / RELEASE_ID / 版本同步面（`APP_VERSION` 为唯一源，运行时由 `display_version()` 跟随，字面量仅 4 处）/ 旧资产核验见 `release-and-pr-workflow.md`。
 - **文案**：CHANGELOG（四式、25 字、升级注意事项）、README 逐字核查、8 面适配见 `doc-style-guide.md`；tooltip 与 i18n 见 `tooltip-and-i18n.md`。
-- **GitHub**：无明确授权不 push；操作前确认 GitHub / Gitee；`release_*.py` 一律用文件编辑；commit message 隐私红线见 `release-and-pr-workflow.md`。
+- **GitHub**：无明确授权不 push；批准改动后的本地 commit 默认可；操作前确认 GitHub / Gitee；`release_*.py` 一律用文件编辑；commit message 隐私红线见 `release-and-pr-workflow.md`。
 - **项目**：Windows 内存看护（Python 3.14 + 纯 ctypes，零第三方依赖，单 exe）；架构与模块见 `project-overview.md`。
 
 ## 环境注意（详见 environment-and-tools.md）
