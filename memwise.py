@@ -13,7 +13,7 @@ from core.sniffer import Sniffer
 from core import winapi
 from core.config import load as _load_cfg
 from core.config import get_state_path
-from core.config import CLEAN_MODES
+from core.config import CLEAN_MODES, MODE_ABBR as _MODE_ABBR
 from core.i18n import tr, tr_msg, set_language  # 界面语言（跟随 GUI 设置）
 from core.i18n import tr_fmt
 import core.config as _config
@@ -125,9 +125,6 @@ def cmd_learn(args):
     for name, roi, theta, p in learner.top(25):
         ws = _mb(p.ws_deque[-1]) if p.ws_deque else 0
         print(f"{name:<24} {theta:>4.2f} {ws:>6.0f}MB {getattr(p, 'samples_total', p.total_samples):>5} {roi:>6.1f}")
-
-_MODE_ABBR = {"n": "normal", "d": "deep", "f": "full", "e": "extreme"}
-
 
 def _norm_mode(m):
     """2026-11-25 审查 D2-L1.1：帮助里的缩写 n|d|f|e 与全名都要认（此前缩写静默落回 normal）。"""

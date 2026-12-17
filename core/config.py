@@ -1,5 +1,6 @@
 """共享配置 — 加载/保存 config.yaml，统一双方 CFG"""
 import os, sys, threading, time
+from core.modes import MODE_NAMES, MODE_ABBR
 
 # frozen windowed 下 sys.stderr 为 None，统一兜底（防 print(file=sys.stderr) 自身崩溃）
 _ERR = sys.stderr or open(os.devnull, "w", encoding="utf-8")
@@ -84,7 +85,7 @@ DEFAULT_CFG = {
 CLEAN_OPS_WHITELIST = {"ws", "standby", "modified", "filecache", "volume", "registry"}
 
 # 2026-12-15（D4-L5.1）：清理模式名称唯一来源（参数表仍按模式各自定义，但合法模式集不再手抄）
-CLEAN_MODES = ("normal", "deep", "full", "extreme")
+CLEAN_MODES = MODE_NAMES
 CLEAN_MODE_SET = frozenset(CLEAN_MODES)
 
 # 工作集硬上限的界面/配置共用上限（P19：两处口径必须同一常量，防“界面能设、加载被截”）

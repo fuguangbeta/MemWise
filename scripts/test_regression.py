@@ -5383,6 +5383,15 @@ check("D10-L2.2 T1P 规范头 6 字段且引擎实际发射未完成周期行",
       len(_t1p72.split("|")) == 6 and "partial=1" in _t1p72
       and "T1P|%d|%s|%d|1|1" in _eng72 and "T1P|%d|%s|%d|1|2" in _eng72)
 
+from core.modes import MODE_NAMES as _MN72, MODE_ABBR as _MABR72
+from core.efis import MODE_DEFAULTS as _MD72, MODE_TUNE_WHITELIST as _MT72
+from core.eris import MODE_VALID_DIMS as _MV72
+check("D4-L5.1 模式名/别名单一来源，EFIS/ERIS 模式表键完整",
+      _MN72 == ("normal", "deep", "full", "extreme")
+      and tuple(_MD72.keys()) == _MN72 and tuple(_MT72.keys()) == _MN72
+      and tuple(_MV72.keys()) == _MN72
+      and set(_MABR72.values()) == set(_MN72))
+
 # D11-L2.1：双通道行为桩（K32 失败 → Nt 成功 → ALREADY=缓存命中；异值不命中）
 import core.winapi as _W72
 _orig72 = (_W72.OpenProcess, _W72.CloseHandle, _W72.SetProcessInformation, _W72.NtSetInformationProcess)
