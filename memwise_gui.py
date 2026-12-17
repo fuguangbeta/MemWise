@@ -949,27 +949,13 @@ def _virtual_screen():
     return 0, 0, 0, 0
 
 
-def _ui_scale(win):
-    """2026-12-17（第5段 D11-L2.1）：对话框按窗口 DPI 放大布局尺寸，预防高缩放下文字/控件被截；主窗固定设计尺寸，不参与缩放。"""
-    try:
-        dpi = int(winapi.get_window_dpi(int(win.winfo_id())) or 0)
-        if dpi <= 0:
-            dpi = int(win.winfo_fpixels("1i") or 96)
-        return max(1.0, min(2.0, dpi / 96.0))
-    except Exception:
-        return 1.0
-
-
 def _center_geometry(win, w, h, parent=None, fit=False):
     """一次性定位窗口到父窗口中央（首次出现即居中，零闪烁），并钳制在屏幕内。
     替代"先默认位置弹出再移动"的两步 geometry，消除闪现与卡顿时不居中的问题"""
     _is_root = (parent is None and getattr(win, "master", None) is None)
     parent = parent if parent is not None else win.master
-    # 2026-12-17（第5段 D11-L2.1/L2.2）：主窗固定设计尺寸（默认 1060×700，不随 DPI 放大）；
-    # 仅对话框按 DPI 放大，作为高缩放下防截断的预防；主窗以主屏为基准、对话框用虚拟桌面边界，
-    # 任何窗口超过屏幕/虚拟桌面时夹取，避免按钮/底部越界。
-    _sc = 1.0 if _is_root else _ui_scale(win)
-    w, h = int(round(w * _sc)), int(round(h * _sc))
+    # 2026-12-17（用户定稿）：主窗与对话框都按设计尺寸放置，不做 DPI 放大；
+    # 仅以“超屏夹取 + 虚拟桌面边界”作为异常缩放的兜底，避免按钮/底部越界。
     if _is_root:
         vx, vy = 0, 0
         sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()

@@ -5382,12 +5382,13 @@ check("D4-L5.1 模式名/别名单一来源，EFIS/ERIS 模式表键完整",
 _wa72 = open(os.path.join(_ROOT72, "core", "winapi.py"), encoding="utf-8").read()
 _ju72 = open(os.path.join(_ROOT72, "core", "judger.py"), encoding="utf-8").read()
 from core.judger import PareJudger as _PJ72
-check("D11-L2.1/L2.2 高 DPI 缩放与虚拟桌面夹取预防",
-      "def _ui_scale" in _gui72 and "def _virtual_screen" in _gui72
-      and "GetSystemMetrics(78)" in _gui72 and "_virtual_screen()" in _gui72)
-check("D11-L2.1 主窗固定 1060×700（不随 DPI 放大），仅对话框按 DPI 放大",
+check("D11-L2.1/L2.2 主窗与子窗按设计尺寸、不做 DPI 放大；虚拟桌面夹取兜底",
+      "def _virtual_screen" in _gui72 and "GetSystemMetrics(78)" in _gui72
+      and "_virtual_screen()" in _gui72 and "def _ui_scale" not in _gui72
+      and "w, h = int(round(w * _sc))" not in _gui72)
+check("D11-L2.1 主窗固定 1060×700，所有窗口仅超屏夹取",
       "MAIN_W, MAIN_H = 1060, 700" in _gui72
-      and "_sc = 1.0 if _is_root else _ui_scale(win)" in _gui72)
+      and "if fit or w > sw or h > sh" in _gui72 and "_sc = 1.0" not in _gui72)
 _i18n72 = open(os.path.join(_ROOT72, "core", "i18n.py"), encoding="utf-8").read()
 _tip_bad72 = [w for w in ("与空闲无关", "仍希望", "每次进入都会二次确认", "单轮收割",
                           "指定的收割阶段", "压制间隔与守护周期", "1 秒级压力控制器",
