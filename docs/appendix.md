@@ -13,7 +13,7 @@ This file holds the technical appendices for the README. Each part stands alone,
 
 ### 执行顺序
 
-一次完整优化按三层推进。系统层按你勾选的操作依次执行：卷缓存冲刷、脏页写回、待机页回收、文件缓存钳制、注册表缓存清理；full/extreme 的系统级全局回收由 1 秒压力控制器负责（不再绑定 60 秒周期）。进程层对通过判定的进程调用 EmptyWorkingSet，只回收它们当前用不到的物理页；deep 额外逐进程清系统壳层（dwm 除外），normal 不碰系统项。深度层对确认可清的进程做一轮系统回收。
+一次完整优化按三层推进。系统层按你勾选的操作依次执行：卷缓存冲刷、脏页写回、待机页回收、文件缓存钳制、注册表缓存清理；full/extreme 的系统级全局回收由 1 秒压力控制器负责（不再绑定 60 秒周期）。进程层对通过判定的进程调用 EmptyWorkingSet，只回收它们当前用不到的物理页；deep 额外逐进程清系统壳层（dwm 除外）；normal 不做全局/壳层，但 60 秒周期仍按勾选做系统缓存操作。深度层对确认可清的进程做一轮系统回收。
 
 ### 守护节奏
 
@@ -52,7 +52,7 @@ This file holds the technical appendices for the README. Each part stands alone,
 
 ### Execution order
 
-One complete pass moves through three layers. The system layer runs the operations you enabled in order: volume cache flushing, dirty-page write-back, standby purging, file-cache clamping and registry cache clearing; full/extreme system-level global reclaim is driven by the 1-second pressure controller (no longer bound to the 60-second cycle). The process layer calls EmptyWorkingSet on processes that passed the checks; deep additionally trims the system shell per process (excluding dwm), while normal never touches system items. The deep layer runs one more systematic pass over confirmed candidates.
+One complete pass moves through three layers. The system layer runs the operations you enabled in order: volume cache flushing, dirty-page write-back, standby purging, file-cache clamping and registry cache clearing; full/extreme system-level global reclaim is driven by the 1-second pressure controller (no longer bound to the 60-second cycle). The process layer calls EmptyWorkingSet on processes that passed the checks; deep additionally trims the system shell per process (excluding dwm); normal does no global/shell pass, while its 60-second cycle still runs the selected system-cache operations. The deep layer runs one more systematic pass over confirmed candidates.
 
 ### Guard rhythm
 

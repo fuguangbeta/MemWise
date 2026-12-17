@@ -118,13 +118,13 @@ No routine intervention is required. Adding frequently used game process names u
 
 ## 清理范围与保护边界 · *Scope and Protections*
 
-执行范围：normal 只回收用户后台进程闲置页与所选系统缓存；deep 另清系统壳层（explorer/dwm 除外）/后台；full/extreme 在忙时按压力做系统级全局工作集回收、待机/脏页/文件缓存清理，并保留 60 秒统计。full 遵守操作勾选；extreme 强制全部操作。
+执行范围：normal 只回收用户后台进程闲置页与所选系统缓存；deep 另清系统壳层（dwm 除外）/后台；full/extreme 在忙时按压力做系统级全局工作集回收、待机/脏页/文件缓存清理，并保留 60 秒统计。full 遵守操作勾选；extreme 强制全部操作。
 
 明确不执行：终止进程、挂起线程、注入代码、修改系统设置或注册表策略、安装驱动、注册系统服务。
 
 保护范围：normal/deep 保护硬关键系统进程、系统支持组件、服务宿主、系统压缩池、排除列表、游戏进程树与自身；deep 额外保护前台 PID 树，只逐进程清壳层；full/extreme 的全局回收会清系统核心与自身（full 跳过游戏且遵守勾选；extreme 忽略勾选、不启用游戏模式），仅建议在明确知情后使用。
 
-Scope: normal only reclaims user-background idle pages and selected system caches; deep additionally trims system shell (excluding explorer/dwm)/background; full/extreme run busy-time system-level global working-set reclaim, standby/dirty/file-cache cleanup and keep 60-second statistics. full honours operation checkboxes; extreme forces all operations.
+Scope: normal only reclaims user-background idle pages and selected system caches; deep additionally trims system shell (excluding dwm)/background; full/extreme run busy-time system-level global working-set reclaim, standby/dirty/file-cache cleanup and keep 60-second statistics. full honours operation checkboxes; extreme forces all operations.
 
 Explicitly excluded: terminating processes, suspending threads, injecting code, modifying system settings or registry policy, installing drivers, and registering a system service.
 
