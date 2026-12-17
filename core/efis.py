@@ -157,7 +157,7 @@ class EfisController:
     def set_mode(self, mode):
         """切换当前清理模式（模式参数组独立；模式切换清空评估窗口——不同模式的
         统计口径不可比，防旧模式数据污染新模式诊断）"""
-        if mode not in MODE_TUNE_WHITELIST:
+        if not isinstance(mode, str) or mode not in MODE_TUNE_WHITELIST:
             mode = "normal"
         if mode != self.current_mode:
             self.current_mode = mode
@@ -185,8 +185,15 @@ class EfisController:
         try:
             with open(efis_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
+            # 2026-12-17（第5段 D3-L4.2）：顶层/版本类型异常不得静默清空调参成果。
+            if not isinstance(data, dict):
+                raise ValueError("调参状态顶层不是对象")
             efis = data.get("efis", {})
+            if not isinstance(efis, dict):
+                raise ValueError("调参状态 efis 不是对象")
             version = efis.get("version", 3)
+            if isinstance(version, bool) or not isinstance(version, (int, float)):
+                raise ValueError("调参状态 version 类型非法: %r" % (version,))
             if isinstance(version, (int, float)) and version < 5:
                 # 2026-12-15（D3-L5.2）：旧调参 schema 的兼容迁移留痕（不静默）
                 try:
@@ -249,7 +256,12 @@ class EfisController:
             # 旧结构迁移后立即按新结构落盘（幂等：v5 文件不会再触发）
             if version < 5:
                 self.save()
-        except Exception:
+        except Exception as _e:
+            try:
+                from core.engine import _event_log
+                _event_log("调参状态读取失败，已使用默认：%r" % (_e,))
+            except Exception:
+                pass
             self.mode_params = {}
             self.current_mode = "normal"
 

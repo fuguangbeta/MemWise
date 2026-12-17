@@ -90,7 +90,8 @@ def sweep_stale_mei_dirs(temp_dir=None, max_dirs=200, min_age_hours=24 * 7, coun
     base = temp_dir or os.environ.get("TEMP") or os.environ.get("TMP")
     if not base or not os.path.isdir(base):
         return 0, 0, 0
-    pat = _re.compile(r"^_MEI\d+$")
+    # 2026-12-17（第5段 D6-L2.1）：覆盖改名存活测试失败后遗留的 _MEI<pid>.del.<pid> 目录。
+    pat = _re.compile(r"^_MEI\d+(?:\.del\.\d+)?$")
     cutoff = _time.time() - max(1, int(min_age_hours)) * 3600
     removed = skipped = freed = 0
     for _d in _glob.glob(os.path.join(base, "_MEI*"))[:max_dirs * 10]:
@@ -185,16 +186,20 @@ def _quarantine_corrupt_state_files():
     try:
         import json as _json
         _dir = _runtime_data_dir()
+        from core.config import MIGRATE_STATE_FILES as _qnames
     except Exception:
         return
-    for _name in ("memwise_state.json", "memwise_efis_state.json",
-                  "memwise_eris_ewma.json", "memwise_eris_calib.json"):
+    for _name in _qnames:
+        if not _name.endswith(".json"):
+            continue
         _p = os.path.join(_dir, _name)
         if not os.path.isfile(_p):
             continue
         try:
             with open(_p, "r", encoding="utf-8") as _f:
-                _json.load(_f)
+                _obj = _json.load(_f)
+            if not isinstance(_obj, dict):
+                raise ValueError("顶层不是对象")
         except Exception:
             try:
                 _bak = "%s.corrupt.%s" % (_p, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
@@ -298,7 +303,14 @@ def _migrate_runtime_data():
             src = os.path.join(base, name)
             dst = os.path.join(base, "data", name)
             if os.path.isfile(src) and not os.path.isfile(dst):
-                os.replace(src, dst)
+                # 2026-12-17（第5段 D6-L4.1）：单文件失败只跳过该文件并留痕，不中止整批。
+                try:
+                    os.replace(src, dst)
+                except Exception as _e:
+                    try:
+                        _event_log("运行时文件迁移失败（跳过 %s）：%r" % (name, _e))
+                    except Exception:
+                        pass
     except Exception:
         pass
 
@@ -322,6 +334,7 @@ def _migrate_state_location():
     目标已有同名文件时保留目标、源留原地（不覆盖、不删除）。
     任一移动失败 → 逆序回滚已移动项，并把本次进程回退到旧目录（config.set_state_base），
     保证“新路径空、旧数据没人读”的情况不会发生。幂等：目标齐全时无动作。"""
+    old_base = None
     try:
         old_base = _legacy_state_base()
         if os.path.normcase(os.path.abspath(old_base)) == os.path.normcase(os.path.abspath(base)):
@@ -377,7 +390,15 @@ def _migrate_state_location():
             except Exception:
                 pass
         return True
-    except Exception:
+    except Exception as _e:
+        # 2026-12-17（第5段 D3-L4.3）：外层异常也不静默；能回退旧 base 就回退并留痕。
+        try:
+            if old_base:
+                from core.config import set_state_base as _ssb
+                _ssb(old_base)
+            _event_log("数据目录迁移外层异常，已回退旧目录：%r" % (_e,))
+        except Exception:
+            pass
         return False
 
 

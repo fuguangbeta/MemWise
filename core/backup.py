@@ -58,12 +58,13 @@ def _data_root(base=None):
 def _state_paths(base=None):
     """四个状态文件 → {标准文件名: 绝对路径}（config.yaml 位于数据根的兄弟 config/ 目录）"""
     root = _data_root(base)
-    return {
-        "config.yaml": os.path.join(root, "..", "config", "config.yaml"),
-        "memwise_state.json": os.path.join(root, "memwise_state.json"),
-        "memwise_efis_state.json": os.path.join(root, "memwise_efis_state.json"),
-        "memwise_eris_ewma.json": os.path.join(root, "memwise_eris_ewma.json"),
-    }
+    out = {}
+    for _n in PACKAGE_STATE_FILES:
+        if _n == "config.yaml":
+            out[_n] = os.path.join(root, "..", "config", "config.yaml")
+        else:
+            out[_n] = os.path.join(root, _n)
+    return out
 
 
 def import_export_dir(base=None):
@@ -136,6 +137,11 @@ def _pack_bytes(name, p, redact_pii=True):
     try:
         raw = open(p, "rb").read().decode("utf-8")
     except Exception:
+        # 2026-12-17（第5段 D7-L2.1/D12-L4.1）：共享导出（redact_pii=True）解码失败必须
+        # fail-closed，不能把原文（可能是 UTF-16 配置/含凭据）原样放进包；仅本机回滚备份
+        # （redact_pii=False）允许退回原始字节。
+        if redact_pii:
+            raise ExportBlocked("配置包中有文件无法安全隐去敏感信息（已中止导出）")
         try:
             return open(p, "rb").read()
         except Exception:
@@ -177,7 +183,17 @@ def _pack_bytes(name, p, redact_pii=True):
                     raise ExportBlocked("配置包中有文件无法安全隐去敏感信息（已中止导出）")
                 return raw.encode("utf-8")
             if isinstance(d.get("stable_anchors"), dict):
-                d["stable_anchors"] = _map_keys(d["stable_anchors"], _path_tokenize)
+                _sa = {}
+                for _ak, _av in d["stable_anchors"].items():
+                    _nk = _path_tokenize(_ak)
+                    if isinstance(_av, dict):
+                        _av = dict(_av)
+                        _ls = _av.get("launch_sig")
+                        if isinstance(_ls, str) and "|" in _ls:
+                            _p, _sep, _c = _ls.rpartition("|")
+                            _av["launch_sig"] = _path_tokenize(_p) + _sep + _c
+                    _sa[_nk] = _av
+                d["stable_anchors"] = _sa
             rb = d.get("rebound")
             if isinstance(rb, dict):
                 for k in ("ewma", "count", "backoff_until", "last_record"):
@@ -227,7 +243,17 @@ def _unpack_bytes(name, data, local_proxy="", local_lists=None, local_prefs=None
             d = json.loads(raw)
             if isinstance(d, dict):
                 if isinstance(d.get("stable_anchors"), dict):
-                    d["stable_anchors"] = _map_keys(d["stable_anchors"], _path_expand)
+                    _sa = {}
+                    for _ak, _av in d["stable_anchors"].items():
+                        _nk = _path_expand(_ak)
+                        if isinstance(_av, dict):
+                            _av = dict(_av)
+                            _ls = _av.get("launch_sig")
+                            if isinstance(_ls, str) and "|" in _ls:
+                                _p, _sep, _c = _ls.rpartition("|")
+                                _av["launch_sig"] = _path_expand(_p) + _sep + _c
+                        _sa[_nk] = _av
+                    d["stable_anchors"] = _sa
                 rb = d.get("rebound")
                 if isinstance(rb, dict):
                     for k in ("ewma", "count", "backoff_until", "last_record"):
@@ -384,7 +410,11 @@ def validate_package(pkg_path):
                 ok = True
                 if name.endswith(".json"):
                     try:
-                        json.loads(data.decode("utf-8"))
+                        _obj = json.loads(data.decode("utf-8"))
+                        # 2026-12-17（第5段 D12-L2.2）：状态 JSON 顶层必须是对象；
+                        # 合法但非对象的 []/1/null 会过 json.loads，落盘后加载崩溃。
+                        if name in _STATE_NAMES and not isinstance(_obj, dict):
+                            ok = False
                     except Exception:
                         ok = False
                 elif name.endswith(".yaml") or name.endswith(".yml"):
@@ -410,6 +440,10 @@ def import_warnings(manifest, base=None):
     “完整复刻会删除本机较新版本生成的文件”必须在导入前告知用户。
     返回待翻译的中文串列表（GUI/CLI 用 tr_msg 逐条显示）。"""
     warns = []
+    _src = manifest.get("source")
+    if _src not in ("export", "backup"):
+        # 2026-12-17（第5段 D12-L5.1）：缺 source 不得按“本机备份”静默处理。
+        warns.append("配置包未记录有效来源，按共享导出处理")
     pv = str(manifest.get("app_version") or "").strip()
     if not pv:
         warns.append("配置包未记录程序版本，无法判断跨版本兼容性")
@@ -421,7 +455,7 @@ def import_warnings(manifest, base=None):
         for n in _STATE_NAMES:
             if n not in files and sp.get(n) and os.path.isfile(sp[n]):
                 warns.append("导入后将删除本机文件：%s" % n)
-    if manifest.get("source") == "export" and "memwise_eris_ewma.json" in set(manifest.get("files") or []):
+    if _src != "backup" and "memwise_eris_ewma.json" in set(manifest.get("files") or []):
         # 2026-12-15（D3-L2.1）：共享包只带平滑窗、不带校准基线；不处理会让效率读数
         # 用本机基线给外来窗口打分。延后到启动时重置校准并重新标定（不删包/不改包内容）。
         warns.append("配置包含其他机器/时点的效率平滑窗（不含校准基线），下次启动将重新标定效率基线")
@@ -454,8 +488,12 @@ def _import_state_core(pkg_path, backup=True, base=None):
         except Exception:
             bak = ""
         if not bak:
-            # 2026-12-10：备份请求了却失败时中止导入——否则崩溃在半途没有任何回滚依据
-            return False, "自动备份失败，已中止导入（未改动任何文件）"
+            # 2026-12-17（第5段 D7-L4.1）：全新空 base 没有可备份文件；此时允许无回滚备份导入。
+            # 有本机状态却备份失败才中止（保住“失败可回滚”的语义）。
+            _has_local = any(os.path.isfile(_p) for _p in _state_paths(base).values())
+            if _has_local:
+                return False, "自动备份失败，已中止导入（未改动任何文件）"
+            bak = ""
     paths = _state_paths(base)
     # 导入保持本机代理地址（代理属于机器私有配置，不随包迁移）；同时还原路径令牌
     _local_proxy = ""
@@ -535,7 +573,7 @@ def _import_state_core(pkg_path, backup=True, base=None):
                     pass
         # 2026-12-15（D3-L2.1）：共享导出包带 ERIS 平滑窗却不带校准；标记下次启动重标定，
         # 避免本机旧校准与导入窗口混配。本机自动备份（source=backup）不触发。
-        if manifest.get("source") == "export" and "memwise_eris_ewma.json" in set(manifest.get("files") or []):
+        if manifest.get("source") != "backup" and "memwise_eris_ewma.json" in set(manifest.get("files") or []):
             try:
                 _flag = os.path.join(os.path.dirname(paths["memwise_state.json"]), "memwise_eris_recalib.flag")
                 with open(_flag, "w", encoding="utf-8") as _f:
@@ -609,13 +647,43 @@ def recover_pending(base=None):
         d = {}
     bak = d.get("backup") or ""
     if bak and os.path.isfile(bak):
+        # 2026-12-17（第5段 D7-L4.2）：恢复前先快照当前状态；恢复失败则还原并保留 journal，
+        # 避免四状态文件出现半新半旧且无法重试。
+        import shutil as _shutil
+        _snap = {}
+        for _name, _p in _state_paths(base).items():
+            if os.path.isfile(_p):
+                try:
+                    _t = _p + ".recover-snap.%d" % os.getpid()
+                    _shutil.copy2(_p, _t)
+                    _snap[_name] = _t
+                except Exception:
+                    pass
         ok, _err = import_state(bak, backup=False, base=base)
         if ok:
+            for _t in _snap.values():
+                try:
+                    os.remove(_t)
+                except Exception:
+                    pass
             try:
                 os.remove(journal)
             except Exception:
                 pass
             return tr_msg("检测到未完成的导入，已从自动备份恢复")
+        # 恢复失败：还原快照并保留 journal（下次启动仍可尝试；不产生半态加重）
+        _paths = _state_paths(base)
+        for _name, _t in _snap.items():
+            try:
+                _shutil.copy2(_t, _paths[_name])
+            except Exception:
+                pass
+        for _t in _snap.values():
+            try:
+                os.remove(_t)
+            except Exception:
+                pass
+        return tr_msg("检测到未完成的导入，恢复失败；请手动导入最近的备份包")
     try:
         if os.path.isfile(journal):
             os.replace(journal, journal + ".failed")

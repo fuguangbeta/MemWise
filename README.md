@@ -346,11 +346,11 @@ Windows 10 20H1 or later, or Windows 11, 64-bit. Administrator rights are needed
 
 默认不联网，也不做任何统计：程序里没有遥测、没有设备标识、没有账号。仅在启用「检查更新」后，程序才向 GitHub 读取版本号、更新包信息与各版本更新说明；启用后每次启动检查一次。请求由 GitHub 接收，对方能看到你的 IP，这是任何联网检查都无法回避的。
 
-日志、配置与学习数据都保存在程序目录下的 data 目录，不会离开这台机器。更新包下载后会做 SHA-256 校验，校验不通过就放弃本次更新并保留当前版本。
+日志与学习数据保存在程序目录下的 data 目录，配置保存在 config 目录，默认都不会自动离开这台机器。你可以主动导出配置包（配置与所选学习数据；不含运行日志、崩溃日志与效率校准文件）。更新包下载后会做 SHA-256 校验，校验不通过就放弃本次更新并保留当前版本。
 
 Nothing goes online by default, and nothing is measured: no telemetry, no device identifier, no account. Only after Check for Updates is enabled does MemWise read version and package information from GitHub, once per startup. The request is received by GitHub, which can observe the client IP address; this is inherent to any online check.
 
-Logs, settings and learning data live in the data folder next to the program and never leave the machine. Downloaded update packages are verified with SHA-256; a failed check abandons the update and keeps the current version.
+Logs and learning data live in the data folder next to the program, and settings live in the config folder; none of them leave the machine automatically. You can explicitly export a configuration package (settings plus the learning data you choose; it excludes run logs, crash logs and the efficiency calibration file). Downloaded update packages are verified with SHA-256; a failed check abandons the update and keeps the current version.
 
 ---
 

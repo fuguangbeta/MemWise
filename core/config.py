@@ -155,6 +155,9 @@ def load():
             else:
                 _warn_once("no_yaml_file", "配置文件是 .yaml 但环境无 PyYAML：已回退默认配置")
                 return d
+        if not isinstance(u, dict):
+            _warn_once("load_non_dict", "配置顶层不是映射，本次使用默认配置")
+            u = {}
         d.update(u)
         # 顶层键白名单（2026-08-14 审查）：历史遗留键（daemon_trim_every_ticks/scheduled_clean 等）
         # 零消费方，加载即过滤防残留（下次 save 自动清除，防死配置名不副实）
@@ -182,9 +185,11 @@ def load():
         _clean = {}
         for _k, _v in _wc.items():
             try:
+                if not isinstance(_v, dict):
+                    continue
                 _mb = int(float(_v.get("mb", 0)))
                 _om = int(float(_v.get("orig_max", 0)))
-            except (TypeError, ValueError, AttributeError):
+            except (TypeError, ValueError, OverflowError, AttributeError):
                 continue
             if isinstance(_k, str) and _k and 256 <= _mb <= WS_CAP_MAX_MB and _om > 0:
                 _clean[_k.strip().lower().replace("/", "\\")] = {"mb": _mb, "orig_max": _om}
@@ -220,11 +225,16 @@ def load():
         if not isinstance(d.get("clean_operations"), list):
             d["clean_operations"] = [k for k in DEFAULT_CFG["clean_operations"] if k in CLEAN_OPS_WHITELIST]
         else:
-            _bad_ops = [k for k in d["clean_operations"] if k not in CLEAN_OPS_WHITELIST]
+            _good_ops, _bad_ops = [], []
+            for _op in d["clean_operations"]:
+                if isinstance(_op, str) and _op in CLEAN_OPS_WHITELIST:
+                    _good_ops.append(_op)
+                else:
+                    _bad_ops.append(_op)
             if _bad_ops:
                 # 2026-11-25 审查 D2-L1.2：写错的清理项此前静默变"未勾选"，用户无从排查
                 _warn_once("bad_ops", f"清理操作含未知项 {_bad_ops!r}，已忽略")
-            d["clean_operations"] = [k for k in d["clean_operations"] if k in CLEAN_OPS_WHITELIST]
+            d["clean_operations"] = _good_ops
     except Exception as e:
         _warn_once("load_fail", f"配置加载失败，本次使用默认配置：{e!r}")
         # 2026-12-15（D2-L4.1）：异常前 d 已混入部分加载值；提示既称“默认配置”，
@@ -238,7 +248,8 @@ def load():
         for _k, _allowed, _dflt in (("clean_mode", CLEAN_MODE_SET, "normal"),
                                     ("close_action", {"ask", "minimize", "exit"}, "ask"),
                                     ("tray_left_action", {"show", "clean"}, "show")):
-            if d.get(_k) not in _allowed:
+            _v = d.get(_k)
+            if not isinstance(_v, str) or _v not in _allowed:
                 _warn_once("enum_" + _k, f"配置 {_k} 非法：{d.get(_k)!r}，已回退 {_dflt}")
                 d[_k] = _dflt
     except Exception:

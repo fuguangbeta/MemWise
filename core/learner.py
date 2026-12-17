@@ -618,6 +618,14 @@ class PareLearner:
                 data = json.load(f)
         except Exception:
             return learner
+        if not isinstance(data, dict):
+            # 2026-12-17（第5段 D3-L4.1）：合法 JSON 但非对象（[]/1/null）不崩启动。
+            try:
+                from core.engine import _event_log
+                _event_log("学习状态顶层不是对象，已忽略加载")
+            except Exception:
+                pass
+            return learner
         _ver = data.get("version") if isinstance(data, dict) else None
         if isinstance(_ver, int) and _ver > STATE_VERSION:
             try:

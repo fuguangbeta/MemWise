@@ -1024,9 +1024,13 @@ def _fc_orig_save(orig):
     try:
         import json
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        tmp = p + ".tmp"
+        # 2026-12-17（第5段 D6-L4.2）：进程隔离 tmp + fsync + 原子替换，
+        # 防多进程互相覆盖/掉电丢原值；失败保留原文件。
+        tmp = p + ".%d.tmp" % os.getpid()
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"min": int(orig[0]), "max": int(orig[1]), "ts": time.time()}, f)
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, p)
     except Exception:
         pass
