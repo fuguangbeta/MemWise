@@ -819,8 +819,9 @@ with open(_tmp25e, "w", encoding="utf-8") as f:
                         "current_scene": "general", "scene_stable": 3, "cycle_count": 7,
                         "symptoms": {}, "adjust_log": []}}, f)
 _efm25 = EfisController(_tmp25)
-check("v3 迁移:normal 组用旧全局参数", _efm25.get_params("normal")["pid_kp"] == 0.9
-      and _efm25.get_params("normal")["target_usage"] == 55, str(_efm25.get_params("normal")))
+check("v3 迁移:normal 组用旧全局参数（target 受 normal 上限钳制）", _efm25.get_params("normal")["pid_kp"] == 0.9
+      and _efm25.get_params("normal")["target_usage"] == 50
+      and _efm25._group("normal")["params"]["target_usage"] == 55, str(_efm25.get_params("normal")))
 check("v3 迁移:deep 组用模式初始值", _efm25.get_params("deep")["target_usage"] == 40)
 check("v3 迁移:落盘为 v5 扁平结构", json.load(open(_tmp25e, encoding="utf-8"))["efis"]["version"] == 5,
       str(json.load(open(_tmp25e, encoding="utf-8"))["efis"].get("version")))
@@ -847,7 +848,9 @@ check("v4 迁移:保留当前场景组症状", _efm26._group("normal")["symptoms
 check("v4 迁移:非当前场景组与旧版孤儿组不进入新结构",
       set(_efm26.mode_params.get("normal", {}).keys()) == {"params", "symptoms"},
       str(list(_efm26.mode_params.get("normal", {}).keys())))
-check("v4 迁移:缺当前场景组时回退 general", _efm26.get_params("full")["target_usage"] == 40,
+check("v4 迁移:缺当前场景组时回退 general（target 受 full 上限钳制）",
+      _efm26._group("full")["params"]["target_usage"] == 40
+      and _efm26.get_params("full")["target_usage"] == 30,
       str(_efm26.get_params("full")["target_usage"]))
 check("v4 迁移:模式/周期/调参记录保留", _efm26.current_mode == "normal" and _efm26._cycle == 11
       and len(_efm26._adjust_log) == 1)
@@ -5529,9 +5532,11 @@ check("R6 T1 full/extreme 改 G 段；旧 T1 idle 字段已移除",
 check("R7 手动/CLI 全量补全局；守护 60s 不再重复全局",
       "if mode in (\"full\", \"extreme\") and self._manual_run and run_ws" in _src73c
       and "ws_global_rounds" in _src73c and "reclaim_global" in _src73c)
-check("R8 设置自适应接口：target cap/冷却来自单一策略",
+check("R8 设置自适应接口：target cap/冷却来自单一策略，EFIS 同口径钳制",
       "MODE_POLICIES" in open(os.path.join(_ROOT72, "core", "modes.py"), encoding="utf-8").read()
-      and "effective_target" in open(os.path.join(_ROOT72, "core", "modes.py"), encoding="utf-8").read())
+      and "effective_target" in open(os.path.join(_ROOT72, "core", "modes.py"), encoding="utf-8").read()
+      and "get_policy(_m).target_cap" in open(os.path.join(_ROOT72, "core", "efis.py"), encoding="utf-8").read()
+      and "get_policy(self.current_mode).target_cap" in open(os.path.join(_ROOT72, "core", "efis.py"), encoding="utf-8").read())
 
 cnt = len(re.findall(r'^\s*check\(', open(__file__, encoding='utf-8').read(), re.MULTILINE))
 print(f"\n{'='*40}")

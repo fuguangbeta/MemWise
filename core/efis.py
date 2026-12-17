@@ -167,8 +167,15 @@ class EfisController:
             self._last_change.clear()   # 新模式=新上下文：不继承上一模式的停留计时钟
 
     def get_params(self, mode=None):
-        """返回指定（或当前）模式的参数快照（浅拷贝，防外部修改污染组）"""
-        return dict(self._group(mode)["params"])
+        """返回指定（或当前）模式的参数快照（浅拷贝）；target_usage 受模式上限钳制。"""
+        _m = mode or self.current_mode
+        _p = dict(self._group(mode)["params"])
+        try:
+            _p["target_usage"] = min(float(_p.get("target_usage", 60)),
+                                    float(get_policy(_m).target_cap))
+        except Exception:
+            pass
+        return _p
 
     def _efis_state_path(self):
         """EFIS 状态文件路径 = 状态文件同目录下的 memwise_efis_state.json。
@@ -352,7 +359,8 @@ class EfisController:
         agg_mean = sum(s.get("agg", 0.5) for s in w) / n
         agg_change = sum(abs(s.get("agg", 0.5) - agg_mean) for s in w) / n
         results = {}
-        target = self.params.get("target_usage", 60)
+        target = min(float(self.params.get("target_usage", 60)),
+                     float(get_policy(self.current_mode).target_cap))
         if deepen_waste and deepen_cnt > 0:
             results["deepen_theta"] = +1
         elif theta_above < 0.15 and mem_avg > target:
