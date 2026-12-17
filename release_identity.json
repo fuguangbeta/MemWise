@@ -1,0 +1,23 @@
+{
+  "version": "5.10.076",
+  "main_head": "fe255efc170fe71cbcb82dd256286338acd245d8",
+  "asset_commit": "fe255efc170fe71cbcb82dd256286338acd245d8",
+  "exe_size": 10401116,
+  "sha256": "B40DA2842E5C018F28E31BAEEF6A12642287A8901ABC360FAD257CB7311709E7",
+  "body_length": 396,
+  "changelog_entries": 6,
+  "regression": 1019,
+  "release_id": 477048888,
+  "tag": "v5.10.076",
+  "built_at": "2026-12-11T01:40:00+08:00",
+  "main_head_at_release": "fe255efc170fe71cbcb82dd256286338acd245d8",
+  "head_note": "main_head/main_head_at_release/asset_commit 为发布时点提交存档；当前本地 HEAD 不再写入本文件（避免随本地提交漂移）",
+  "build_tool": "PyInstaller 6.21.0",
+  "url": "https://github.com/fuguangbeta/MemWise/releases/tag/v5.10.076",
+  "asset_verified": "GitHub API digest sha256:b40da284…1709e7 与本地一致；size 10,401,116",
+  "old_assets": "62 个 release；38 个已登记版本逐一核验 0 不一致（含 v5.10.070）；23 个 v1.x/v2.x/v3.0–3.3 早期版本无历史基线（本地标签实测早期 23 个；38+23+当前 v5.10.076=62 闭合）",
+  "smoke": "临时目录 --minimized 启动：窗口标题 MemWise v5.10.076、进程存活、无崩溃",
+  "entry_rule": "行为变更计条（2026-12-10 用户确认）；本版 6 条",
+  "series_rule": "5.10 系列补丁延续：第三位=系列累计 6+70=76 条",
+  "prev_release": "v5.10.070（476440671 / 10,397,458 B / 2 条）"
+}

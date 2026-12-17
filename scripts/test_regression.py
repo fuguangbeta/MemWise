@@ -5301,16 +5301,28 @@ check("更新说明聚合沿途各版本且不截断",
 
 # ── 2026-12-15 第5段 D/E 修复补强断言（不新增段号，避免破坏段号登记）──
 _ROOT72 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+def _opt72(rel):
+    """本机专用/未入库文件：干净检出不存在时返回空串，相关断言跳过。"""
+    try:
+        return open(os.path.join(_ROOT72, rel.replace("/", os.sep)), encoding="utf-8").read()
+    except OSError:
+        return ""
 _eng72 = open(os.path.join(_ROOT72, "core", "engine.py"), encoding="utf-8").read()
 _cl72 = open(os.path.join(_ROOT72, "core", "cleaner.py"), encoding="utf-8").read()
 _tr72 = open(__file__, encoding="utf-8").read()
 _gui72 = _g72s
 _ci72 = open(os.path.join(_ROOT72, ".github", "workflows", "ci.yml"), encoding="utf-8").read()
-_va72 = open(os.path.join(_ROOT72, "scripts", "version_audit.py"), encoding="utf-8").read()
+_va72 = _opt72("scripts/version_audit.py")
 _spec72 = open(os.path.join(_ROOT72, "MemWise.spec"), encoding="utf-8").read()
 _schema72 = open(os.path.join(_ROOT72, "docs", "log-schema.md"), encoding="utf-8").read()
-_dev72 = open(os.path.join(_ROOT72, "scripts", "dev_rebuild.py"), encoding="utf-8").read()
-_sync72 = open(os.path.join(_ROOT72, "scripts", "release_sync.py"), encoding="utf-8").read()
+_dev72 = _opt72("scripts/dev_rebuild.py")
+_sync72 = _opt72("scripts/release_sync.py")
+_rep72 = _opt72("scripts/release_replace_asset.py")
+_id72 = {}
+try:
+    _id72 = json.load(open(os.path.join(_ROOT72, "release_identity.json"), encoding="utf-8"))
+except OSError:
+    pass
 
 check("D10-L5.1 段号缺号守卫覆盖到 72 段", _MAX_SEC66 == 72 and "72" in _sec66)
 
@@ -5333,17 +5345,20 @@ check("D5-L2.2 超时分支不再抢先写冷却（L3 同理；真实结果由 s
       and "self.judger.mark_failed(_s.name.lower(), max(1, _tc))" not in _cl72
       and "不抢先写冷却" in _tr72)
 
-_id72 = json.load(open(os.path.join(_ROOT72, "release_identity.json"), encoding="utf-8"))
-check("D9-L2.1 版本/身份审计接入 CI，CI 解释器统一 3.14",
-      "version_audit.py --strict" in _ci72 and "python-version: '3.14'" in _ci72
-      and "audit_release_identity" in _va72 and "def _excluded_modules_from_spec" in _va72)
-check("D9-L1.1 身份档案移除会漂移的 current_head，改记 head_note/build_tool",
-      "current_head" not in _id72 and "head_note" in _id72 and "build_tool" in _id72)
-check("D9-L2.3 旧资产统计闭合（早期 23 个）",
-      "23 个" in str(_id72.get("old_assets", "")) and "闭合" in str(_id72.get("old_assets", "")))
-check("D13-L5.2 / D9-L2.2 排除清单单一来源（spec → audit），无第二份硬编码",
-      "hashlib" in _spec72 and "_EXCLUDED_MODULES = {" not in _va72
-      and "def _excluded_modules_from_spec" in _va72)
+check("D13-L2.1 CI 不依赖未入库脚本，解释器统一 3.14",
+      "version_audit.py" not in _ci72 and "python-version: '3.14'" in _ci72)
+if _va72:
+    check("D9-L2.1 版本/身份审计能力完整（本地工具；缺失时回归跳过）",
+          "audit_release_identity" in _va72 and "def _excluded_modules_from_spec" in _va72)
+if _id72:
+    check("D9-L1.1 身份档案移除会漂移的 current_head，改记 head_note/build_tool",
+          "current_head" not in _id72 and "head_note" in _id72 and "build_tool" in _id72)
+    check("D9-L2.3 旧资产统计闭合（早期 23 个）",
+          "23 个" in str(_id72.get("old_assets", "")) and "闭合" in str(_id72.get("old_assets", "")))
+if _va72:
+    check("D13-L5.2 / D9-L2.2 排除清单单一来源（spec → audit），无第二份硬编码",
+          "hashlib" in _spec72 and "_EXCLUDED_MODULES = {" not in _va72
+          and "def _excluded_modules_from_spec" in _va72)
 check("D13-L5.1 图标参数单一来源（icon_spec）",
       "from core.icon_spec import" in _gui72
       and "from core.icon_spec import ICON_COMBOS" in open(os.path.join(_ROOT72, "scripts", "_icon_bake.py"), encoding="utf-8").read()
@@ -5363,6 +5378,10 @@ _t1line72 = [l for l in _schema72.splitlines() if l.startswith("T1|")][0]
 check("D10-L2.1 T1 规范头 27 字段且末列 F（代码与规范同口径）",
       len(_t1line72.split("|")) == 27 and _t1line72.rstrip().endswith("|F")
       and "F:%s/%d" in _eng72)
+_t1p72 = [l.strip("`") for l in _schema72.splitlines() if l.strip("`").startswith("T1P|")][0]
+check("D10-L2.2 T1P 规范头 6 字段且引擎实际发射未完成周期行",
+      len(_t1p72.split("|")) == 6 and "partial=1" in _t1p72
+      and "T1P|%d|%s|%d|1|1" in _eng72 and "T1P|%d|%s|%d|1|2" in _eng72)
 
 # D11-L2.1：双通道行为桩（K32 失败 → Nt 成功 → ALREADY=缓存命中；异值不命中）
 import core.winapi as _W72
@@ -5383,13 +5402,16 @@ finally:
 check("D11-L1.2/L2.1 内存优先级：Nt 成功入缓存，ALREADY 命中同值、异值拒绝",
       _r72a is True and _r72b is True and _r72c is False, "%r/%r/%r" % (_r72a, _r72b, _r72c))
 
-check("D13-L4.1/2/3 本地重建：--clean、失败恢复旧 exe、存活+日志校验",
-      "--clean" in _dev72 and "恢复旧 exe" in _dev72 and "新程序存活且已产生启动日志" in _dev72)
-check("D9-L3.1/L4.2/L4.3 发布同步：增量跳过、非 404 失败、缺文件提示",
-      "内容未变，跳过" in _sync72 and "strict=True" in _sync72
-      and "本地文件缺失" in _sync72 and "NEWS = [" not in _sync72)
-check("D7-L2.1 旧资产无哈希时做 PE 形态校验并提示有限校验",
-      "仅做大小 + PE 头校验（有限校验）" in open(os.path.join(_ROOT72, "scripts", "release_replace_asset.py"), encoding="utf-8").read())
+if _dev72:
+    check("D13-L4.1/2/3 本地重建：--clean、失败恢复旧 exe、存活+日志校验",
+          "--clean" in _dev72 and "恢复旧 exe" in _dev72 and "新程序存活且已产生启动日志" in _dev72)
+if _sync72:
+    check("D9-L3.1/L4.2/L4.3 发布同步：增量跳过、非 404 失败、缺文件提示",
+          "内容未变，跳过" in _sync72 and "strict=True" in _sync72
+          and "本地文件缺失" in _sync72 and "NEWS = [" not in _sync72)
+if _rep72:
+    check("D7-L2.1 旧资产无哈希时做 PE 形态校验并提示有限校验",
+          "仅做大小 + PE 头校验（有限校验）" in _rep72)
 check("D13-L1.1 README 命令行承诺与发布 exe 实际一致",
       "发布版的 `MemWise.exe` 只提供图形界面" in open(os.path.join(_ROOT72, "README.md"), encoding="utf-8").read()
       and "command-line entry point is `memwise.py`" in open(os.path.join(_ROOT72, "README.md"), encoding="utf-8").read())

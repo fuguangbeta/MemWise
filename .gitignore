@@ -51,6 +51,7 @@ config/*.bak*
 config/*.tmp
 config/.write_test*
 *.json
+!release_identity.json
 
 # DSH 工作区本地配置（含记忆库目录联接）
 .dsh/
