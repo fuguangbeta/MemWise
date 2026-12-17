@@ -2,6 +2,7 @@
 EFIS 调参器 —— 因果诊断驱动的 12 参数自适应
 按清理模式 4 组隔离（每组白名单见 MODE_TUNE_WHITELIST）；状态 schema v5（场景维度已删）
 """
+from core.modes import get_policy
 import os, time, json
 from collections import deque
 

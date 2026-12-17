@@ -15,7 +15,9 @@ except Exception:
 
 from core.kalman import KalmanProfile
 from core.prior import HierarchicalPrior
-from core.learner import Profile, PareLearner, SYSTEM_CORE, _is_system_core, SYSTEM_CORE_EXE
+from core.learner import (Profile, PareLearner, HARD_CRITICAL, SYSTEM_SHELL,
+                          PROTECTED_SYSTEM, is_protected_system, is_system_shell,
+                          is_hard_protected)
 from core.judger import PidController, PareJudger
 from core.config import load as config_load, DEFAULT_CFG
 from core.efis import EfisController, PARAMS
@@ -73,14 +75,21 @@ for n,a,b in [("chrome.exe",5,1),("msedge.exe",4,2),("firefox.exe",6,1)]:
 check("peer avg θ>0.35", HierarchicalPrior.initial_theta("brave.exe",profiles)>0.35)
 check("unknown θ=0.35", HierarchicalPrior.initial_theta("x.exe",{})==0.35)
 
-print("\n[3] SYSTEM_CORE 保护名单（v3.7.09 修复：快照名带 .exe，派生集统一入口）")
-check("exe 派生集完备", "svchost.exe" in SYSTEM_CORE_EXE and "explorer.exe" in SYSTEM_CORE_EXE)
-check("svchost.exe 命中", _is_system_core("svchost.exe") is True)
-check("无后缀也命中", _is_system_core("svchost") is True)
-check("system 进程命中", _is_system_core("System") is True)
-check("memory compression 命中", _is_system_core("memory compression") is True)
-check("普通进程不命中", _is_system_core("notepad.exe") is False)
-check("空名安全", _is_system_core(None) is False and _is_system_core("") is False)
+print("\n[3] 系统分级保护名单（硬关键/壳层/服务/支持/压缩池）")
+check("系统保护集含 svchost/explorer/System/Memory Compression",
+      "svchost" in PROTECTED_SYSTEM and "explorer" in PROTECTED_SYSTEM
+      and "system" in PROTECTED_SYSTEM and "memory compression" in PROTECTED_SYSTEM)
+check("svchost.exe 命中", is_protected_system("svchost.exe") is True)
+check("无后缀也命中", is_protected_system("svchost") is True)
+check("system 进程命中", is_protected_system("System") is True)
+check("memory compression 命中", is_protected_system("memory compression") is True)
+check("普通进程不命中", is_protected_system("notepad.exe") is False)
+check("空名安全", is_protected_system(None) is False and is_protected_system("") is False)
+check("硬关键/壳层/支持分层", is_hard_protected("lsass.exe") and is_hard_protected("svchost.exe")
+      and not is_hard_protected("explorer.exe") and is_system_shell("explorer.exe")
+      and not is_system_shell("explorer.exe", include_dwm=True) is False)
+check("deep 壳层排除 dwm", is_system_shell("dwm.exe") is True
+      and is_system_shell("dwm.exe", include_dwm=False) is False)
 
 print("\n[4] Profile")
 p=Profile("test.exe"); check("alpha=2", p.alpha==2); check("beta=1", p.beta==1)
@@ -675,32 +684,10 @@ j_f = PareJudger(PareLearner(), {"kp":0.6,"ki":0.15,"kd":0.1,"target_usage":60,"
 j_f._mode_guard = "full"; j_f.aggressiveness = 0.1
 ok_f, _ = j_f.can_trim(sg)
 check("活动确认 full 跳过", ok_f)
-# ── ws_sweep 使用率门控：中高压(≥33%)执行 / 低压豁免（monkeypatch，不触碰真实系统操作）──
-from core.cleaner import PareCleaner, DEEP_WSSWEEP_PCT_GATE
+from core.cleaner import PareCleaner
 import core.winapi as _wa
-def _run_deep_opt(pct):
-    lr_o = PareLearner()
-    j_o = PareJudger(lr_o, {"kp":0.6,"ki":0.15,"kd":0.1,"target_usage":60,"never":[],"efis_params":{}})
-    c_o = PareCleaner(j_o)
-    captured = {}
-    c_o._layer1_memreduct = lambda **kw: captured.update(ops=kw.get('ops'))
-    c_o._layer3_deep = lambda *a, **k: None  # 防真实系统清理调用
-    c_o._sweep_all_unprotected = lambda *a, **k: captured.update(sweep=True)
-    _orig_ms = _wa.get_memory_status
-    _orig_mub = _wa.get_memory_used_bytes
-    _wa.get_memory_status = lambda: {"pct": pct, "total": 16<<30, "avail": (16<<30)-int(pct/100*16)<<30, "used": int(pct/100*16)<<30}
-    _wa.get_memory_used_bytes = lambda: int(pct/100*16)<<30
-    try:
-        c_o.optimize([], lr_o, "deep", operations=["ws"], aggressiveness=0.1)
-    finally:
-        _wa.get_memory_status = _orig_ms
-        _wa.get_memory_used_bytes = _orig_mub
-    return captured
-ops_hi = _run_deep_opt(40)
-check("deep 使用率40% ws_sweep 执行", ops_hi.get("sweep") is True and "ws_sweep" not in (ops_hi.get("ops") or set()), str(ops_hi))
-ops_lo = _run_deep_opt(30)
-check("deep 使用率30% ws_sweep 豁免", "sweep" not in ops_lo, str(ops_lo))
-check("DEEP_WSSWEEP_PCT_GATE=33", DEEP_WSSWEEP_PCT_GATE == 33)
+check("旧受保护 sweep 已移除（控制器接管全局）", not hasattr(PareCleaner, "_sweep_all_unprotected"))
+check("旧 extreme 全局入口已移除", not hasattr(PareCleaner, "_extreme_global_ws"))
 # ── fast_track 梯度：deep 350KB/s 档（normal 500 不进 / deep 400 进）──
 def _run_ft(mode, refill_kb):
     lr_f = PareLearner()
@@ -1222,8 +1209,10 @@ check("F6 实时退出注释接线", "实时退出" in _eng26_src and "实时退
 # ── F7 双语残留清零 ──
 check("F7 CLI reason 翻译", "tr_msg(reason)" in _mw26_src)
 # ── F8 docstring 与实现一致（extreme 全局 WS）──
-check("F8 extreme 全局 WS 路径描述", "MemoryEmptyWorkingSets" in _cl26_src
-      and "extreme" in _cl26_src and "layer2(full probe+trim)" not in _cl26_src)
+check("F8 全局 WS 路径描述（winapi 原语 + pressure 控制器）",
+      "MemoryEmptyWorkingSets" in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core", "winapi.py"), encoding="utf-8").read()
+      and "reclaim_global" in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core", "pressure.py"), encoding="utf-8").read()
+      and "layer2(full probe+trim)" not in _cl26_src)
 # ── F9 never 黑名单归一（临时文件，不碰真实配置）──
 _tc26n = os.path.join(tempfile.gettempdir(), "mw_cfg_never.yaml")
 with open(_tc26n, "w", encoding="utf-8") as f:
@@ -1641,8 +1630,8 @@ check("F8 跨用户会话退出前有提示", "MessageBoxW" in _gui34 and "只�
 check("F9 日志文件名文案订正", "memwise1.log" not in _i18n34 and "memwise1.log" not in _gui34
       and "memwise.log.1" in _i18n34)
 check("F10 自适应 gap 收敛到 8-20", "min(20.0, gap + 3)" in _eg34 and "min(25.0, gap + 3)" not in _eg34)
-check("F24 新增守护周期控件与更名后的标签",
-      "守护周期: " in _gui34 and "周期内轻量压制间隔: " in _gui34 and "ttk.Spinbox" in _gui34)
+check("F24 统计/图表周期与周期内系统操作间隔控件标签",
+      "统计/图表周期: " in _gui34 and "周期内系统操作间隔: " in _gui34 and "ttk.Spinbox" in _gui34)
 check("F32 标准权限显式提示", "当前为标准权限运行" in _gui34 and "当前为标准权限运行" in _i18n34)
 check("F32 运行时显式提权 + 防重启循环",
       "def _relaunch_elevated" in _gui34 and '"runas"' in _gui34 and "--elevated-retry" in _gui34)
@@ -2878,7 +2867,7 @@ _eg45f = open(os.path.join(_ROOT34, "core", "engine.py"), encoding="utf-8").read
 check("四模式专项统计键齐备（normal/deep/full/extreme）",
       all(k in _cl45f for k in ("normal_final_sweep", "normal_l3_extra",
                                     "deep_final_sweep", "deep_final_freed",
-                                    "ws_sweep_rounds", "ws_global_rounds")))
+                                    "ws_global_rounds", "shell_reclaim_rounds")))
 check("extreme 全局 WS 统计键齐备",
       "ws_global_freed" in _cl45f and "empty_all_working_sets" in _cl45f)
 check("日志时间戳按播报时刻固定（恢复/重渲染不重盖章）",
@@ -2915,45 +2904,43 @@ check("full 回弹二轮有预算与计数",
       and "full_rebound_cand" in _cl45f and "full_rebound_hits" in _cl45f)
 check("N2 与 N1 同用周期级裁剪标记",
       'not _l3_done and getattr(self, "_cycle_any_trim", False)' in _cl45f)
-check("两处尾段均在执行前补判周期门控，且不再按 deadline 降级",
-      _cl45f.count("self.refresh_cycle_gate()") >= 3
+check("旧 idle 择时门已整体移除，尾段不按 deadline 降级",
+      "refresh_cycle_gate" not in _cl45f and "self._heavy_allow" not in _cl45f
+      and "get_idle_seconds" not in _cl45f
       and "deadline + 5.0" not in _cl45f and "deadline + 2.0" not in _cl45f)
 check("T1 新增前台未变字段 F:", '"F:%s/%d"' in _eg45f)
 check("T1 deep 段为两字段（收尾次数/释放MB）",
       '"%d/%.1f" % (_dl["deep_final_sweep"], _dl["deep_final_freed"]' in _eg45f)
-check("deep 尾段闸门只看停手/游戏/轻量，不看 deadline",
-      "winapi.get_idle_seconds() >= _HEAVY_IDLE_OTHER" in _cl45f
-      and "def _deep_tail_gate(self):" in _cl45f)
+check("deep 尾段闸门只看游戏/轻量，不再看 idle",
+      "def _deep_tail_gate(self):" in _cl45f
+      and "winapi.get_idle_seconds()" not in _cl45f
+      and "def _heavy_allowed" not in _cl45f)
 check("W4 第八道门统一判定（cleaner ≥6 处 / judger ≥4 处；存在性断言，2026-11-25 D10-L5.1）",
       _cl45f.count("ws_cap_blocked(") >= 6 and _jd45f.count("ws_cap_blocked(") >= 4
       and "def ws_cap_blocked(self, path):" in _jd45f
       and "if not self._capped_paths or not path:" in _jd45f)
-# W4b 行为级（2026-12-10）：清扫通道必须真正跳过「已设硬上限」的进程，
-# 而不是只靠源码文本存在性（D10-L1.1 同族：文本断言替代行为断言）。
+# W4b 行为级（2026-12-10；2026-12-17 改为 deep 壳层逐进程通道）：
+# 壳层逐进程清必须跳过已设硬上限的进程；全局 API 无法逐个跳过（由控制器/用户开关控制）。
 from core.cleaner import PareCleaner as _PC_W4b
 _W4b_called = []
 _W4b_j = PareJudger(PareLearner(), {"never": [], "efis_params": {}})
 _W4b_j.ws_cap_blocked = lambda p: bool(p and "capped" in str(p))
+_W4b_j._self_pids = set()
 _W4b_c = _PC_W4b(_W4b_j)
-def _w4b_snap(_pid, _name):
-    _s = type("sW4b", (), {})()
-    _s.pid = _pid; _s.name = _name; _s.ws = 50 << 20
-    _s.path = "d:\\" + _name; _s.create = 1; _s.fg = False; _s.cpu = 0.0; _s.pf = 0
-    return _s
-_W4b_snaps = [_w4b_snap(9100, "plain.exe"), _w4b_snap(9101, "capped.exe")]
 import core.winapi as _waW4b
-_orig_w4b = (_waW4b.empty_ws_ex, _waW4b.get_process_times, _waW4b.get_process_memory)
-_waW4b.empty_ws_ex = lambda pid, *a, **k: (_W4b_called.append(pid), ("ok", 0))[1]
-_waW4b.get_process_times = lambda pid: {"create": 1}
-_waW4b.get_process_memory = lambda pid: {"ws": 50 << 20}
+_orig_w4b = (_waW4b.enum_processes, _waW4b.get_process_path, _waW4b.empty_ws, _waW4b.get_memory_used_bytes)
+_waW4b.enum_processes = lambda: [(9100, 'explorer.exe', 0), (9101, 'explorer.exe', 0)]
+_waW4b.get_process_path = lambda pid: (r'd:\\app\\plain.exe' if pid == 9100 else r'd:\\app\\capped.exe')
+_waW4b.empty_ws = lambda pid: (_W4b_called.append(pid), True)[1]
+_waW4b.get_memory_used_bytes = lambda: 0
 try:
-    _W4b_c._sweep_all_unprotected(_W4b_snaps, mode="full")
+    _W4b_c.reclaim_shell(protect_foreground=False, include_dwm=False)
 finally:
-    _waW4b.empty_ws_ex, _waW4b.get_process_times, _waW4b.get_process_memory = _orig_w4b
-check("W4b 清扫跳过「已设硬上限」进程（行为级）",
+    _waW4b.enum_processes, _waW4b.get_process_path, _waW4b.empty_ws, _waW4b.get_memory_used_bytes = _orig_w4b
+check("W4b 壳层逐进程跳过「已设硬上限」进程（行为级）",
       9101 not in _W4b_called and 9100 in _W4b_called, repr(_W4b_called))
-check("W4b 跳过计入 ws_sweep_skip_cap",
-      int(_W4b_c.stats.get("ws_sweep_skip_cap") or 0) >= 1, str(_W4b_c.stats.get("ws_sweep_skip_cap")))
+check("W4b 跳过计入 shell_reclaim_skipped",
+      int(_W4b_c.stats.get("shell_reclaim_skipped") or 0) >= 1, str(_W4b_c.stats.get("shell_reclaim_skipped")))
 # EFIS 白名单守卫不可达性（2026-12-10）：四模式均登记 ⇒ tick 的 whitelist 分支当前不可达，
 # 保留为未来模式防御；此断言保证「一旦新增模式却漏登记白名单，这里先红」。
 from core.efis import MODE_TUNE_WHITELIST as _WL_ef
@@ -3872,8 +3859,6 @@ for _n55 in ("empty_ws", "empty_standby", "flush_modified_pages",
              "purge_low_priority_standby"):
     _old55[_n55] = getattr(_C55.winapi, _n55)
     setattr(_C55.winapi, _n55, _rec55(_n55))
-_old_idle55 = _C55.winapi.get_idle_seconds
-_C55.winapi.get_idle_seconds = lambda: 999.0        # 视为空闲，让择时门放行（本测试只管 gap 操作集）
 try:
     _l55c = PareLearner(); _j55c = PareJudger(_l55c, {"never": [], "clean_passes": 4, "efis_params": {}})
     _c55c = PareCleaner(_j55c)
@@ -3886,7 +3871,6 @@ try:
     _high55 = set(_c55calls)
     _c55c.shutdown()
 finally:
-    _C55.winapi.get_idle_seconds = _old_idle55
     for _n55, _f55 in _old55.items():
         setattr(_C55.winapi, _n55, _f55)
 check("P08 全部取消 ⇒ 零调用（含自身）", _e55 == [])
@@ -4304,8 +4288,7 @@ def _mk62(mode, agg):
     _c62._layer2_process = lambda *a, **k: (_calls62.append(("l2",)), ([], []))[1]
     _c62._layer3_deep = lambda *a, **k: _calls62.append(("l3",))
     _c62._final_consolidation = lambda *a, **k: _calls62.append(("final",))
-    _c62._layer1_ops = lambda _ops: {"ws_sweep", "registry"}
-    _c62._sweep_all_unprotected = lambda *a, **k: _calls62.append(("sweep",))
+    _c62._layer1_ops = lambda _ops: {"registry"}
     # 环境无关（2026-11-08）：deep 的 ws_sweep 使用率门控（<33% 移除）依赖**真实**内存使用率，
     # 低负载机器上 pct 在 32~34 抖动会让 J24c 随机失败（实测 pct=34 仍偶发）。固定 pct=50。
     import core.cleaner as _cm62x
@@ -4321,11 +4304,11 @@ _cn62, _rn62 = _mk62("normal", 0.9)
 check("J24b normal 表征：layer2 → layer1(full=False) → layer3",
       _cn62 == [("l2",), ("l1", False, ("registry",), True), ("l3",)], str(_cn62))
 _cd62, _rd62 = _mk62("deep", 0.5)
-check("J24c deep 表征：layer2 → layer1(full=True) → layer3",
-      _cd62 == [("l2",), ("sweep",), ("l1", True, ("registry",), True), ("l3",)], str(_cd62))
+check("J24c deep 表征：layer2 → layer1(full=True) → layer3（无旧 sweep）",
+      _cd62 == [("l2",), ("l1", True, ("registry",), True), ("l3",)], str(_cd62))
 _cf62, _rf62 = _mk62("full", 0.5)
-check("J24d full 表征：layer2 → layer1(full=True) → layer3 → final，agg 强制 0.8",
-      _cf62 == [("l2",), ("sweep",), ("l1", True, ("registry",), True), ("l3",), ("final",)]
+check("J24d full 表征：layer2 → layer1(full=True) → layer3 → final，agg 强制 0.8（无旧 sweep）",
+      _cf62 == [("l2",), ("l1", True, ("registry",), True), ("l3",), ("final",)]
       and abs(_rf62["aggressiveness"] - 0.8) < 1e-9, str(_cf62))
 # ── C12 表征：_trim_process 四场景（拆分前后逐项一致）──
 import time as _t62
@@ -4818,80 +4801,85 @@ check("K7 _upd_log 读 log_to_file 并分流到崩溃通道",
 check("K8 内存条/托盘刷新链 5s（原 2s）", "self.root.after(5000, self._refresh_mem)" in _gsrc62
       and "after(2000, self._refresh_mem)" not in _gsrc62)
 
-print("\n[63] 2026-11-11 重系统操作择时门（ws_sweep / modified / filecache）")
+print("\n[63] 2026-12-17 忙时压力控制器（1s 闭环 / 无 idle / full-extreme 全局）")
 
 import core.winapi as _wa63
-import ctypes as _ct63
-_idle63 = _wa63.get_idle_seconds()
-check("K9 get_idle_seconds 返回非负有限值", isinstance(_idle63, float) and 0.0 <= _idle63 < 1e7, repr(_idle63))
-check("K9b LASTINPUTINFO 结构体 8 字节（x64）", _ct63.sizeof(_wa63.LASTINPUTINFO) == 8)
+from core.pressure import MemoryPressureController
+from core.modes import MODE_POLICIES, effective_target
+check("K9 get_idle_seconds 已移除（内存链路不再依赖 idle）",
+      not hasattr(_wa63, "get_idle_seconds") and not hasattr(_wa63, "LASTINPUTINFO"))
+check("K9b 鼠标拖拽守卫 API 存在", callable(getattr(_wa63, "is_mouse_dragging", None)))
 
-def _mk63(mode="full", idle=0.0, manual=False):
-    _c = PareCleaner(PareJudger(PareLearner(), {"never": [], "efis_params": {}}))
-    _c._last_mode = mode
-    _c._manual_run = manual
-    _wa63.get_idle_seconds = lambda: idle
-    return _c
-_orig_idle63 = _wa63.get_idle_seconds
-try:
-    _c63 = _mk63("full", 10.0)
-    check("K10 停手 ≥0.05s（full）⇒ 放行", _c63._decide_heavy("standby") is True)
-    _c63 = _mk63("full", 0.0)
-    check("K10b 活跃且无历史 ⇒ heavy 延后", _c63._decide_heavy("modified") is False)
-    _c63 = _mk63("normal", 6.0)
-    check("K10c 非 full 停手 ≥5s ⇒ 放行", _c63._decide_heavy("modified") is True)
+class _C63:
+    game_mode = False
+    _manual_run = False
+    def __init__(self):
+        self.calls = []
+    def reclaim_global(self, **kw):
+        self.calls.append("global"); return True, 1 << 20
+    def reclaim_shell(self, protect_foreground=True, include_dwm=False):
+        self.calls.append(("shell", bool(protect_foreground), bool(include_dwm))); return 0
 
-    _c63 = _mk63("full", 0.0); _c63._heavy_last_ms["modified"] = 500.0
-    check("K11 上次 ≤1s ⇒ 快路径放行", _c63._decide_heavy("modified") is True)
-    _c63 = _mk63("deep", 0.0); _c63._heavy_last_ms["standby"] = 500.0
-    check("K11b 非 full 下 standby 不吃快路径（副作用型）", _c63._decide_heavy("standby") is False)
+class _E63:
+    def __init__(self, target=35):
+        self.t = target
+    def get_params(self, mode):
+        return {"target_usage": self.t}
 
-    _c63 = _mk63("full", 0.0); _c63._heavy_last_ms["modified"] = 3000.0
-    check("K12 full 最多跳 1 轮后强制（0 1 0）",
-          [int(_c63._decide_heavy("modified")) for _ in range(3)] == [0, 1, 0])
-    _c63 = _mk63("normal", 0.0); _c63._heavy_last_ms["modified"] = 3000.0
-    check("K12b 非 full 连续跳 6 轮后强制",
-          [int(_c63._decide_heavy("modified")) for _ in range(7)] == [0] * 6 + [1])
+def _mk63(mode="full", target=35, ops=("ws",)):
+    _c = _C63()
+    _cfg = {"clean_mode": mode, "clean_operations": list(ops)}
+    return _c, MemoryPressureController(_c, None, _E63(target), _cfg)
 
-    _c63 = _mk63("full", 0.0); _c63._heavy_allow = {"modified": False}
-    check("K13 查询只读不计数", _c63._heavy_allowed("modified") is False
-          and _c63._heavy_defer.get("modified", 0) == 0)
-
-    _c63 = _mk63("full", 0.0, manual=True)
-    check("K14 手动优化豁免", _c63._decide_heavy("modified") is True)
-    _c63 = _mk63("full", 0.0); _c63.game_mode = True
-    check("K14b 游戏模式豁免", _c63._decide_heavy("modified") is True)
-    _c63 = _mk63("full", 0.0)
-    os.environ["MEMWISE_DISABLE_HEAVY_GATE"] = "1"
-    try:
-        check("K14c 环境变量可关闭（排障）", _c63._decide_heavy("modified") is True)
-    finally:
-        del os.environ["MEMWISE_DISABLE_HEAVY_GATE"]
-
-    # 2026-11-19 误判修正：CcTotalDirtyPages 只覆盖缓存脏页（实测 dirty≈0 时 flush 仍释放 122MB），
-    # 脏页硬门已移除，modified 只受择时门约束。
-    _c63 = _mk63("full", 10.0)
-    check("K16 脏页读数不再拦截 modified（误判修正）", _c63._decide_heavy("modified") is True)
-    _cl63 = _src47("core/cleaner.py")
-    check("K16b 脏页门已移除（cleaner 不再读 get_dirty_bytes）",
-          "get_dirty_bytes" not in _cl63 and "_MODIFIED_MIN_DIRTY" not in _cl63)
-
-    _c63 = _mk63("full", 0.0); _c63._heavy_allow = {"modified": False}
-    _wa63.get_idle_seconds = lambda: 5.0
-    _c63.refresh_cycle_gate()
-    check("K17 周期内补判放行（不计 defer）", _c63._heavy_allow.get("modified") is True
-          and _c63._heavy_defer.get("modified", 0) == 0)
-    _c63 = _mk63("full", 0.0); _c63._heavy_allow = {"modified": False}
-    check("K17b 仍活跃则不补判", _c63._gate_would_allow("modified") is False)
-
-    _cl63 = _src47("core/cleaner.py")
-    check("K15 每轮判定一次并缓存", "self._heavy_allow = {_k: self._decide_heavy(_k)" in _cl63)
-    check("K15b 三处调用点全部接门",
-          'and self._heavy_allowed("modified") and _capture(winapi.flush_modified_pages)' in _cl63
-          and 'self._heavy_allowed("filecache")' in _cl63
-          and 'if not self._heavy_allowed("modified"):' in _cl63)
-finally:
-    _wa63.get_idle_seconds = _orig_idle63
+# full：EFIS 35 被模式上限 30 钳制；超过 30 触发全局；冷区 6s；低于目标不动作
+_c63, _p63 = _mk63("full", 35)
+_p63.tick(now=100.0, mem={"pct": 40}, mode="full", efis_target=35, game=False, dragging=False, manual=False)
+check("K10 full 超 30 触发全局（EFIS 35 被上限 30 钳制）", _c63.calls == ["global"], str(_c63.calls))
+_p63.tick(now=104.0, mem={"pct": 40}, mode="full", efis_target=35, game=False, dragging=False, manual=False)
+check("K10b full 全局冷却 6s 内不重复", _c63.calls == ["global"], str(_c63.calls))
+_p63.tick(now=106.0, mem={"pct": 40}, mode="full", efis_target=35, game=False, dragging=False, manual=False)
+check("K10c 冷却到期再次触发", _c63.calls == ["global", "global"], str(_c63.calls))
+_c63.calls.clear(); _p63.tick(now=130.0, mem={"pct": 25}, mode="full", efis_target=35, game=False, dragging=False, manual=False)
+check("K10d 低于目标不动作", _c63.calls == [], str(_c63.calls))
+# extreme：上限 20；冷却 3s；不保护前台（global 无前台参数）
+_c63, _p63 = _mk63("extreme", 35)
+_p63.tick(now=200.0, mem={"pct": 30}, mode="extreme", efis_target=35, game=False, dragging=False, manual=False)
+check("K11 extreme 上限 20 触发全局", _c63.calls == ["global"], str(_c63.calls))
+# deep：不全局；逐进程壳层，保护前台，不碰 dwm
+_c63, _p63 = _mk63("deep", 40)
+_p63.tick(now=300.0, mem={"pct": 45}, mode="deep", efis_target=40, game=False, dragging=False, manual=False)
+check("K12 deep 不全局、壳层保护前台且跳过 dwm",
+      _c63.calls == [("shell", True, False)], str(_c63.calls))
+# normal：不系统级；无调用
+_c63, _p63 = _mk63("normal", 50)
+_p63.tick(now=400.0, mem={"pct": 60}, mode="normal", efis_target=50, game=False, dragging=False, manual=False)
+check("K13 normal 不做系统级清理", _c63.calls == [], str(_c63.calls))
+# 交互/游戏/手动守卫（不是 idle）
+_c63, _p63 = _mk63("full", 30)
+_p63.tick(now=500.0, mem={"pct": 40}, mode="full", efis_target=30, game=False, dragging=True, manual=False)
+check("K14 鼠标拖拽跳过全局", _c63.calls == [], str(_c63.calls))
+_p63.tick(now=501.0, mem={"pct": 40}, mode="full", efis_target=30, game=True, dragging=False, manual=False)
+check("K14b 游戏跳过全局", _c63.calls == [], str(_c63.calls))
+_p63.tick(now=502.0, mem={"pct": 40}, mode="full", efis_target=30, game=False, dragging=False, manual=True)
+check("K14c 手动优化期间控制器让位", _c63.calls == [], str(_c63.calls))
+# 全局失败回退壳层
+class _C63F(_C63):
+    def reclaim_global(self, **kw):
+        self.calls.append("global-fail"); return False, 0
+_c63f = _C63F(); _p63f = MemoryPressureController(_c63f, None, _E63(30), {"clean_mode": "full", "clean_operations": ["ws"]})
+_p63f.tick(now=600.0, mem={"pct": 40}, mode="full", efis_target=30, game=False, dragging=False, manual=False)
+check("K15 全局失败回退壳层（全模式含 dwm）",
+      _c63f.calls == ["global-fail", ("shell", False, True)], str(_c63f.calls))
+# 60s 窗口统计
+check("K16 窗口统计 avg/min/max/above（reset）",
+      _p63.window_stats(reset=False)["ticks"] == 3
+      and _p63.window_stats(reset=False)["above"] == 3)
+_w63 = _p63.window_stats(reset=True)
+check("K16b 取走后窗口清零", _w63["ticks"] == 3 and _p63.window_stats(reset=False)["ticks"] == 0)
+check("K17 模式上限单一来源",
+      effective_target("full", 35) == 30 and effective_target("extreme", 35) == 20
+      and MODE_POLICIES["full"].global_cooldown_s == 6.0
+      and MODE_POLICIES["extreme"].global_cooldown_s == 3.0)
 
 # ── [64] 2026-11-20：full 专项调度 + 回涨播报闸 + 内存条高频链 ──
 from core.judger import PareJudger as _J64, SYS_DIR_MIN_THETA as _S64, SYS_DIR_MIN_THETA_FULL as _SF64
@@ -4936,8 +4924,8 @@ check("A 方案叠加：回涨阈值按压力分档 35%/60%",
       "_rthr = 0.35 if _tier_r >= 1 else 0.6" in _eg45f)
 check("周期内追加收割用 B 判据（剩余≥20s 且内存上涨）",
       "_remain2 >= 20.0" in _eg45f and "_rose or getattr(self, \"_refill_hot_streak\", 0) >= 2" in _eg45f)
-check("T1 full 段使用 ws_sweep_rounds，且无 gap ws_all 残留",
-      "ws_sweep_rounds" in _eg45f and "ws_sweep_no_effect" in _eg45f and "ws_all" not in _eg45f
+check("T1 full/extreme 段使用 G 全局统计，且无旧 sweep/ws_all 残留",
+      "G%d/%.1f" in _eg45f and "ws_sweep_rounds" not in _eg45f and "ws_all" not in _eg45f
       and "_c%d" in _eg45f and "_r%dh%d" in _eg45f and "_e%d" in _eg45f)
 check("gap 段不再执行全局 WS（sweep 只在 deep/full 周期层）",
       "_gap_wsall_due" not in _eg45f and "_gap_wsall_hits" not in _eg45f)
@@ -5015,18 +5003,16 @@ check("18.12 统一 _finish_present（2026-12-10：force 参数已删，改为�
 check("18.13 柱子时长注释一致", "500ms，EASE_IN_OUT_COS" in _g65)
 check("16.1/16.2 死类/no-op 已删", "_PoolToplevel" not in _g65 and "_prep_window_anim" not in _g65)
 _cl65s = _src47("core/cleaner.py"); _w65s = _src47("core/winapi.py")
-check("ws_sweep 保护硬边界（系统/自身/never/游戏）",
-      "_sweep_all_unprotected" in _cl65s and "_is_system_core" in _cl65s
-      and "_is_self_process" in _cl65s and "game_pids" in _cl65s and "never" in _cl65s)
-check("ws_sweep 六态分类（ok/no_effect/unmeasured/denied/gone/failed）",
-      "empty_ws_ex" in _cl65s and all(k in _cl65s for k in
-      ("ws_sweep_no_effect", "ws_sweep_unmeasured", "ws_sweep_denied", "ws_sweep_gone", "ws_sweep_failed")))
-check("全局 MemoryEmptyWorkingSets 仅 extreme 路径",
-      "empty_all_working_sets" in _cl65s and "if extreme" in _cl65s
-      and "empty_all_working_sets" in _w65s)
-check("extreme 强制全操作并走全局 WS",
+check("壳层逐进程通道边界（系统壳层/自身/never/游戏/硬上限）",
+      "def reclaim_shell" in _cl65s and "is_system_shell" in _cl65s
+      and "_self_pids" in _cl65s and "game_pids" in _cl65s and "never" in _cl65s
+      and "ws_cap_blocked" in _cl65s)
+check("全局回收通道（pressure 控制器 + winapi 原语）",
+      "empty_all_working_sets" in _cl65s and "def reclaim_global" in _cl65s
+      and "empty_all_working_sets" in _w65s and "reclaim_global" in _src47("core/pressure.py"))
+check("extreme 强制全操作并由控制器全局（模式策略单一来源）",
       'if mode == "extreme":' in _cl65s and "extreme=True" in _cl65s
-      and "empty_all_working_sets" in _cl65s)
+      and "global_ws" in _src47("core/modes.py"))
 check("extreme 警告每次进入 + ack 持久化",
       "_confirm_extreme" in _g65 and "extreme_warning_ack" in _g65
       and "extreme_warning_ack" in open(os.path.join(_ROOT34, "core", "config.py"), encoding="utf-8").read())
@@ -5066,7 +5052,7 @@ check("D10-L2.1 段号唯一（无重复标签；乱序段已用 47a/47b/47c 归
 _GAP_EXPECT66 = [16, 34, 45, 46, 51, 52, 53, 64]
 _nums66 = sorted({int(x) for x in _sec66 if str(x).isdigit()})
 # 2026-12-15（D10-L5.1）：上限 71→72（第 72 段纳入缺号守卫）
-_MAX_SEC66 = 72
+_MAX_SEC66 = 73
 _gaps66 = [n for n in range(1, _MAX_SEC66 + 1) if n not in set(_nums66)]
 check("D10-L2.1 已知缺号表与实现一致（不得新增缺号）", _gaps66 == _GAP_EXPECT66, str(_gaps66))
 _CNT_BASE66 = 17   # 2026-12-04 实测基线（原写 19 留了 2 条余量；本值即当前真实处数）
@@ -5093,8 +5079,8 @@ check("D8-L2.1 排行刷新不依赖宿主代际",
 check("D8-L2.2 消息泵入口续期（不再只在 finally 续期）",
       "_poll_id = self.root.after(" in _gui66 and "P2/D8-L2.2" in _gui66)
 check("D8-L4.1 退出链整段兜底", "P2/D8-L4.1" in _gui66 and "退出时保存状态失败" in _gui66)
-check("D5-L5.1 清扫池复用（不得每轮新建 ThreadPoolExecutor）",
-      "ThreadPoolExecutor(max_workers=self._max_workers) as ex" not in _cl66 and "_sweep_executor" in _cl66)
+check("D5-L5.1 旧清扫池已移除（控制器不再每轮新建 ThreadPoolExecutor）",
+      "ThreadPoolExecutor(max_workers=self._max_workers) as ex" not in _cl66 and "_sweep_executor" not in _cl66)
 import re as _re66b
 check("D6-L3.1 路径缓存裁剪保留 CPU 基线",
       _re66b.search(r"_path_cache\.pop\(pid, None\)\s*\n\s*self\._prev_times\.pop", _sn66) is None)
@@ -5324,7 +5310,7 @@ try:
 except OSError:
     pass
 
-check("D10-L5.1 段号缺号守卫覆盖到 72 段", _MAX_SEC66 == 72 and "72" in _sec66)
+check("D10-L5.1 段号缺号守卫覆盖到 73 段", _MAX_SEC66 == 73 and "73" in _sec66)
 
 # D4-L2.1：ProbePolicy 读取 emergency（不做行为回归的缺口）
 from core.policy import ProbePolicy as _PP72
@@ -5375,8 +5361,8 @@ _badk72 = [r for r in _rs72 if not re.fullmatch(r"[A-Za-z0-9_]+", _ME72._reason_
 check("D10-L1.3 K 原因码全量映射为 ASCII（无中文/截断中文）", _badk72 == [], str(_badk72[:5]))
 
 _t1line72 = [l for l in _schema72.splitlines() if l.startswith("T1|")][0]
-check("D10-L2.1 T1 规范头 27 字段且末列 F（代码与规范同口径）",
-      len(_t1line72.split("|")) == 27 and _t1line72.rstrip().endswith("|F")
+check("D10-L2.1 T1 规范头 26 字段且末列 F（无 idle 字段）",
+      len(_t1line72.split("|")) == 26 and _t1line72.rstrip().endswith("|F") and "idle" not in _t1line72
       and "F:%s/%d" in _eng72)
 _t1p72 = [l.strip("`") for l in _schema72.splitlines() if l.strip("`").startswith("T1P|")][0]
 check("D10-L2.2 T1P 规范头 6 字段且引擎实际发射未完成周期行",
@@ -5398,8 +5384,8 @@ from core.judger import PareJudger as _PJ72
 check("D11-L2.1/L2.2 高 DPI 缩放与虚拟桌面夹取预防",
       "def _ui_scale" in _gui72 and "def _virtual_screen" in _gui72
       and "GetSystemMetrics(78)" in _gui72 and "_virtual_screen()" in _gui72)
-check("D11-L4.1 全量清扫按 self_pids 排除看门狗",
-      "s.pid in self_pids" in _cl72 and "_self_pids" in _cl72)
+check("D11-L4.1 壳层清扫按 self_pids 排除看门狗",
+      "def reclaim_shell" in _cl72 and "pid in self_pids" in _cl72 and "_self_pids" in _cl72)
 check("D11-L5.1 未文档结构尺寸守卫与 DPI HRESULT 回退",
       "sizeof(_SFCI) != 64" in _wa72
       and "sizeof(_MEMORY_COMBINE_INFORMATION_EX) != 24" in _wa72
@@ -5477,6 +5463,77 @@ check("D12-L2.2 导出包不含日志/校准的说明在 GUI、README、附录�
       and "不包含运行日志、崩溃日志与效率校准文件" in _readme72
       and "不包含运行日志、崩溃日志与效率校准文件" in _app72
       and "excludes run logs, crash logs and the efficiency calibration file" in _readme72.lower())
+print("\n[73] 2026-12-17 忙时重构：全局回收/60s 统计/无 idle/接口一致")
+
+import core.cleaner as _cl73
+_lr73 = PareLearner(); _j73 = PareJudger(_lr73, {"never": [], "efis_params": {}})
+_c73 = PareCleaner(_j73)
+_wa73 = _cl73.winapi
+_old73 = (_wa73.empty_all_working_sets, _wa73.empty_standby,
+           _wa73.purge_low_priority_standby, _wa73.get_memory_used_bytes)
+_seq73 = iter([100 << 20, 60 << 20, 50 << 20])
+try:
+    _wa73.empty_all_working_sets = lambda: True
+    _wa73.empty_standby = lambda: True
+    _wa73.purge_low_priority_standby = lambda: True
+    _wa73.get_memory_used_bytes = lambda: next(_seq73)
+    _ok73, _fr73 = _c73.reclaim_global()
+finally:
+    (_wa73.empty_all_working_sets, _wa73.empty_standby,
+     _wa73.purge_low_priority_standby, _wa73.get_memory_used_bytes) = _old73
+check("R1 reclaim_global 一次调用：全局/standby/low 均执行并计释放",
+      _ok73 and _fr73 == 50 << 20 and _c73.stats["ws_global_rounds"] == 1
+      and _c73.stats["ws_global_freed"] == 40 << 20 and _c73.stats["freed_bytes"] == 50 << 20
+      and _c73.stats["standby"] == 1, str((_fr73, _c73.stats)))
+# 前台保护：deep/壳层通道可跳过前台；关闭保护则清
+_called73 = []
+_old73b = (_wa73.enum_processes, _wa73.get_process_path, _wa73.empty_ws,
+            _wa73.get_memory_used_bytes, _wa73.get_foreground_pid)
+_wa73.enum_processes = lambda: [(100, "explorer.exe", 0)]
+_wa73.get_process_path = lambda pid: r"d:\app\explorer.exe"
+_wa73.empty_ws = lambda pid: (_called73.append(pid), True)[1]
+_wa73.get_memory_used_bytes = lambda: 0
+_wa73.get_foreground_pid = lambda: 100
+try:
+    _c73.reclaim_shell(protect_foreground=True, include_dwm=False)
+    _protected73 = list(_called73)
+    _c73._game_pid_set = getattr(_j73, "_game_pid_set", set())
+    _c73.reclaim_shell(protect_foreground=False, include_dwm=False)
+    _unprotected73 = list(_called73)
+finally:
+    (_wa73.enum_processes, _wa73.get_process_path, _wa73.empty_ws,
+     _wa73.get_memory_used_bytes, _wa73.get_foreground_pid) = _old73b
+check("R2 deep 壳层保护前台（受保护时不调用，关闭后清）",
+      _protected73 == [] and _unprotected73 == [100], str((_protected73, _unprotected73)))
+# 源码一致性：旧接口/旧空闲门/旧 sweep 清零；60s 报表与 B 行保留
+_src73e = open(os.path.join(_ROOT72, "core", "engine.py"), encoding="utf-8").read()
+_src73c = open(os.path.join(_ROOT72, "core", "cleaner.py"), encoding="utf-8").read()
+_src73w = open(os.path.join(_ROOT72, "core", "winapi.py"), encoding="utf-8").read()
+_src73p = open(os.path.join(_ROOT72, "core", "pressure.py"), encoding="utf-8").read()
+check("R3 无空闲/旧 sweep/旧 SYSTEM_CORE 残留",
+      all(x not in (_src73c + _src73e + _src73w) for x in
+          ("get_idle_seconds", "GetLastInputInfo", "SYSTEM_CORE", "_sweep_all_unprotected",
+           "_extreme_global_ws", "ws_sweep", "_heavy_allowed", "refresh_cycle_gate")))
+check("R4 控制器 1s 闭环、无日志/无 UI/无 idle",
+      "def tick" in _src73p and "reclaim_global" in _src73p and "reclaim_shell" in _src73p
+      and "log_write" not in _src73p and "events.put" not in _src73p
+      and "get_idle_seconds" not in _src73p)
+check("R5 保留 60s T1/C/T1P/图表与 B 成绩单",
+      "T1" in _src73e and "C|%d|%.1f" in _src73e and "T1P" in _src73e
+      and "events.put(('chart', None))" in _src73e
+      and "B|%s|%.0f|%.1f|%.1f|%.1f|%d/%d|%d/%d|%d|%.2f" in _src73e
+      and "window_stats(reset=True)" in _src73e)
+check("R6 T1 full/extreme 改 G 段；旧 T1 idle 字段已移除",
+      "G%d/%.1f" in _src73e and "_dl.get(\"ws_global_rounds\", 0)" in _src73e
+      and "get_idle_seconds" not in _src73e and "用户空闲" not in _src73e)
+check("R7 手动/CLI 全量补全局；守护 60s 不再重复全局",
+      "if mode in (\"full\", \"extreme\") and self._manual_run and run_ws" in _src73c
+      and "ws_global_rounds" in _src73c and "reclaim_global" in _src73c)
+check("R8 设置自适应接口：target cap/冷却来自单一策略",
+      "MODE_POLICIES" in open(os.path.join(_ROOT72, "core", "modes.py"), encoding="utf-8").read()
+      and "effective_target" in open(os.path.join(_ROOT72, "core", "modes.py"), encoding="utf-8").read())
+
+cnt = len(re.findall(r'^\s*check\(', open(__file__, encoding='utf-8').read(), re.MULTILINE))
 print(f"\n{'='*40}")
 if errors:
     print(f"FAIL: {len(errors)}")

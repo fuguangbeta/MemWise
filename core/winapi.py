@@ -154,7 +154,7 @@ SetProcessInformation = k32.SetProcessInformation; SetProcessInformation.argtype
 GetDriveTypeW = k32.GetDriveTypeW; GetDriveTypeW.argtypes=[w.LPCWSTR]; GetDriveTypeW.restype=w.UINT
 RegisterHotKey = u32.RegisterHotKey; RegisterHotKey.argtypes=[w.HANDLE,w.INT,w.UINT,w.UINT]; RegisterHotKey.restype=w.BOOL
 UnregisterHotKey = u32.UnregisterHotKey; UnregisterHotKey.argtypes=[w.HANDLE,w.INT]; UnregisterHotKey.restype=w.BOOL
-GetLastInputInfo = u32.GetLastInputInfo; GetLastInputInfo.argtypes=[ctypes.c_void_p]; GetLastInputInfo.restype=w.BOOL
+GetAsyncKeyState = u32.GetAsyncKeyState; GetAsyncKeyState.argtypes=[ctypes.c_int]; GetAsyncKeyState.restype=ctypes.c_short
 RegisterEventSourceW = adv32.RegisterEventSourceW; RegisterEventSourceW.argtypes=[w.LPCWSTR,w.LPCWSTR]; RegisterEventSourceW.restype=w.HANDLE
 ReportEventW = adv32.ReportEventW; ReportEventW.argtypes=[w.HANDLE,w.WORD,w.WORD,w.DWORD,w.HANDLE,w.WORD,w.DWORD,ctypes.c_void_p,ctypes.c_void_p]; ReportEventW.restype=w.BOOL
 DeregisterEventSource = adv32.DeregisterEventSource; DeregisterEventSource.argtypes=[w.HANDLE]; DeregisterEventSource.restype=w.BOOL
@@ -300,6 +300,14 @@ def get_foreground_pid():
     GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
     return pid.value
 
+
+def is_mouse_dragging():
+    """鼠标左键是否按下（窗口拖拽/框选）。忙时控制的交互守卫；不是 idle 判定。"""
+    try:
+        return bool(GetAsyncKeyState(0x01) & 0x8000)
+    except Exception:
+        return False
+
 # ── 可见窗口枚举（窗口状态采集：有可见窗口的后台程序=用户可能随时切回，清理冷却更长）──
 # IsWindowVisible 对最小化窗口返回 True（最小化仍属"可见状态"）——覆盖可见+最小化两类
 _WNDENUMPROC = ctypes.WINFUNCTYPE(w.BOOL, w.HANDLE, w.LPARAM)
@@ -384,9 +392,10 @@ def empty_ws(pid):
 
 
 def empty_all_working_sets():
-    """MemoryEmptyWorkingSets：系统级全进程 WS 清空（仅 Extreme 模式调用）。"""
+    """MemoryEmptyWorkingSets：系统级全进程 WS 清空（full/extreme 忙时控制器调用）。"""
     try:
         _try_enable_privilege("SeIncreaseQuotaPrivilege")
+        _try_enable_privilege("SeProfileSingleProcessPrivilege")
         info = w.ULONG(2)  # MemoryEmptyWorkingSets = 2 (PHNT standard)
         return NtSetSystemInformation(80, ctypes.byref(info), ctypes.sizeof(info)) == 0
     except Exception:
@@ -582,6 +591,7 @@ def empty_standby():
     """清空 Standby 列表 — MemoryPurgeStandbyList = 4 (PHNT standard)"""
     try:
         _try_enable_privilege("SeIncreaseQuotaPrivilege")
+        _try_enable_privilege("SeProfileSingleProcessPrivilege")
         info = w.ULONG(4)  # MemoryPurgeStandbyList (PHNT standard)
         return NtSetSystemInformation(80, ctypes.byref(info), ctypes.sizeof(info)) == 0
     except Exception:
@@ -930,8 +940,8 @@ def close_handle(handle):
 def purge_low_priority_standby():
     """清空低优先级 Standby — MemoryPurgeLowPriorityStandbyList = 5 (PHNT standard)"""
     try:
-        # 2026-12-10：六个系统操作里唯此一个未自启用特权（其余 551/1114/1141/1155 都有）
         _try_enable_privilege("SeIncreaseQuotaPrivilege")
+        _try_enable_privilege("SeProfileSingleProcessPrivilege")
         info = w.ULONG(5)  # MemoryPurgeLowPriorityStandbyList = 5 (PHNT standard)
         return NtSetSystemInformation(80, ctypes.byref(info), ctypes.sizeof(info)) == 0
     except Exception:
@@ -1237,6 +1247,7 @@ def flush_modified_pages():
     """冲刷 Modified 脏页列表 — MemoryFlushModifiedList = 3 (PHNT standard)"""
     try:
         _try_enable_privilege("SeIncreaseQuotaPrivilege")
+        _try_enable_privilege("SeProfileSingleProcessPrivilege")
         info = w.ULONG(3)  # MemoryFlushModifiedList = 3 (PHNT standard)
         return NtSetSystemInformation(80, ctypes.byref(info), ctypes.sizeof(info)) == 0
     except Exception:
@@ -1245,8 +1256,8 @@ def flush_modified_pages():
 
 def deep_compress():
     """单轮完整压缩：flush modified → purge standby — 无 sleep，不碰自身 WS"""
-    if not _try_enable_privilege("SeIncreaseQuotaPrivilege"):
-        return False
+    _try_enable_privilege("SeIncreaseQuotaPrivilege")
+    _try_enable_privilege("SeProfileSingleProcessPrivilege")
     ok = False
     # Flush modified pages (MemoryFlushModifiedList = 3)
     if NtSetSystemInformation(80, ctypes.byref(w.ULONG(3)), 4) == 0:
@@ -1298,8 +1309,8 @@ def flush_volume_cache():
 
 def empty_standby_deep():
     """深度 Standby 清空：低优先 → 全量 → 冲刷脏页 — 无 sleep，不碰自身 WS"""
-    if not _try_enable_privilege("SeIncreaseQuotaPrivilege"):
-        return False
+    _try_enable_privilege("SeIncreaseQuotaPrivilege")
+    _try_enable_privilege("SeProfileSingleProcessPrivilege")
     ok = False
     # Low-priority standby (MemoryPurgeLowPriorityStandbyList = 5)
     if NtSetSystemInformation(80, ctypes.byref(w.ULONG(5)), 4) == 0:
@@ -1997,11 +2008,6 @@ def clear_ws_cap(pid, orig_max):
         CloseHandle(h)
 
 
-# ── 用户空闲时长（2026-11-11：重系统操作择时用）──
-class LASTINPUTINFO(ctypes.Structure):
-    _fields_ = [("cbSize", w.UINT), ("dwTime", w.DWORD)]
-
-
 k32.GetTickCount.restype = w.DWORD   # 默认 c_int 会返回负数，32 位无符号才是真值
 
 
@@ -2017,23 +2023,3 @@ def system_animations_enabled():
     except Exception:
         pass
     return True
-
-
-def get_idle_seconds():
-    """距上次键鼠输入（含鼠标移动）的秒数。
-
-    用途：重系统操作（WS 全清 / 脏页写回 / 文件缓存清空）择时——用户正在操作时不打断，
-    避免"清掉 dwm/explorer 工作集后拖动窗口一顿一顿"这类可感知卡顿。
-
-    取不到输入信息时返回 0.0（视为**活跃**，宁可延后也不误伤）；
-    GetTickCount 是 32 位毫秒计数（49.7 天回绕），差值按 & 0xFFFFFFFF 计算。
-    """
-    try:
-        _lii = LASTINPUTINFO()
-        _lii.cbSize = ctypes.sizeof(LASTINPUTINFO)
-        if not GetLastInputInfo(ctypes.byref(_lii)):
-            return 0.0
-        _now = k32.GetTickCount() & 0xFFFFFFFF
-        return ((_now - _lii.dwTime) & 0xFFFFFFFF) / 1000.0
-    except Exception:
-        return 0.0

@@ -28,27 +28,66 @@ _SAVE_LOCK = threading.Lock()
 # 画像价值上限（2026-12-05 用户裁定：超限时**保留最有价值的**，不按时间一刀切）
 PRUNE_KEEP_MAX = 3000
 
-SYSTEM_CORE = {
+HARD_CRITICAL = {
     "system", "system idle process", "registry", "smss", "csrss", "wininit",
-    "winlogon", "services", "lsass", "svchost", "dwm", "fontdrvhost",
-    "sihost", "taskhostw", "textinputhost", "ctfmon", "explorer",
-    "searchhost", "searchindexer", "securityhealthservice",
-    "securityhealthsystray", "defender", "msmpeng", "nissrv",
-    "conhost", "dllhost", "shellexperiencehost", "startmenuexperiencehost",
-    "runtimebroker", "backgroundtaskhost", "wmiprvse", "wudfhost",
-    "audiodg", "spoolsv", "mpdefendercoreservice",
-    "memory compression",  # 系统压缩池组件（2026-08-14 审查发现不在保护名单，full 模式可能误清）
+    "winlogon", "services", "lsass", "secure system",
 }
-# 进程名来自 PROCESSENTRY32W.szExeFile（必带 .exe），派生带后缀集合供快照名直接比较
-SYSTEM_CORE_EXE = {n + ".exe" for n in SYSTEM_CORE}
+# 系统壳层：用户界面/搜索/输入等，可在 full/extreme 全局清，deep 仅逐进程；dwm 单列（deep 不碰）。
+SYSTEM_SHELL = {
+    "explorer", "dwm", "searchhost", "textinputhost", "ctfmon", "sihost",
+    "taskhostw", "startmenuexperiencehost", "shellexperiencehost",
+    "runtimebroker", "backgroundtaskhost", "dllhost",
+}
+SYSTEM_COMPOSITOR = {"dwm"}
+SERVICE_HOSTS = {"svchost"}
+# 安全/系统支持组件：不参与壳层清理，normal/deep 保护；全局由 full/extreme 承担。
+SYSTEM_SUPPORT = {
+    "fontdrvhost", "securityhealthservice", "securityhealthsystray", "defender",
+    "msmpeng", "nissrv", "conhost", "wmiprvse", "wudfhost", "audiodg",
+    "spoolsv", "mpdefendercoreservice",
+}
+MEMORY_COMPRESSION = {"memory compression"}
+PROTECTED_SYSTEM = (HARD_CRITICAL | SYSTEM_SHELL | SERVICE_HOSTS | SYSTEM_SUPPORT
+                    | MEMORY_COMPRESSION)
 
-def _is_system_core(name):
-    """快照进程名（可能带 .exe）是否系统核心保护名单成员（统一入口，勿再直接比较 SYSTEM_CORE）"""
+
+def _norm_sys_name(name):
     n = str(name or "").lower()
+    return n[:-4] if n.endswith(".exe") else n
+
+
+def is_hard_protected(name):
+    """硬关键/服务宿主/安全支持/压缩池：逐进程路径永不触碰（全局 API 无法排除）。"""
+    n = _norm_sys_name(name)
+    return bool(n) and (n in HARD_CRITICAL or n in SERVICE_HOSTS
+                        or n in SYSTEM_SUPPORT or n in MEMORY_COMPRESSION)
+
+
+def is_system_shell(name, include_dwm=True):
+    """系统壳层判定；deep 传入 include_dwm=False 避免动合成器。"""
+    n = _norm_sys_name(name)
     if not n:
         return False
-    return n in SYSTEM_CORE_EXE or n in SYSTEM_CORE
+    if not include_dwm and n in SYSTEM_COMPOSITOR:
+        return False
+    return n in SYSTEM_SHELL
 
+
+def is_protected_system(name):
+    """L2/L3/GUI 终止保护/旧判定的统一系统保护入口。"""
+    n = _norm_sys_name(name)
+    return bool(n) and n in PROTECTED_SYSTEM
+
+
+def system_tier(name):
+    """诊断/接口用：hard/shell/service/support/compression/None。"""
+    n = _norm_sys_name(name)
+    if n in HARD_CRITICAL: return "hard"
+    if n in SYSTEM_SHELL: return "shell"
+    if n in SERVICE_HOSTS: return "service"
+    if n in SYSTEM_SUPPORT: return "support"
+    if n in MEMORY_COMPRESSION: return "compression"
+    return None
 
 _SELF_EXE_PATH = None   # 模块级缓存：本程序可执行文件的规范化路径
 
@@ -510,7 +549,7 @@ class PareLearner:
         """θ 现值：Kalman 基线 + Beta 探索，经 theta_discount 折扣。
         不再接受 mem_pct/is_fg（ctx 修正层已于 2026-11-08 移除，参数随之删除，2026-11-19）。"""
         key = name.lower()
-        if _is_system_core(key):
+        if is_protected_system(key):
             return 0.0
         p = self.profiles.get(key)
         if not p or p.total_samples < 2:

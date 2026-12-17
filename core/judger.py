@@ -3,7 +3,7 @@ PARES Judger — PID 压力控制器 + Thompson Sampling 联合判定
 """
 import time
 import os, random, threading
-from .learner import _is_system_core, _is_self_process
+from .learner import is_protected_system, _is_self_process
 from . import winapi
 from .stable import EXPLORE_RATE
 from .rebound import _key as _norm_ws_path  # 路径规范化（与 stable/锚点同规则）
@@ -319,7 +319,7 @@ class PareJudger:
             return False, "程序自身"
         
         # 安全规则 (不变)
-        if _is_system_core(name):
+        if is_protected_system(name):
             return False, "系统核心进程"
 
         never = self.cfg.get("never", [])
@@ -476,7 +476,7 @@ class PareJudger:
             return False, "游戏进程(保护)"
         if _is_self_process(snap) or snap.pid in self._self_pids:
             return False, "程序自身"
-        if _nm and _is_system_core(_nm):
+        if _nm and is_protected_system(_nm):
             return False, "系统核心进程"
         if _nm and _nm in (self.cfg.get("never", []) or []):
             return False, "用户黑名单"
@@ -527,7 +527,7 @@ class PareJudger:
         """是否可以对进程执行微型试探 — 按 WS 大小 + θ + 间隔"""
         name = snap.name.lower()
         # 系统核心 / 本程序自身（含看门狗）不试探（2026-09-11 审查 F48）
-        if _is_system_core(name) or _is_self_process(snap) or snap.pid in self._self_pids:
+        if is_protected_system(name) or _is_self_process(snap) or snap.pid in self._self_pids:
             return False
         # 游戏模式：不试探（流畅优先，只做确定性清理）
         if self.game_mode:

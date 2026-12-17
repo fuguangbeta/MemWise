@@ -13,16 +13,17 @@ This file holds the technical appendices for the README. Each part stands alone,
 
 ### 执行顺序
 
-一次完整优化按三层推进。系统层按你勾选的操作依次执行：卷缓存冲刷、脏页写回、待机页回收、文件缓存钳制、注册表缓存清理；deep 与 full 还会做一次系统级工作集全清。进程层对通过判定的进程调用 EmptyWorkingSet，只回收它们当前用不到的物理页。深度层再对已确认空闲的进程做一轮系统回收，避免遗漏。
+一次完整优化按三层推进。系统层按你勾选的操作依次执行：卷缓存冲刷、脏页写回、待机页回收、文件缓存钳制、注册表缓存清理；full/extreme 的系统级全局回收由 1 秒压力控制器负责（不再绑定 60 秒周期）。进程层对通过判定的进程调用 EmptyWorkingSet，只回收它们当前用不到的物理页；deep 额外逐进程清系统壳层（dwm 除外），normal 不碰系统项。深度层对确认可清的进程做一轮系统回收。
 
 ### 守护节奏
 
 | 阶段 | 内容 |
 |---|---|
-| gap 段（8 到 20 秒自适应） | 只做轻量系统操作：默认注册表缓存，内存高压时追加待机页与脏页写回；不碰进程。游戏模式整体乘 1.5，最长约 30 秒。 |
-| 收割段 | 按当前模式跑完整流程：进程闲置页、系统操作、深度聚合，以及 normal/deep 的停手期收尾。 |
+| 压力控制（1 秒） | 跨模式持续运行：full 超过 30% 触发线且冷却到期时执行全局工作集回收；extreme 超过 20% 且冷却更短；deep 只清系统壳层；normal 不做系统级。鼠标拖拽/游戏/手动优化时让位。 |
+| gap 段（8 到 20 秒） | 只做周期内批量系统操作：默认注册表缓存，内存高压时追加待机页与脏页写回；不碰进程。游戏模式整体乘 1.5，最长约 30 秒。 |
+| 收割段 | 按当前模式跑完整流程：进程闲置页、系统操作、深度聚合，以及 normal/deep 的收尾。 |
 
-**周期长度恒为设定值**（日志、图表与统计都按这个节拍输出）。回涨快时不再缩短周期，改为：① gap 段回填快时缩短间隔（最多 −4 秒，下限 8 秒）；② 距周期结束仍有余量且内存较周期初上涨时，full/extreme 模式在同一周期内追加一轮收割。检测到用户停手 5 秒，normal 补一次轻收尾、deep 做一次系统收尾，通常不到一秒。紧急阈值触发时立即插入一次 full，不等下一轮。
+**统计周期长度恒为设定值**（默认 60 秒，T1/C/T1P 与图表按此输出）；持续回收由 1 秒压力控制器独立运行，不受周期长度限制，也不再依赖用户空闲。回涨快时 full/extreme 模式在同一周期内追加一轮收割；normal/deep 尾段不再等空闲。紧急阈值触发时立即插入一次 full，不等下一轮。
 
 主进程意外退出后，看门狗会在数秒内重启并恢复崩溃前的守护状态；单实例互斥保证不会同时存在两个实例。
 
@@ -32,10 +33,11 @@ This file holds the technical appendices for the README. Each part stands alone,
 
 | 首字段 | 含义 |
 |---|---|
-| T1 | 每周期一行：时间、模式、内存、可用、耗时、整理进程、失败、试探、优化量、压力值、深度聚合、采样、模式专属尾段、拦截原因、用户空闲秒数、前台进程与未变时长 |
+| T1 | 每周期一行：时间、模式、内存、可用、耗时、整理进程、失败、试探、优化量、压力值、深度聚合、采样、模式专属尾段（full/extreme 为 G 全局段）、拦截原因、前台进程与未变时长 |
 | C | 每周期一行：本轮清理汇总、系统操作分项、释放最多的进程、拦截原因、内存与可用、效率五维原始值 |
 | O | full 轮的系统操作明细：次数、合计释放、末次释放、耗时 |
 | S | 启动时的设置快照 |
+| B | 每 60 秒忙时成绩单：目标、均值/最小/最大占用、超目标 tick/总 tick、全局轮数、壳层轮数、守卫跳过、控制器 CPU |
 | R / L / P | 回涨状态、学习状态、试探统计 |
 
 拦截原因用短码：core 系统核心进程、dir 系统目录概率不足、small 工作集太小、fg 刚切走、cool 失败冷却、io 磁盘活跃、rb 回涨不足。
@@ -50,16 +52,17 @@ This file holds the technical appendices for the README. Each part stands alone,
 
 ### Execution order
 
-One complete pass moves through three layers. The system layer runs the operations you enabled in order: volume cache flushing, dirty-page write-back, standby purging, file-cache clamping and registry cache clearing; deep and full also flush every process working set once. The process layer calls EmptyWorkingSet on processes that passed the checks, reclaiming only pages they are not using. The deep layer runs one more systematic pass over processes already confirmed idle.
+One complete pass moves through three layers. The system layer runs the operations you enabled in order: volume cache flushing, dirty-page write-back, standby purging, file-cache clamping and registry cache clearing; full/extreme system-level global reclaim is driven by the 1-second pressure controller (no longer bound to the 60-second cycle). The process layer calls EmptyWorkingSet on processes that passed the checks; deep additionally trims the system shell per process (excluding dwm), while normal never touches system items. The deep layer runs one more systematic pass over confirmed candidates.
 
 ### Guard rhythm
 
 | Phase | Content |
 |---|---|
-| Gap (adaptive, 8 to 20 s) | Lightweight system work only: registry caches by default, plus standby and dirty pages under high pressure; no process work. Game Mode multiplies it by 1.5, up to about 30 s. |
-| Harvest | The full pipeline in the current mode: idle process pages, system operations, deep aggregation, and the idle-time wrap-up for normal and deep. |
+| Pressure control (1 s) | Runs continuously across modes: full runs global working-set reclaim above its 30% trigger once the cooldown expires; extreme uses 20% and a shorter cooldown; deep trims the system shell only; normal does no system-level work. Yields during mouse drag, games and manual optimization. |
+| Gap (8 to 20 s) | Batched system work inside the cycle only: registry caches by default, plus standby and dirty pages under high pressure; no process work. Game Mode multiplies it by 1.5, up to about 30 s. |
+| Harvest | The full pipeline in the current mode: process pages, system operations, deep aggregation, and the normal/deep wrap-up. |
 
-The cycle length is always the configured value. When memory refills quickly, the program does not shorten the cycle; instead it shortens the gap interval by up to 4 s (floor 8 s), and in full/extreme modes adds one extra harvest within the same cycle when memory is above its cycle-start level and time remains. After 5 seconds without input, normal adds a light wrap-up and deep a system wrap-up, usually under a second. An emergency threshold inserts an immediate full pass instead of waiting.
+The statistics cycle length is always the configured value (60 s by default; T1/C/T1P and the chart follow it). Continuous reclaim is driven by the 1-second pressure controller independently of the cycle and no longer depends on user idle. Fast refill still adds an in-cycle harvest; normal/deep wrap-ups no longer wait for idle. An emergency threshold inserts an immediate full pass instead of waiting.
 
 If the main process exits unexpectedly the watchdog restarts it within seconds and restores the previous Guard state; a single-instance mutex prevents duplicates.
 
@@ -69,10 +72,11 @@ High-frequency lines are encoded, and the first field identifies the type:
 
 | Field | Meaning |
 |---|---|
-| T1 | One line per cycle: time, mode, memory, availability, duration, trimmed processes, failures, probes, net release, pressure, deep aggregation, sampling, mode-specific tail, block reasons, idle seconds, foreground process and how long it has been unchanged |
+| T1 | One line per cycle: time, mode, memory, availability, duration, trimmed processes, failures, probes, net release, pressure, deep aggregation, sampling, mode-specific tail (G global segment for full/extreme), block reasons, foreground process and how long it has been unchanged |
 | C | One line per cycle: cycle summary, per-operation system counts, top releasing processes, block reasons, memory and availability, five raw efficiency dimensions |
 | O | System operation detail for full rounds: call count, total release, last release, elapsed time |
 | S | Settings snapshot at startup |
+| B | 60-second busy report: target, average/min/max usage, over-target ticks/total ticks, global rounds, shell rounds, guard skips, controller CPU |
 | R / L / P | Refill state, learning state, probe statistics |
 
 Block reasons use short codes: core for system-critical processes, dir for insufficient system-directory probability, small for a working set below the floor, fg for recently switched away, cool for failure cooldown, io for active disk I/O, rb for insufficient refill.

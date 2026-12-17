@@ -8,6 +8,7 @@ ERIS 计算时机从"图表渲染时"改为"轮次数据产生时"（消除渲�
 import os, sys, time, threading, queue, concurrent.futures, datetime, atexit, ctypes, subprocess
 from collections import deque
 from core.config import CLEAN_MODES
+from core.pressure import MemoryPressureController
 
 # ── 数据/资源路径（与原 GUI 同规则：exe 旁；dist 目录特判上移）──
 # 进程级副作用（DPI 感知 + 目录预建）改为显式调用 init_runtime()（2026-09-11 审查 F38）：
@@ -1089,6 +1090,7 @@ class MemWiseEngine:
         self._thread = None
         self._dae_error = None
         self._pending_harvest = None
+        self._pressure = None
         # 守护互斥 mutex 句柄（Global\MemWise_Daemon，守护运行期间持有；
         # _daemon_busy_cli 供展示层区分"CLI 占用"与"旧线程收尾中"两种启动失败）
         self._daemon_mutex = None
@@ -1235,6 +1237,8 @@ class MemWiseEngine:
         self._refill_total = 0
         self._last_snaps = []  # 新守护周期从空开始（排行窗口按 daemon_running 切换数据源）
         self._running = True
+        self._pressure = MemoryPressureController(self.cleaner, self.judger, self.efis, CFG)
+        self._pressure.start()
         self._thread = threading.Thread(target=self._dae_supervised, daemon=True)
         self._thread.start()
         return True
@@ -1242,8 +1246,13 @@ class MemWiseEngine:
     def stop_daemon(self):
         """请求停止（分段睡眠使守护即时生效）"""
         self._running = False
+        if self._pressure is not None:
+            self._pressure.stop()
 
     def join_daemon(self, timeout=2.0):
+        if self._pressure is not None:
+            self._pressure.stop()
+            self._pressure.join(timeout=min(1.0, timeout))
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=timeout)
 
@@ -1648,14 +1657,12 @@ class MemWiseEngine:
                 m_emerg = winapi.get_memory_status()
                 if m_emerg and _emergency_active(m_emerg):
                     _saved_efis = self.judger.cfg.get("efis_params")
-                    _gate_bak = dict(getattr(self.cleaner, "_heavy_allow", {}))
                     self.judger.cfg["efis_params"] = self.efis.get_params("full")  # 紧急 full 用 full 组参数（审查 P5）
                     agg_emerg = self.judger.update_pressure(m_emerg["pct"])
                     self.cleaner.optimize(snaps, self.learner, "full", operations=ops, aggressiveness=agg_emerg,
-                                           deadline=time.time() + 25, force_gate=True)
+                                           deadline=time.time() + 25)
                     if _saved_efis is not None:
                         self.judger.cfg["efis_params"] = _saved_efis
-                    self.cleaner._heavy_allow = _gate_bak   # 紧急轮不污染本周期余下阶段的判定
                     self._cycle_log_groups.append(["紧急触发清理(full模式)"])
                     self._emergency_done_cycle = True
                 # 周期级择时判定（2026-11-19 决策 B）：gap 与 harvest 共用同一次判定
@@ -1767,16 +1774,13 @@ class MemWiseEngine:
                                 ops_gap = {"registry", "standby", "modified"}
                             else:
                                 ops_gap = {"registry"}
-                            self.cleaner.refresh_cycle_gate()
-                            # 2026-12-10 B3-4：gap 段的系统级操作此前在 _exec_lock 之外执行，
+                                    # 2026-12-10 B3-4：gap 段的系统级操作此前在 _exec_lock 之外执行，
                             # 与手动优化并发时会互相污染 _round_ops/_round_time 与释放量测量；
                             # 改为非阻塞取锁：手动轮正在跑就跳过本 tick（下个 gap 再试），
                             # 不改变执行顺序、不新增锁、不阻塞守护线程。
                             if self.cleaner._exec_lock.acquire(blocking=False):
                                 try:
                                     self.cleaner._layer1_memreduct(full=(mode in ("full", "extreme")), ops=ops_gap, clean_self=False)
-                                    if mode == "extreme":
-                                        self.cleaner._extreme_global_ws()
                                 finally:
                                     self.cleaner._exec_lock.release()
                             if mode in CLEAN_MODES:
@@ -1819,14 +1823,12 @@ class MemWiseEngine:
                                 self._emergency_done_cycle = True
                                 self._cycle_log_groups.append(["周期内紧急触发清理(full模式)"])
                                 _saved_efis = self.judger.cfg.get("efis_params")
-                                _gate_bak2 = dict(getattr(self.cleaner, "_heavy_allow", {}))
                                 self.judger.cfg["efis_params"] = self.efis.get_params("full")  # 紧急 full 用 full 组参数（审查 P5）
                                 self.cleaner.optimize(snaps, self.learner, "full",
                                                       operations=ops, aggressiveness=agg,
-                                                      deadline=time.time() + 25, force_gate=True)
+                                                      deadline=time.time() + 25)
                                 if _saved_efis is not None:
                                     self.judger.cfg["efis_params"] = _saved_efis
-                                self.cleaner._heavy_allow = _gate_bak2   # 恢复周期判定，紧急轮不影响后续阶段
                                 m2 = winapi.get_memory_status()
                                 if m2:
                                     m = m2
@@ -1866,8 +1868,7 @@ class MemWiseEngine:
                             ops_tail = {"registry", "standby", "modified"}
                         else:
                             ops_tail = {"registry"}
-                        self.cleaner.refresh_cycle_gate()
-                        # 2026-12-10 B3-4 尾段：与 gap 段同口径——非阻塞取锁，避免尾段系统操作
+                                # 2026-12-10 B3-4 尾段：与 gap 段同口径——非阻塞取锁，避免尾段系统操作
                         # 与手动优化并发污染 _round_ops/_round_time/_heavy_last_ms。
                         if self.cleaner._exec_lock.acquire(blocking=False):
                             try:
@@ -1944,8 +1945,7 @@ class MemWiseEngine:
                         pass
                 else:
                     self._pending_harvest = None
-                    self.cleaner.refresh_cycle_gate()   # 收割前按当前停手状态补判（周期开头可能正好在动）
-                    # A1（2026-11-20）：收割预算随周期收缩（固定 25s 会让 interval=10 名不副实）
+                            # A1（2026-11-20）：收割预算随周期收缩（固定 25s 会让 interval=10 名不副实）
                     _harvest_budget = max(6, min(25, int(interval) - 5))
                     harvest_future = self._harvest_executor.submit(
                         self.cleaner.optimize, snaps, self.learner, mode,
@@ -2026,7 +2026,6 @@ class MemWiseEngine:
                         and (_rose or getattr(self, "_refill_hot_streak", 0) >= 2)):
                     try:
                         time.sleep(min(4.0, max(1.5, _remain2 * 0.15)))
-                        self.cleaner.refresh_cycle_gate()
                         _fut2 = self._harvest_executor.submit(
                             self.cleaner.optimize, self._snap(), self.learner, mode,
                             operations=ops, aggressiveness=agg, lite=_lite,
@@ -2353,6 +2352,12 @@ class MemWiseEngine:
                 # 游戏轮不再追加额外状态标注（2026-11-11 用户裁定）：该标注把本就较长的
                 # 汇总行推过日志面板宽度、强行折成两排，可读性反而变差。游戏轮的清理量差异
                 # 已由「模式」字段与「操作」快照体现，无需额外行内解释。
+                _ps = {}
+                try:
+                    if self._pressure is not None:
+                        _ps = self._pressure.window_stats(reset=True)
+                except Exception:
+                    _ps = {}
                 if CFG.get("log_to_file") and not harvest_partial:
                     try:
                         _keys = ("standby", "modified", "filecache", "volume", "registry")
@@ -2387,6 +2392,18 @@ class MemWiseEngine:
                             float(_e.get("total", 0.0)), _scores, _raws, _valid,
                             float(_e.get("k", 0.0)), _cal)
                         _log_write("清理", _line, raw=True)
+                        # 60s 忙时成绩单（文件日志；不新增 6s 播报/图表；T1/C/T1P 原字段保持）
+                        if _ps:
+                            try:
+                                _bl = "B|%s|%.0f|%.1f|%.1f|%.1f|%d/%d|%d/%d|%d|%.2f" % (
+                                    _cur_mode, float(_ps.get("target", 0.0)), float(_ps.get("avg", 0.0)),
+                                    float(_ps.get("min", 0.0)), float(_ps.get("max", 0.0)),
+                                    int(_ps.get("above", 0)), int(_ps.get("ticks", 0)),
+                                    int(_ps.get("global_rounds", 0)), int(_ps.get("shell_rounds", 0)),
+                                    int(_ps.get("guard_skips", 0)), float(_ps.get("cpu", 0.0)))
+                                _log_write("清理", _bl, raw=True)
+                            except Exception:
+                                pass
                     except Exception:
                         pass
                 # 回涨状态机已前移到本轮强度决策之前（2026-09-26）——此处不再重复判定/播报
@@ -2431,6 +2448,11 @@ class MemWiseEngine:
             self._dae_abnormal = True
             self._dae_error = f"{e}\n{traceback.format_exc()}"
         finally:
+            try:
+                if self._pressure is not None:
+                    self._pressure.stop()
+            except Exception:
+                pass
             try:
                 self.cleaner.end_cycle()
             except Exception:
@@ -2666,9 +2688,8 @@ class MemWiseEngine:
             _st = getattr(self.cleaner, "stats", {}) or {}
             _prev = getattr(self, "_t1_prev", {}) or {}
             _keys = ("layer3_ran", "layer3_extra", "deepen_cnt", "deepen_extra",
-                     "ws_sweep_rounds", "ws_sweep_attempted", "ws_sweep_ok", "ws_sweep_no_effect",
-                     "ws_sweep_unmeasured", "ws_sweep_denied", "ws_sweep_gone", "ws_sweep_failed",
-                     "ws_sweep_skipped", "ws_sweep_freed", "ws_global_rounds", "ws_global_freed", "ws_global_ms", "trim_rounds",
+                     "ws_global_rounds", "ws_global_freed", "ws_global_ms", "trim_rounds",
+                     "shell_reclaim_rounds", "shell_reclaim_ok",
                      "normal_final_sweep", "normal_l3_extra", "deep_final_sweep",
                      "final_sweep", "combine_calls", "combine_pages", "standby", "modified",
                      "full_rebound_cand", "full_rebound_hits", "extra_harvests",
@@ -2693,7 +2714,7 @@ class MemWiseEngine:
                 ("%.2f" % float(_agg)) if isinstance(_agg, (int, float)) else "",
                 str(_dl["layer3_ran"]), ("%.1f" % (_dl["layer3_extra"]/(1<<20))),
                 str(_dl["deepen_cnt"]), ("%.1f" % (_dl["deepen_extra"]/(1<<20))),
-                str(_dl["ws_sweep_rounds"]), str(_dl["trim_rounds"]),
+                str(_dl.get("ws_global_rounds", 0)), str(_dl["trim_rounds"]),
                 ("%.2f" % (_dl["trim_rounds"] / float(_tr))) if _tr else "0",
             ]
             _parts.append("%d/%d/%s" % (sum(_hist), int(_d.get("cpu_rej", 0)), ",".join(str(x) for x in _hist)))
@@ -2712,16 +2733,10 @@ class MemWiseEngine:
             elif _mode == "normal":
                 _parts.append("%d/%d" % (_dl["normal_final_sweep"], _dl["normal_l3_extra"]))
             elif _mode in ("full", "extreme"):
-                # full 段按「高熵常驻 + 低熵例外」压缩（2026-11-23 定稿）：
-                # 常驻只有 gap 全清次数与净留存%（每轮都变、信息量最高）；
-                # combine 页数、回弹候选/命中、追加收割、收尾缺省只在非默认时追加短标签。
-                if _mode == "extreme":
-                    _mseg = "G%d/%.1f" % (int(_dl.get("ws_global_rounds", 0)),
-                                          _dl.get("ws_global_freed", 0) / (1 << 20))
-                else:
-                    _mseg = "%d/%d/%d/%d" % (
-                        int(_dl.get("ws_sweep_rounds", 0)), int(_dl.get("ws_sweep_ok", 0)),
-                        int(_dl.get("ws_sweep_no_effect", 0)), int(_dl.get("ws_sweep_denied", 0)))
+                # full/extreme 自 2026-12-17 起均由压力控制器做全局 WS；T1 用 G 段表示：
+                # 全局轮数 / 全局释放 MB（60s 窗口内快速动作累计）。
+                _mseg = "G%d/%.1f" % (int(_dl.get("ws_global_rounds", 0)),
+                                      _dl.get("ws_global_freed", 0) / (1 << 20))
                 if _dl["combine_pages"] > 0:
                     _mseg += "_c%d" % _dl["combine_pages"]
                 # 2026-12-07：硬缺页写进文件日志（用户要求；高压缩：只在 >0 时追加 8 字符内短标签）
@@ -2743,10 +2758,6 @@ class MemWiseEngine:
                 _parts.append(",".join("%s:%d" % (self._reason_code(k), v) for k, v in _top))
             except Exception:
                 _parts.append("K:")
-            try:
-                _parts.append(str(int(winapi.get_idle_seconds())))
-            except Exception:
-                _parts.append("-")
             try:
                 _ef = self.judger.cfg.get("efis_params", {}) or {}
                 _parts.append("%s/%s/%s/%s" % (

@@ -27,7 +27,7 @@ ANIM_ENABLED = True
 from core import update as _update
 from core.backup import APP_VERSION, display_version as _display_version
 from core.learner import PareLearner as Learner
-from core.learner import _is_system_core, _is_self_path  # 系统核心保护名单（进程排行终止保护等）/自身可执行路径（WS 硬上限守卫）
+from core.learner import is_protected_system, _is_self_path  # 系统核心保护名单（进程排行终止保护等）/自身可执行路径（WS 硬上限守卫）
 from core.judger import PareJudger as Judger
 from core.cleaner import PareCleaner as Cleaner
 from core.efis import EfisController
@@ -2233,13 +2233,13 @@ class MemWiseGUI:
         self.btn_dae.pack(side="left", padx=(0,6))
         self._add_tip(self.btn_dae,
             "「开启内存循环优化」\n"
-            "1. 采用阶段性多次轻量压制与周期末全量收割\n"
+            "1. 1 秒级压力控制器持续回收；每 60 秒输出一轮统计与图表\n"
             "2. 开启后会自动规划清理策略，根据系统状态持续优化调整\n"
             "3. 守护模式下有游戏自动检测，也可以手动开启游戏模式\n"
             "4. 内置崩溃监测，程序因意外崩溃后会自动尝试恢复\n"
-            "5. 每个守护周期输出一轮优化结果（周期可在设置中调整）\n"
+            "5. 每 60 秒输出一轮统计与图表（周期可在设置中调整）\n"
             "⚠ 缓存类清理需要管理员权限，否则无法生效\n"
-            "⚠ 在full模式下会清理刚切走或正在工作的程序以最大释放")
+            "⚠ full 忙时强压缩会清理前台工作集；需要流畅请用 deep/normal")
         self.btn_stop = ttk.Button(bf, text=tr("▶ 停止"), command=self._stop_daemon, state="disabled")
         self.btn_stop.pack(side="left", padx=(0,6))
         self._add_tip(self.btn_stop,
@@ -2254,7 +2254,7 @@ class MemWiseGUI:
             "3. 添加后该进程将被完全跳过\n"
             "⚠ 若不清楚目标程序的程序名，可在进程排行列表中查找\n"
             "⚠ 排除太多程序会明显降低释放效果\n"
-            "⚠ 系统核心进程始终受自动保护，无论是否在排除列表中")
+            "⚠ 硬关键系统进程始终受自动保护；full/extreme 的全局回收除外")
         self.btn_set = ttk.Button(bf, text=tr("☰ 设置"), command=self._open_settings)
         self.btn_set.pack(side="left")
         self._add_tip(self.btn_set,
@@ -2298,13 +2298,13 @@ class MemWiseGUI:
         self._add_tip(mode_lbl,
             "「清理模式选择」\n"
             "1. 四模式摘要：\n"
-            "  · normal — 进程级 + 系统级清理，对日常使用影响较小\n"
+            "  · normal — 安全日常：只清用户后台，不碰系统项；目标 50%\n"
             "                      适合：日常使用，兼顾效果与流畅\n"
-            "  · deep — 追加系统级深度清扫与深层回收，清理更彻底\n"
-            "                  适合：内存偏紧，接受短暂变慢\n"
-            "  · full — 极限释放，尽最大可能腾出内存空间，包括刚切走或正在工作的程序内存\n"
-            "               适合：内存告急，需要立刻腾出最多空间\n"
-            "  · extreme — 强制全部操作并清系统工作集，追求最低已用内存\n"
+            "  · deep — 不打扰：可清系统壳层/后台，不做全局；保护前台；目标 40%\n"
+            "                  适合：内存偏紧，仍希望前台流畅\n"
+            "  · full — 忙时强压缩：与空闲无关，超过 30% 即按冷却做系统级全局回收\n"
+            "               可清前台工作集；接受短暂缺页；目标 30%\n"
+            "  · extreme — 最低内存优先：更短冷却、忽略勾选；目标 20%\n"
             "                       适合：只在意内存数字，接受卡顿/磁盘抖动的专家用户\n"
             "⚠ extreme 每次进入都会二次确认（可勾选不再提示）\n"
             "⚠ 优化按钮和守护模式共用此设置\n"
@@ -2863,7 +2863,7 @@ class MemWiseGUI:
             global CFG
             CFG["gap_seconds"] = int(float(v))
             _save_cfg()
-        gp_lbl = ttk.Label(gf, text=tr("周期内轻量压制间隔: ") + f"{gap_val.get()} " + tr("秒"), foreground="#555")
+        gp_lbl = ttk.Label(gf, text=tr("周期内系统操作间隔: ") + f"{gap_val.get()} " + tr("秒"), foreground="#555")
         gp_lbl.pack(anchor="w", pady=(6,0))
         self._add_tip(gp_lbl, "「守护模式每轮周期内的轻量阶段频率」\n"
                          "1. 可设置为 8~20 秒，默认 12 秒（游戏模式 ×1.5，最长 30 秒）\n"
@@ -2872,7 +2872,7 @@ class MemWiseGUI:
                          "⚠ 欲降低本程序性能占用建议 15~20\n"
                          "⚠ 对于更彻底的优化需求可设 8~10")
         gp_sl = ttk.Scale(gf, from_=8, to=20, variable=gap_val, orient="horizontal",
-                         command=lambda v: gp_lbl.config(text=tr("周期内轻量压制间隔: ") + f"{int(float(v))} " + tr("秒")))
+                         command=lambda v: gp_lbl.config(text=tr("周期内系统操作间隔: ") + f"{int(float(v))} " + tr("秒")))
         gp_sl.bind("<ButtonRelease-1>", lambda e: set_gap(gap_val.get()))
         gp_sl.pack(fill="x", pady=(0,6))
         # ─── 守护周期（2026-09-11 审查 F24 新增）：真正的"多久收割一轮" ───
@@ -2891,7 +2891,7 @@ class MemWiseGUI:
             iv_val.set(v)
             _save_cfg()
         iv_row = ttk.Frame(gf); iv_row.pack(fill="x", pady=(6,0))
-        ttk.Label(iv_row, text=tr("守护周期: "), foreground="#555").pack(side="left")
+        ttk.Label(iv_row, text=tr("统计/图表周期: "), foreground="#555").pack(side="left")
         iv_sp = ttk.Spinbox(iv_row, from_=10, to=3600, increment=10, width=7, textvariable=iv_val,
                             command=set_iv)
         iv_sp.pack(side="left", padx=(2,2))
@@ -3827,7 +3827,7 @@ class MemWiseGUI:
                 return
             import os
             # 保护系统进程、自身与核心保护名单（svchost/explorer/dwm 等同样禁止终止，防误杀系统进程）
-            if pid <= 4 or pid == os.getpid() or _is_system_core(name):
+            if pid <= 4 or pid == os.getpid() or is_protected_system(name):
                 self._dark_message(tr("禁止终止"), tr("不能终止系统进程或自身"), kind="warning")
                 return
             # 终止流程四弹窗统一程序暗色风格（2026-09-28 用户要求；替代系统原生 messagebox）
@@ -3996,7 +3996,7 @@ class MemWiseGUI:
             return
         base = path_now.rsplit("\\", 1)[-1]
         norm = path_now.lower().replace("/", "\\")
-        if _is_self_path(path_now) or _is_system_core(base):
+        if _is_self_path(path_now) or is_protected_system(base):
             self._dark_message(tr("工作集硬上限"), tr("不能对本程序或系统核心进程设置"), kind="warning")
             return
         if self.judger._is_cap_protected(path_now):
@@ -5189,7 +5189,7 @@ class MemWiseGUI:
                   background="#1c1c1c", foreground="#ffb84d").pack(side="left", padx=(0, 12))
         ttk.Label(top, text=tr("极限模式确认"), font=("微软雅黑", 11, "bold"),
                   background="#1c1c1c", foreground="#e0e0e0").pack(side="left")
-        ttk.Label(dlg, text=tr("极限模式会强制全部清理操作，并清理 Windows 系统进程与自身工作集，以换取更低的已用内存。"),
+        ttk.Label(dlg, text=tr("极限模式会强制全部清理操作、忽略勾选，并以更短冷却清理系统/自身工作集，以换取更低的已用内存。"),
                   justify="left", wraplength=440, background="#1c1c1c",
                   foreground="#aaa").pack(padx=18, pady=(2, 4))
         ttk.Label(dlg, text=tr("可能导致界面卡顿、游戏掉帧、磁盘活动增加；释放的内存会随使用逐步回填。本模式不承诺绝对稳定。"),

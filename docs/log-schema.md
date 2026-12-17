@@ -5,11 +5,12 @@
 
 ## T1（每周期一行）
 
-T1|epoch|mode|G|mem%|availMB|dur|trim|fail|probe_ok/probe_total|cycle_freed|agg|L3|L3x|deepen_cnt|deepen_MB|ws_sweep_rounds|trim_rounds|avg_pass|CPU|S|B|M|K|idle|P|F
+T1|epoch|mode|G|mem%|availMB|dur|trim|fail|probe_ok/probe_total|cycle_freed|agg|L3|L3x|deepen_cnt|deepen_MB|ws_global_rounds|trim_rounds|avg_pass|CPU|S|B|M|K|P|F
 
 - epoch：Unix 秒
 - cycle_freed（第 11 列）：本轮优化量（MB，全部通道合计）；与 C 第 2 列 netMB（净下降）不同；旧版本曾同名 netMB。
 - G：- 普通 / G 游戏
+- 第 16 列 `ws_global_rounds`（2026-12-17 起）：本周期全局工作集回收轮数（由 1 秒控制器触发）；旧 `ws_sweep_rounds` 已移除。
 - CPU：候选/拒/7桶（<3,3-6,6-8,8-12,12-16,16-25,>=25）
 - S：快照数/dt中位/dt最大/进程数
 - 2026-12-10：删除 V 字段（样本/通过/阈值/树各档）——原三树投票层经证明恒真后整层移除，其后各字段左移一位
@@ -17,10 +18,10 @@ T1|epoch|mode|G|mem%|availMB|dur|trim|fail|probe_ok/probe_total|cycle_freed|agg|
 - M：模式尾段
   - normal：轻收尾次数/L3补位次数
   - deep：收尾次数/收尾释放MB
-  - full：`sweep次数/ok/no_effect/denied` 恒常驻；extreme：`G<全局WS次数>/<全局WS释放MB>`；其余按例外追加短标签——`_c<页数>` combine 有产出、`_f<硬缺页次数>` 本轮硬缺页 >0（2026-12-07 新增，用于判断清理代价）、`_r<候选>h<命中>` 回弹二轮有候选、`_e<次数>` 周期内追加收割、`_s0` 收尾未执行。例：`1/42/3/0_c12451_f200000_r1h1`、`G5/2048.0_f18300`
+  - full/extreme：`G<全局WS次数>/<全局WS释放MB>`（2026-12-17 起统一；full 不再有旧 sweep 段）；其余按例外追加短标签——`_c<页数>` combine 有产出、`_f<硬缺页次数>` 本轮硬缺页 >0、`_r<候选>h<命中>` 回弹二轮有候选、`_e<次数>` 周期内追加收割、`_s0` 收尾未执行。例：`G3/554.0_c3462_f169765`
 - K：拦截原因 code:count，最多 5
-- idle：用户空闲秒
 - P：target/紧急阈值/cpu_gate/io_gate
+- 2026-12-17：删除原 `idle` 字段（内存链路不再依赖用户空闲）；`K` 后直接 `P`。
 - F：`前台进程名/前台未变秒数`（C 方案量化用，2026-11-22 新增；名字截断 12 字符）
 - L3x：layer3_extra MB；deepen_MB：deepen_extra MB
 
@@ -51,13 +52,22 @@ C|cycle_freed|netMB|sys|trim|probe_ok/probe_total|avg_pass|ops(5)|top|reasons|me
 `O|code:count,合计MB,末次MB,耗时s[,成功,前值MB]|...`
 
 - fv=_flush_volume_cache；fv2=flush_volume_cache；cmp=clean_modified_pages；crc=clear_registry_cache；
-- ws=empty_all_working_sets；sb=empty_standby；fc=filecache；fmp=flush_modified_pages；pls=purge_low_priority_standby；cb=combine。
+- sb=empty_standby；fc=filecache；fmp=flush_modified_pages；pls=purge_low_priority_standby；cb=combine。
+- 2026-12-17：全局 `empty_all_working_sets` 由 1 秒压力控制器执行，不再出现在 60 秒 O 行；T1 的 G 段与 16 列记录全局轮数/释放。
 
 ## S（启动设置一行）
 
 `S|mode|interval|gap|em|passes|ops|log|lang|never|game`
 
 高频 [界面] 组不再落盘，关键状态由 T1/C 覆盖；GUI 仍完整显示。
+
+## B（每 60 秒忙时成绩单）
+
+`B|mode|target|avg%|min%|max%|over_ticks/total_ticks|global_rounds/shell_rounds|guard_skips|controller_cpu_s`
+
+- 60 秒一次，文件日志（`log_to_file` 开启时）；无对应 6 秒播报/图表点。
+- `over_ticks` 按 `mem% > target` 计；全局/壳层次数来自控制器 60 秒窗口。
+- 与 T1/C/T1P/图表同周期；T1/C 原有字段顺序保持，旧 `idle` 字段已删。
 
 ## 无前缀行（raw）
 
