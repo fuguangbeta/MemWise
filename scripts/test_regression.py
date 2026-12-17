@@ -5341,8 +5341,8 @@ if _va72:
 if _id72:
     check("D9-L1.1 身份档案移除会漂移的 current_head，改记 head_note/build_tool",
           "current_head" not in _id72 and "head_note" in _id72 and "build_tool" in _id72)
-    check("D9-L2.3 旧资产统计闭合（早期 23 个）",
-          "23 个" in str(_id72.get("old_assets", "")) and "闭合" in str(_id72.get("old_assets", "")))
+    check("D9-L2.3 旧资产统计闭合（未登记 24 个）",
+          "24 个" in str(_id72.get("old_assets", "")) and "闭合" in str(_id72.get("old_assets", "")))
 if _va72:
     check("D13-L5.2 / D9-L2.2 排除清单单一来源（spec → audit），无第二份硬编码",
           "hashlib" in _spec72 and "_EXCLUDED_MODULES = {" not in _va72
