@@ -1945,25 +1945,38 @@ class MemWiseEngine:
                         operations=ops, aggressiveness=agg, lite=_lite,
                         deadline=time.time() + _harvest_budget)
                     result = None
+                    # 2026-12-17（第5段 D5-L3.1）：手动三轮优化可持锁 ~90s；其期间守护
+                    # harvest 等锁不应按 30s 误判超时（用户主动优化优先，等它释放）。
+                    _h_timeout = 120 if getattr(self.cleaner, "_manual_run", False) else 30
                     try:
-                        result = harvest_future.result(timeout=30)
+                        result = harvest_future.result(timeout=_h_timeout)
                         self._harvest_timeouts = 0   # 成功即清零（P2/D5-L4.1）
                     except concurrent.futures.TimeoutError:
                         # P2/D5-L4.1：连续 2 次超时 ⇒ 丢弃挂起任务并明确记录，避免永久半卡、轮轮跳过收割
                         _to_n = int(getattr(self, "_harvest_timeouts", 0)) + 1
                         self._harvest_timeouts = _to_n
                         if _to_n >= 2:
-                            self._pending_harvest = None
-                            self._cycle_log_groups.append(["harvest 连续 2 次超时 · 已放弃挂起任务并重置"])
-                            try:
-                                _event_log("harvest 连续 2 次超时，已丢弃挂起任务；下一轮恢复完整收割")
-                            except Exception:
-                                pass
+                            # 2026-12-17（第5段 D5-L2.1）：旧任务无法 cancel；未完成就保留 pending，
+                            # 不再清引用后向同一单 worker 追加排队（会持续超时/跳过）。
+                            if harvest_future.done():
+                                self._pending_harvest = None
+                                self._cycle_log_groups.append(["harvest 连续 2 次超时 · 已放弃挂起任务并重置"])
+                                try:
+                                    _event_log("harvest 连续 2 次超时，已丢弃挂起任务；下一轮恢复完整收割")
+                                except Exception:
+                                    pass
+                            else:
+                                self._pending_harvest = harvest_future
+                                self._cycle_log_groups.append(["harvest 连续 2 次超时 · 旧任务仍在运行，本轮跳过"])
+                                try:
+                                    _event_log("harvest 连续 2 次超时，旧任务仍在运行；保留 pending，不追加排队")
+                                except Exception:
+                                    pass
                         else:
                             self._pending_harvest = harvest_future  # 下轮开头继续等，不叠加
                         result = {"mode": mode, "aggressiveness": agg, "layer2": [], "probe": [],
                                   "net_freed": 0, "_partial": True}
-                        self._cycle_log_groups.append(["harvest 超时(30s)·跳过本轮诊断"])
+                        self._cycle_log_groups.append([f"harvest 超时({_h_timeout}s)·跳过本轮诊断"])
                         try:
                             _m = winapi.get_memory_status() or {}
                             _log_write("诊断", "T1P|%d|%s|%d|1|2" % (int(time.time()), mode, _m.get("pct", 0)), raw=True)
