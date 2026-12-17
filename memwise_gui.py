@@ -950,7 +950,7 @@ def _virtual_screen():
 
 
 def _ui_scale(win):
-    """2026-12-17（第5段 D11-L2.1）：按窗口 DPI 放大布局尺寸，预防高缩放下文字/控件被截。"""
+    """2026-12-17（第5段 D11-L2.1）：对话框按窗口 DPI 放大布局尺寸，预防高缩放下文字/控件被截；主窗固定设计尺寸，不参与缩放。"""
     try:
         dpi = int(winapi.get_window_dpi(int(win.winfo_id())) or 0)
         if dpi <= 0:
@@ -965,9 +965,10 @@ def _center_geometry(win, w, h, parent=None, fit=False):
     替代"先默认位置弹出再移动"的两步 geometry，消除闪现与卡顿时不居中的问题"""
     _is_root = (parent is None and getattr(win, "master", None) is None)
     parent = parent if parent is not None else win.master
-    # 2026-12-17（第5段 D11-L2.1/L2.2）：按 DPI 放大默认几何；对话框用虚拟桌面边界，
-    # 主窗仍以主屏为基准；任何窗口超过屏幕/虚拟桌面时夹取，避免按钮/底部越界。
-    _sc = _ui_scale(win)
+    # 2026-12-17（第5段 D11-L2.1/L2.2）：主窗固定设计尺寸（默认 1060×700，不随 DPI 放大）；
+    # 仅对话框按 DPI 放大，作为高缩放下防截断的预防；主窗以主屏为基准、对话框用虚拟桌面边界，
+    # 任何窗口超过屏幕/虚拟桌面时夹取，避免按钮/底部越界。
+    _sc = 1.0 if _is_root else _ui_scale(win)
     w, h = int(round(w * _sc)), int(round(h * _sc))
     if _is_root:
         vx, vy = 0, 0
@@ -2233,11 +2234,11 @@ class MemWiseGUI:
         self.btn_dae.pack(side="left", padx=(0,6))
         self._add_tip(self.btn_dae,
             "「开启内存循环优化」\n"
-            "1. 1 秒级压力控制器持续回收；每 60 秒输出一轮统计与图表\n"
-            "2. 开启后会自动规划清理策略，根据系统状态持续优化调整\n"
-            "3. 守护模式下有游戏自动检测，也可以手动开启游戏模式\n"
+            "1. 开启后持续监测内存，按当前清理模式自动回收\n"
+            "2. 根据内存压力与系统状态调整清理策略\n"
+            "3. 自动检测游戏，也可手动开启游戏模式\n"
             "4. 内置崩溃监测，程序因意外崩溃后会自动尝试恢复\n"
-            "5. 每 60 秒输出一轮统计与图表（周期可在设置中调整）\n"
+            "5. 日志与图表按统计周期输出（默认 60 秒，可在设置中调整）\n"
             "⚠ 缓存类清理需要管理员权限，否则无法生效\n"
             "⚠ full 忙时强压缩会清理前台工作集；需要流畅请用 deep/normal")
         self.btn_stop = ttk.Button(bf, text=tr("▶ 停止"), command=self._stop_daemon, state="disabled")
@@ -2266,7 +2267,7 @@ class MemWiseGUI:
             "  · 窗口与托盘 — 关闭按钮行为、托盘左键行为\n"
             "  · 清理 — 六个清理操作与页面合并开关、清理深度\n"
             "  · 游戏模式 — 管理游戏进程名单\n"
-            "  · 守护 — 紧急阈值、可用内存兜底、压制间隔与守护周期\n"
+            "  · 守护 — 紧急阈值、可用内存兜底、周期内系统操作间隔与统计/图表周期\n"
             "  · 日志 — 文件日志开关与日志/数据目录入口\n"
             "  · 更新 — 检查更新、自动下载替换与代理地址\n"
             "  · 全局热键 — 优化/游戏模式快捷键设置\n"
@@ -2301,14 +2302,14 @@ class MemWiseGUI:
             "  · normal — 安全日常：不做全局/壳层；按勾选清系统缓存；保护前台；目标 50%\n"
             "                      适合：日常使用，兼顾效果与流畅\n"
             "  · deep — 不打扰：可清系统壳层/后台，不做全局；保护前台；目标 40%\n"
-            "                  适合：内存偏紧，仍希望前台流畅\n"
-            "  · full — 忙时强压缩：与空闲无关，目标 30%（28% 触发）；6 秒冷却系统级全局回收\n"
-            "               可清前台工作集；接受短暂缺页；目标 30%\n"
+            "                  适合：内存偏紧，希望前台流畅\n"
+            "  · full — 忙时强压缩：目标 30%（28% 触发）；超过触发线按 6 秒冷却做系统级全局回收\n"
+            "               可清前台工作集，可能造成短暂卡顿\n"
             "  · extreme — 最低内存优先：目标 20%（18% 触发）；3 秒冷却、忽略勾选\n"
             "                       适合：只在意内存数字，接受卡顿/磁盘抖动的专家用户\n"
-            "⚠ extreme 每次进入都会二次确认（可勾选不再提示）\n"
+            "⚠ 切到 extreme 会先确认风险；勾选后可跳过后续提示\n"
             "⚠ 优化按钮和守护模式共用此设置\n"
-            "⚠ 切换后清理模式将在下一轮生效，无需重启")
+            "⚠ 切换后无需重启，后续清理按新模式执行")
         # 自动持久化清理模式选择
         def _on_mode_change(*args):
             global CFG
@@ -2756,7 +2757,7 @@ class MemWiseGUI:
                                 command=lambda: toggle_op("filecache", fc_var))
         cb_fc.pack(anchor="w")
         self._add_tip(cb_fc, "「清空系统文件读取缓存」\n"
-                      "1. 在指定的收割阶段执行\n"
+                      "1. 在周期内的系统操作阶段执行\n"
                       "⚠ 会降低文件操作速度直到缓存重建\n"
                       "⚠ 文件缓存重建期间磁盘性能下降")
         cb_vc = ttk.Checkbutton(ops_frame, text=tr("卷缓存刷新"), variable=vl_var,
@@ -2796,7 +2797,7 @@ class MemWiseGUI:
         self._ops_note = ttk.Label(cf, text="", foreground="#888", wraplength=470, justify="left")
         ps_lbl = ttk.Label(cf, text=tr("进程清理深度: ") + f"{passes_val.get()} " + tr("轮"), foreground="#555")
         ps_lbl.pack(anchor="w", pady=(6,0))
-        self._add_tip(ps_lbl, "「每个进程反复清理的轮数」\n1. 可设置为 2~6 轮，默认 4 轮\n2. 越高持续释放能力越高，但耗时更长\n⚠ 欲降低本程序性能占用建议 2~3\n⚠ 对于更彻底的优化需求可设 5~6\n⚠ 程序会在进程已无更多可释放内存时提前结束；单轮收割另有 30 秒预算，深度设高时可能被截断")
+        self._add_tip(ps_lbl, "「每个进程反复清理的轮数」\n1. 可设置为 2~6 轮，默认 4 轮\n2. 越高持续释放能力越高，但耗时更长\n⚠ 欲降低本程序性能占用建议 2~3\n⚠ 对于更彻底的优化需求可设 5~6\n⚠ 程序会在进程已无更多可释放内存时提前结束；单轮清理另有 30 秒预算，深度设高时可能被截断")
         ps_sl = ttk.Scale(cf, from_=2, to=6, variable=passes_val, orient="horizontal",
                          command=lambda v: ps_lbl.config(text=tr("进程清理深度: ") + f"{int(float(v))} " + tr("轮")))
         ps_sl.bind("<ButtonRelease-1>", lambda e: set_passes(passes_val.get()))
@@ -2831,7 +2832,7 @@ class MemWiseGUI:
             _push_runtime_cfg(self.judger)
         em_val = tk.IntVar(value=CFG.get("emergency_threshold", 80))
         em_lbl = ttk.Label(gf, text=tr("紧急触发阈值: ") + f"{em_val.get()}%", foreground="#555")
-        self._add_tip(em_lbl, "「紧急清理阈值设定」\n1. 内存使用率达到此百分比时，跳过等待立即执行全量优化\n2. 范围 50-99%，默认 80%\n3. 降低可更及时响应，提高阈值可减少清理频率")
+        self._add_tip(em_lbl, "「紧急清理阈值设定」\n1. 内存使用率达到此百分比时，立即执行一次 full 模式优化\n2. 范围 50-99%，默认 80%\n3. 降低可更及时响应，提高阈值可减少清理频率")
         em_lbl.pack(anchor="w")
         em_sl = ttk.Scale(gf, from_=50, to=99, variable=em_val, orient="horizontal",
                          command=lambda v: em_lbl.config(text=tr("紧急触发阈值: ") + f"{int(float(v))}%"))
@@ -2866,9 +2867,9 @@ class MemWiseGUI:
             _save_cfg()
         gp_lbl = ttk.Label(gf, text=tr("周期内系统操作间隔: ") + f"{gap_val.get()} " + tr("秒"), foreground="#555")
         gp_lbl.pack(anchor="w", pady=(6,0))
-        self._add_tip(gp_lbl, "「60 秒周期内系统操作的间隔」\n"
+        self._add_tip(gp_lbl, "「周期内系统操作的间隔」\n"
                          "1. 可设置为 8~20 秒，默认 12 秒（游戏模式 ×1.5，最长 30 秒）\n"
-                         "2. 仅影响周期内批量系统操作；1 秒级压力控制器独立持续运行\n"
+                         "2. 只影响周期内批量系统操作的间隔，不影响持续回收\n"
                          "3. 间隔越短周期内系统操作越密，但性能要求更大")
         gp_sl = ttk.Scale(gf, from_=8, to=20, variable=gap_val, orient="horizontal",
                          command=lambda v: gp_lbl.config(text=tr("周期内系统操作间隔: ") + f"{int(float(v))} " + tr("秒")))
@@ -2899,8 +2900,8 @@ class MemWiseGUI:
         iv_sp.bind("<Return>", set_iv)
         self._add_tip_row(iv_row,
             "「统计与图表周期」\n"
-            "1. 默认 60 秒；每周期输出一次 T1/C/T1P 与图表\n"
-            "2. 持续压力回收由 1 秒控制器独立运行，不受周期长度影响\n"
+            "1. 默认 60 秒；每周期输出一次运行日志与图表\n"
+            "2. 持续回收不受周期长度影响\n"
             "3. 可设置为 10-3600 秒，默认 60 秒")
 
         # ─── 日志（2026-08-16 归类整理：独立成栏）───

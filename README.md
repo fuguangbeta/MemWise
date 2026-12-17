@@ -81,7 +81,7 @@ Guard mode reclaims continuously with a 1-second pressure controller; logs and t
 | **full** | 忙时强压缩：超过触发线按 6 秒冷却做系统级全局回收；可清前台；目标 30%；按周期统计（默认 60 秒） | 内存告急，需要持续压到 30% 以下 |
 | **extreme** | 最低内存优先：3 秒冷却、忽略勾选、不保护前台；目标 20%；每次进入二次确认 | 只在意内存数字、接受卡顿/磁盘抖动的专家用户 |
 
-模式由「清理模式」下拉框切换，下一周期生效。手动优化按当前模式执行；内存达到紧急阈值时，程序自动执行一次 full。normal/deep/full 的游戏模式启用期间，磁盘类系统操作与全局回收受到抑制，优先保障游戏流畅度；extreme 不启用游戏模式。
+模式由「清理模式」下拉框切换，无需重启，后续清理按新模式执行。手动优化按当前模式执行；内存达到紧急阈值时，程序自动执行一次 full。normal/deep/full 的游戏模式启用期间，磁盘类系统操作与全局回收受到抑制，优先保障游戏流畅度；extreme 不启用游戏模式。
 
 The four modes trade intervention depth, foreground disturbance and target usage. Reclaimed pages must be read back on their next access, which is the inherent cost; full/extreme trade high-frequency system reclaim for a lower used-memory figure, while normal/deep prioritise foreground smoothness.
 
@@ -92,7 +92,7 @@ The four modes trade intervention depth, foreground disturbance and target usage
 | **full** | Busy-time strong compression: global system reclaim above the trigger with a 6 s cooldown; may trim foreground; target 30%; stats per cycle (60 s default) | Memory is tight and needs to stay below 30% |
 | **extreme** | Lowest memory first: 3 s cooldown, ignores checkboxes, no foreground protection; target 20%; confirmation on every entry | Expert users who care only about the number and accept stutter/disk churn |
 
-The mode is switched in the Mode dropdown and takes effect from the next cycle. Manual optimization uses the current mode; when memory reaches the emergency threshold the program runs a full pass automatically. In normal/deep/full, while Game Mode is enabled, disk-oriented system operations and global reclaim are suppressed and game smoothness takes priority; extreme never enables Game Mode.
+The mode is switched in the Mode dropdown; no restart is needed, and later cleanups follow the new mode. Manual optimization uses the current mode; when memory reaches the emergency threshold the program runs a full pass automatically. In normal/deep/full, while Game Mode is enabled, disk-oriented system operations and global reclaim are suppressed and game smoothness takes priority; extreme never enables Game Mode.
 
 ---
 
@@ -108,7 +108,7 @@ The mode is switched in the Mode dropdown and takes effect from the next cycle. 
 
 Guard is started with Guard and terminated with Stop. After startup, closing the window does not terminate the program; it sits in the tray, where the icon indicates current memory usage.
 
-A 1-second pressure controller reclaims continuously; T1/C/T1P and the chart are emitted on the configured cycle (60 s by default; the cycle length equals the setting). full/extreme run global reclaim above their trigger with 6 s / 3 s cooldowns; normal/deep do no global pass: normal runs periodic system caches and user-background trims, deep additionally trims the shell; both protect the foreground. The stats cycle length does not move with memory fluctuations; when memory refills quickly, full/extreme add one extra pass inside the same cycle.
+A 1-second pressure controller reclaims continuously; T1/C/T1P and the chart are emitted on the configured cycle (60 s by default; the cycle length equals the setting). full/extreme run global reclaim above their trigger with 6 s / 3 s cooldowns; normal/deep do no global pass: normal runs periodic system caches and user-background trims, deep additionally trims the shell; both protect the foreground. The stats cycle length is unaffected by memory fluctuations; when memory refills quickly, full/extreme add one extra pass inside the same cycle.
 
 When memory reaches the configured threshold a full pass executes immediately rather than waiting for a later cycle. State is observable in three places: the statistics row (system operations, process trims, cumulative release), the recent events in the log area, and the per-cycle release bars and efficiency line in the chart; the file log also gets a per-cycle B line (60 s default) with busy-window average/peak, above-target ticks, global count and guard skips.
 

@@ -646,10 +646,10 @@ check("A3 judger._lock 存在", hasattr(_jl, "_lock"))
 from core.i18n import _EN as _EN_A
 for _k in ("  · normal — 安全日常：不做全局/壳层；按勾选清系统缓存；保护前台；目标 50%\n",
            "  · deep — 不打扰：可清系统壳层/后台，不做全局；保护前台；目标 40%\n",
-           "  · full — 忙时强压缩：与空闲无关，目标 30%（28% 触发）；6 秒冷却系统级全局回收\n",
-           "               可清前台工作集；接受短暂缺页；目标 30%\n",
+           "  · full — 忙时强压缩：目标 30%（28% 触发）；超过触发线按 6 秒冷却做系统级全局回收\n",
+           "               可清前台工作集，可能造成短暂卡顿\n",
            "                      适合：日常使用，兼顾效果与流畅\n",
-           "                  适合：内存偏紧，仍希望前台流畅\n",
+           "                  适合：内存偏紧，希望前台流畅\n",
            "  · extreme — 最低内存优先：目标 20%（18% 触发）；3 秒冷却、忽略勾选\n",
            "                       适合：只在意内存数字，接受卡顿/磁盘抖动的专家用户\n"):
     check(f"B1 键存在:{_k.strip()[:18]}", _k in _EN_A or _k.rstrip("\n") in _EN_A)
@@ -765,7 +765,7 @@ check("热键 tooltip 首行键", "手动优化全局快捷键" in _EN_A and "�
 check("管理员自启日志键", "管理员权限开机自启已启用" in _EN_A and "管理员权限开机自启已关闭" in _EN_A)
 check("T6 八分区键", "  · 窗口与托盘 — 关闭按钮行为、托盘左键行为" in _EN_A
       and "  · 清理 — 六个清理操作与页面合并开关、清理深度" in _EN_A
-      and "  · 守护 — 紧急阈值、可用内存兜底、压制间隔与守护周期" in _EN_A
+      and "  · 守护 — 紧急阈值、可用内存兜底、周期内系统操作间隔与统计/图表周期" in _EN_A
       and "  · 日志 — 文件日志开关与日志/数据目录入口" in _EN_A
       and "窗口与托盘" in _EN_A and "守护" in _EN_A
       and "触发与日志" not in _EN_A)
@@ -1253,7 +1253,7 @@ check("report_event 双语包裹", "tr_msg(f\"GUI 优化: " in _gui26_src
       and _mw26_src.count("winapi.report_event(\"MemWise\", tr_msg(") == 3)
 # tr_msg 去尾 \n 变体（与 tr 对称）：无尾换行目标串命中带尾 \n 键
 set_language("en")
-_t25en = tr_msg("「清空系统文件读取缓存」\n1. 在指定的收割阶段执行\n⚠ 会降低文件操作速度直到缓存重建\n⚠ 文件缓存重建期间磁盘性能下降")
+_t25en = tr_msg("「清空系统文件读取缓存」\n1. 在周期内的系统操作阶段执行\n⚠ 会降低文件操作速度直到缓存重建\n⚠ 文件缓存重建期间磁盘性能下降")
 check("tr_msg 尾\\n 变体对称", "谨慎" not in _t25en and "rebuilds" in _t25en
       and "Clear the system file read cache" in _t25en, _t25en[-60:])
 set_language("zh_CN")
@@ -5386,6 +5386,14 @@ from core.judger import PareJudger as _PJ72
 check("D11-L2.1/L2.2 高 DPI 缩放与虚拟桌面夹取预防",
       "def _ui_scale" in _gui72 and "def _virtual_screen" in _gui72
       and "GetSystemMetrics(78)" in _gui72 and "_virtual_screen()" in _gui72)
+check("D11-L2.1 主窗固定 1060×700（不随 DPI 放大），仅对话框按 DPI 放大",
+      "MAIN_W, MAIN_H = 1060, 700" in _gui72
+      and "_sc = 1.0 if _is_root else _ui_scale(win)" in _gui72)
+_i18n72 = open(os.path.join(_ROOT72, "core", "i18n.py"), encoding="utf-8").read()
+_tip_bad72 = [w for w in ("与空闲无关", "仍希望", "每次进入都会二次确认", "单轮收割",
+                          "指定的收割阶段", "压制间隔与守护周期", "1 秒级压力控制器",
+                          "60 秒周期内系统操作", "每 60 秒输出一轮统计") if w in _gui72 or w in _i18n72]
+check("tooltip 只写当前功能，不含版本改动/旧机制措辞", _tip_bad72 == [], str(_tip_bad72))
 check("D11-L4.1 壳层清扫按 self_pids 排除看门狗",
       "def reclaim_shell" in _cl72 and "pid in self_pids" in _cl72 and "_self_pids" in _cl72)
 check("D11-L5.1 未文档结构尺寸守卫与 DPI HRESULT 回退",
@@ -5440,7 +5448,7 @@ _c_line72 = [l for l in _schema72.splitlines() if l.startswith("C|")][0]
 check("D1-L1.1/L1.2/L3.1 中英附录周期/EFIS 数量与 README 同口径",
       "周期长度恒为设定值" in _app72 and "always the configured value" in _app72
       and "shortens to" not in _app72
-      and "周期长度不受内存波动影响" in _readme72 and "cycle length does not move" in _readme72
+      and "周期长度不受内存波动影响" in _readme72 and "cycle length is unaffected by memory fluctuations" in _readme72
       and "九个" not in _app72 and "nine threshold" not in _app72
       and "十二个" in _app72 and "twelve threshold" in _app72)
 check("D1-L2.1 文件结构：policy.py 不再标为三棵策略树",
