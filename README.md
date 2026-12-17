@@ -46,11 +46,11 @@ If memory pressure has been troubling you, I hope this tool helps a little; and 
 
 程序提供四种清理强度，差异体现为介入深度、对前台的打扰与目标占用。normal 做安全的用户后台与系统缓存回收（不做全局/壳层）；deep 额外清系统壳层/后台但保护前台；full 在忙时按内存压力持续做系统级全局回收（目标 30%，会清前台工作集并接受短暂缺页）；extreme 进一步缩短冷却、忽略勾选，目标 20%，接受更多卡顿。默认模式为 normal。
 
-守护模式用 1 秒级压力控制器持续回收，并保留 60 秒一次的日志/图表统计（默认 60 秒，周期长度可调）。full/extreme 不再等待空闲：内存超过各自触发线即按冷却做系统级回收；normal/deep 不做全局：normal 只做周期系统缓存与用户后台，deep 另清壳层；两者都保护前台。程序为单一可执行文件，无第三方依赖，默认不联网、不安装驱动、不注册系统服务；运行期间不终止进程、不挂起线程、不注入代码。normal/deep 保护系统核心与自身；full/extreme 的系统级全局回收会清理系统/自身工作集（full 遵守操作勾选，extreme 忽略勾选）。
+守护模式用 1 秒级压力控制器持续回收，并按统计周期（默认 60 秒，周期长度可调）输出日志与图表。full/extreme 不依赖空闲：内存超过各自触发线即按冷却做系统级回收；normal/deep 不做全局：normal 只做周期系统缓存与用户后台，deep 另清壳层；两者都保护前台。程序为单一可执行文件，无第三方依赖，默认不联网、不安装驱动、不注册系统服务；运行期间不终止进程、不挂起线程、不注入代码。normal/deep 保护系统核心与自身；full/extreme 的系统级全局回收会清理系统/自身工作集（full 遵守操作勾选，extreme 忽略勾选）。
 
 Four modes of cleaning intensity are provided, differing in intervention depth, foreground disturbance and target usage. normal does safe user-background and selected system-cache reclamation (no global/shell pass); deep additionally trims system shell/background while protecting the foreground; full continuously runs system-level global reclaim under busy pressure (target 30%, trimming foreground working sets and accepting brief page faults); extreme shortens the cooldown, ignores checkboxes and targets 20%, accepting more stutter. The default mode is normal.
 
-Guard mode uses a 1-second pressure controller for continuous reclaim and keeps the 60-second log/chart statistics (60 seconds by default; the cycle length is adjustable). full/extreme do not wait for idle: once memory exceeds their trigger line, system-level reclaim runs with a cooldown; normal/deep do no global pass: normal runs periodic system caches and user-background trims, deep additionally trims the shell; both protect the foreground. The program is a single executable with no third-party dependencies; it is offline by default, installs no driver and registers no system service. During operation it terminates no process, suspends no thread and injects no code. normal/deep protect system-critical processes and MemWise itself; full/extreme global system reclaim trims system/self working sets (full honours operation checkboxes, extreme ignores them).
+Guard mode reclaims continuously with a 1-second pressure controller; logs and the chart follow the stats/chart cycle (60 seconds by default; adjustable). full/extreme do not depend on idle: once memory exceeds their trigger line, system-level reclaim runs with a cooldown; normal/deep do no global pass: normal runs periodic system caches and user-background trims, deep additionally trims the shell; both protect the foreground. The program is a single executable with no third-party dependencies; it is offline by default, installs no driver and registers no system service. During operation it terminates no process, suspends no thread and injects no code. normal/deep protect system-critical processes and MemWise itself; full/extreme global system reclaim trims system/self working sets (full honours operation checkboxes, extreme ignores them).
 
 ---
 
@@ -100,7 +100,7 @@ The mode is switched in the Mode dropdown and takes effect from the next cycle. 
 
 点击「守护」启动，点击「停止」终止。启动后关闭窗口不终止程序，程序驻留托盘，托盘图标指示当前内存占用。
 
-1 秒级压力控制器持续执行回收；按设定周期（默认 60 秒）输出 T1/C/T1P 与图表（周期长度仍等于设置值）。full/extreme 在超过各自触发线时按 6 秒 / 3 秒冷却做全局回收；normal/deep 不做全局：normal 做周期系统缓存与用户后台，deep 另清壳层；两者都保护前台。统计周期长度不受内存波动影响；回涨快时 full/extreme 模式会在同一周期内追加一轮。
+1 秒级压力控制器持续执行回收；按设定周期（默认 60 秒）输出 T1/C/T1P 与图表（周期长度等于设置值）。full/extreme 在超过各自触发线时按 6 秒 / 3 秒冷却做全局回收；normal/deep 不做全局：normal 做周期系统缓存与用户后台，deep 另清壳层；两者都保护前台。统计周期长度不受内存波动影响；回涨快时 full/extreme 模式会在同一周期内追加一轮。
 
 内存达到紧急阈值时立即执行一次 full，不等后续周期。状态可通过三处观察：统计行（系统操作次数、进程清理次数、累计释放）、日志区的最近事件，以及图表中逐轮的释放柱与效率折线；文件日志每周期另有 B 行（默认 60 秒）记录忙时均值/峰值/超目标次数/全局次数/守卫跳过。
 
@@ -108,7 +108,7 @@ The mode is switched in the Mode dropdown and takes effect from the next cycle. 
 
 Guard is started with Guard and terminated with Stop. After startup, closing the window does not terminate the program; it remains in the tray, where the icon indicates current memory usage.
 
-A 1-second pressure controller reclaims continuously; T1/C/T1P and the chart are emitted on the configured cycle (60 s by default; the cycle length still equals the setting). full/extreme run global reclaim above their trigger with 6 s / 3 s cooldowns; normal/deep do no global pass: normal runs periodic system caches and user-background trims, deep additionally trims the shell; both protect the foreground. The stats cycle length does not move with memory fluctuations; when memory refills quickly, full/extreme add one extra pass inside the same cycle.
+A 1-second pressure controller reclaims continuously; T1/C/T1P and the chart are emitted on the configured cycle (60 s by default; the cycle length equals the setting). full/extreme run global reclaim above their trigger with 6 s / 3 s cooldowns; normal/deep do no global pass: normal runs periodic system caches and user-background trims, deep additionally trims the shell; both protect the foreground. The stats cycle length does not move with memory fluctuations; when memory refills quickly, full/extreme add one extra pass inside the same cycle.
 
 When memory reaches the configured threshold a full pass executes immediately rather than waiting for a later cycle. State is observable in three places: the statistics row (system operations, process trims, cumulative release), the recent events in the log area, and the per-cycle release bars and efficiency line in the chart; the file log also gets a per-cycle B line (60 s default) with busy-window average/peak, above-target ticks, global count and guard skips.
 
@@ -118,13 +118,13 @@ No routine intervention is required. Adding frequently used game process names u
 
 ## 清理范围与保护边界 · *Scope and Protections*
 
-执行范围：normal 只回收用户后台进程闲置页与所选系统缓存；deep 另清系统壳层（dwm 除外）/后台；full/extreme 在忙时按压力做系统级全局工作集回收、待机/脏页/文件缓存清理，并保留 60 秒统计。full 遵守操作勾选；extreme 强制全部操作。
+执行范围：normal 只回收用户后台进程闲置页与所选系统缓存；deep 另清系统壳层（dwm 除外）/后台；full/extreme 在忙时按压力做系统级全局工作集回收、待机/脏页/文件缓存清理，并按统计周期（默认 60 秒）统计。full 遵守操作勾选；extreme 强制全部操作。
 
 明确不执行：终止进程、挂起线程、注入代码、修改系统设置或注册表策略、安装驱动、注册系统服务。
 
 保护范围：normal/deep 保护硬关键系统进程、系统支持组件、服务宿主、系统压缩池、排除列表、游戏进程树与自身；deep 额外保护前台 PID 树，只逐进程清壳层；full/extreme 的全局回收会清系统核心与自身（full 跳过游戏且遵守勾选；extreme 忽略勾选、不启用游戏模式），仅建议在明确知情后使用。
 
-Scope: normal only reclaims user-background idle pages and selected system caches; deep additionally trims system shell (excluding dwm)/background; full/extreme run busy-time system-level global working-set reclaim, standby/dirty/file-cache cleanup and keep 60-second statistics. full honours operation checkboxes; extreme forces all operations.
+Scope: normal only reclaims user-background idle pages and selected system caches; deep additionally trims system shell (excluding dwm)/background; full/extreme run busy-time system-level global working-set reclaim, standby/dirty/file-cache cleanup, and report per stats cycle (60 s default). full honours operation checkboxes; extreme forces all operations.
 
 Explicitly excluded: terminating processes, suspending threads, injecting code, modifying system settings or registry policy, installing drivers, and registering a system service.
 
@@ -176,7 +176,7 @@ It normally requires no attention; consult it to confirm what executed or when r
 
 于「设置 → 游戏模式」中添加游戏进程名后自动启用；亦可于主界面手动启用，手动状态持续至手动关闭。
 
-启用期间：游戏进程树不参与清理；磁盘类系统操作与全局回收跳过，以避免磁盘竞争；游戏之外的进程仍按当前模式回收闲置页；守护节奏放慢，以降低干扰。
+启用期间：游戏进程树不参与清理；磁盘类系统操作与全局回收跳过，以避免磁盘竞争；游戏之外的进程按当前模式回收闲置页；守护节奏放慢，以降低干扰。
 
 **Extreme 是例外**：Extreme 不避让游戏，也不允许进入游戏模式；主界面游戏模式按钮点击只弹提示，自动检测不会启用游戏模式。
 
@@ -184,7 +184,7 @@ It normally requires no attention; consult it to confirm what executed or when r
 
 Adding a game's process name under Settings, Game Mode enables the mode automatically; it may also be enabled manually from the main window, and manual activation persists until disabled.
 
-While enabled: the game process tree is not trimmed; disk-oriented system operations and global reclaim are skipped to avoid disk contention; processes outside the game still have their idle pages reclaimed in the current mode; and the guard rhythm slows to reduce interference.
+While enabled: the game process tree is not trimmed; disk-oriented system operations and global reclaim are skipped to avoid disk contention; processes outside the game have their idle pages reclaimed in the current mode; and the guard rhythm slows to reduce interference.
 
 **Extreme is the exception**: it does not avoid games and cannot enter Game Mode; clicking the Game Mode button only shows a notice, and automatic detection never enables it.
 
@@ -194,7 +194,7 @@ Detection is by process name and covers every process of the same name, so confi
 
 ## 安全边界 · *Safety Boundaries*
 
-以下边界按模式分级；系统项不再用一张名单一刀切。
+以下边界按模式分级；系统项按模式分层处理，不使用单一名单。
 
 硬关键系统进程/系统支持/服务宿主/压缩池在 normal/deep 保护；full/extreme 的全局回收会清理它们（这是降到 30% 以下的必要代价）。排除列表中的程序及其同名进程不参与清理（全局清空除外，无法逐个排除）。游戏运行期间，full 跳过全局回收并保护游戏进程树；extreme 不启用游戏模式。full/extreme 的全局回收会清自身工作集。
 
@@ -202,7 +202,7 @@ normal 与 deep 保护前台并避让活跃/刚切换走的程序；deep 只逐�
 
 工作集上限仅限制物理占用，不改变提交内存；系统目录下的进程不允许设置。连续失败的任务进入递增冷却，成功后逐步恢复。
 
-The boundaries below are tiered; system items are no longer one all-or-nothing list.
+The boundaries below are tiered; system items follow mode tiers rather than one all-or-nothing list.
 
 Hard-critical system processes, support components, service hosts and the compression pool are protected in normal/deep; full/extreme global reclaim trims them (the necessary cost of staying below 30%). Programs in the exclusion list and processes of the same name are excluded (global reclaim cannot exclude them individually). While a game runs, full skips global reclaim and protects the game tree; extreme cannot enter Game Mode. full/extreme global reclaim trims MemWise's own working set.
 
