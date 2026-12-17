@@ -1,4 +1,4 @@
-# MemWise v5.10.076
+# MemWise v5.10.153
 
 [![版本](https://img.shields.io/github/v/release/fuguangbeta/MemWise?label=%E7%89%88%E6%9C%AC&color=blue)](https://github.com/fuguangbeta/MemWise/releases) ![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2010%20%7C%2011-0078D4) ![依赖](https://img.shields.io/badge/%E4%BE%9D%E8%B5%96-%E9%9B%B6%E7%AC%AC%E4%B8%89%E6%96%B9-4CAF50) [![许可](https://img.shields.io/github/license/fuguangbeta/MemWise?label=%E8%AE%B8%E5%8F%AF)](https://github.com/fuguangbeta/MemWise/blob/main/LICENSE) [![Star](https://img.shields.io/github/stars/fuguangbeta/MemWise?label=Star&color=yellow)](https://github.com/fuguangbeta/MemWise/stargazers) [![总下载](https://img.shields.io/github/downloads/fuguangbeta/MemWise/total?label=%E6%80%BB%E4%B8%8B%E8%BD%BD&color=2ea44f)](https://github.com/fuguangbeta/MemWise/releases)
 
@@ -60,13 +60,13 @@ Guard mode uses a 1-second pressure controller for continuous reclaim and keeps 
 2. 将其置于可写目录（例如 D:/MemWise/）。目录不可写时，程序将提示配置与学习数据无法持久化。
 3. 以管理员权限运行。待机缓存、脏页写回、文件缓存、卷缓存与注册表缓存等系统级操作需要管理员权限；标准权限下程序仍可运行，但上述能力不可用。
 4. 托盘图标出现后程序进入常驻状态。需立即释放内存时，点击「优化」或使用全局热键（默认 Ctrl+Shift+M），程序按当前模式执行一次完整优化（清理深度随当前模式）；需持续维护时，点击「守护」。
-5. 其余参数于「设置」中调整：清理模式、守护周期、紧急阈值、开机自启、托盘行为、语言、日志与更新。
+5. 其余参数于「设置」中调整：清理模式、统计/图表周期、紧急阈值、开机自启、托盘行为、语言、日志与更新。
 
 1. Obtain MemWise.exe from Releases; the binary is about 9.9 MB.
 2. Place it in a writable directory, for example D:/MemWise/. If the directory is read-only, the program reports that settings and learning data cannot be persisted.
 3. Run it with administrator rights. System-level operations such as standby purging, dirty-page write-back, file-cache clamping, volume flushing and registry cache clearing require administrator privileges; under standard privileges the program still runs, with those capabilities unavailable.
 4. Once the tray icon appears the program is resident. To release memory immediately, select Optimize or use the global hotkey (Ctrl+Shift+M by default), and the program performs one complete optimization in the current mode, with the cleaning depth following that mode. For continuous maintenance, select Guard.
-5. All remaining parameters are adjusted in Settings: cleaning mode, guard cycle, emergency threshold, autostart, tray behaviour, language, logging and updates.
+5. All remaining parameters are adjusted in Settings: cleaning mode, stats/chart cycle, emergency threshold, autostart, tray behaviour, language, logging and updates.
 
 ---
 
@@ -78,7 +78,7 @@ Guard mode uses a 1-second pressure controller for continuous reclaim and keeps 
 |---|---|---|
 | **normal**（默认） | 安全日常：不做全局/壳层；按勾选清系统缓存 + 用户后台；保护前台；目标 50% | 日常使用；首次使用建议自该模式开始 |
 | **deep** | 不打扰：可清系统壳层/后台，不做全局；保护前台；目标 40% | 内存长期偏紧，仍希望前台流畅 |
-| **full** | 忙时强压缩：超过触发线按 6 秒冷却做系统级全局回收；可清前台；目标 30%；每 60 秒统计 | 内存告急，需要持续压到 30% 以下 |
+| **full** | 忙时强压缩：超过触发线按 6 秒冷却做系统级全局回收；可清前台；目标 30%；按周期统计（默认 60 秒） | 内存告急，需要持续压到 30% 以下 |
 | **extreme** | 最低内存优先：3 秒冷却、忽略勾选、不保护前台；目标 20%；每次进入二次确认 | 只在意内存数字、接受卡顿/磁盘抖动的专家用户 |
 
 模式由「清理模式」下拉框切换，下一周期生效。手动优化按当前模式执行；内存达到紧急阈值时，程序自动执行一次 full。normal/deep/full 的游戏模式启用期间，磁盘类系统操作与全局回收受到抑制，优先保障游戏流畅度；extreme 不启用游戏模式。
@@ -89,7 +89,7 @@ The four modes trade intervention depth, foreground disturbance and target usage
 |---|---|---|
 | **normal** (default) | Safe daily: no global/shell pass; selected system caches + user background; protects foreground; target 50% | Everyday use; recommended as the starting mode |
 | **deep** | Unobtrusive: trims system shell/background, no global pass; protects foreground; target 40% | Tight memory while keeping the foreground smooth |
-| **full** | Busy-time strong compression: global system reclaim above the trigger with a 6 s cooldown; may trim foreground; target 30%; stats every 60 s | Memory is tight and needs to stay below 30% |
+| **full** | Busy-time strong compression: global system reclaim above the trigger with a 6 s cooldown; may trim foreground; target 30%; stats per cycle (60 s default) | Memory is tight and needs to stay below 30% |
 | **extreme** | Lowest memory first: 3 s cooldown, ignores checkboxes, no foreground protection; target 20%; confirmation on every entry | Expert users who care only about the number and accept stutter/disk churn |
 
 The mode is switched in the Mode dropdown and takes effect from the next cycle. Manual optimization uses the current mode; when memory reaches the emergency threshold the program runs a full pass automatically. In normal/deep/full, while Game Mode is enabled, disk-oriented system operations and global reclaim are suppressed and game smoothness takes priority; extreme never enables Game Mode.
@@ -100,19 +100,19 @@ The mode is switched in the Mode dropdown and takes effect from the next cycle. 
 
 点击「守护」启动，点击「停止」终止。启动后关闭窗口不终止程序，程序驻留托盘，托盘图标指示当前内存占用。
 
-1 秒级压力控制器持续执行回收；每 60 秒按设定周期输出 T1/C/T1P 与图表（周期长度仍等于设置值）。full/extreme 在超过各自触发线时按 6 秒 / 3 秒冷却做全局回收；normal/deep 不做全局，只做后台/壳层清理并保护前台。统计周期长度不受内存波动影响；回涨快时 full/extreme 模式会在同一周期内追加一轮。
+1 秒级压力控制器持续执行回收；按设定周期（默认 60 秒）输出 T1/C/T1P 与图表（周期长度仍等于设置值）。full/extreme 在超过各自触发线时按 6 秒 / 3 秒冷却做全局回收；normal/deep 不做全局：normal 做周期系统缓存与用户后台，deep 另清壳层；两者都保护前台。统计周期长度不受内存波动影响；回涨快时 full/extreme 模式会在同一周期内追加一轮。
 
-内存达到紧急阈值时立即执行一次 full，不等后续周期。状态可通过三处观察：统计行（系统操作次数、进程清理次数、累计释放）、日志区的最近事件，以及图表中逐轮的释放柱与效率折线；文件日志每 60 秒另有 B 行记录忙时均值/峰值/超目标次数/全局次数/守卫跳过。
+内存达到紧急阈值时立即执行一次 full，不等后续周期。状态可通过三处观察：统计行（系统操作次数、进程清理次数、累计释放）、日志区的最近事件，以及图表中逐轮的释放柱与效率折线；文件日志每周期另有 B 行（默认 60 秒）记录忙时均值/峰值/超目标次数/全局次数/守卫跳过。
 
-日常无需干预。建议将常用游戏进程名加入「设置 → 游戏模式」，游戏运行期间程序自动降低介入；守护周期、紧急阈值与关窗行为均可配置。机制细节见 [附录 A](docs/appendix.md#a)。
+日常无需干预。建议将常用游戏进程名加入「设置 → 游戏模式」，游戏运行期间程序自动降低介入；统计/图表周期、紧急阈值与关窗行为均可配置。机制细节见 [附录 A](docs/appendix.md#a)。
 
 Guard is started with Guard and terminated with Stop. After startup, closing the window does not terminate the program; it remains in the tray, where the icon indicates current memory usage.
 
-A 1-second pressure controller reclaims continuously; every 60 seconds T1/C/T1P and the chart are emitted on the configured cycle (the cycle length still equals the setting). full/extreme run global reclaim above their trigger with 6 s / 3 s cooldowns; normal/deep do no global pass, only background/shell trimming with foreground protection. The stats cycle length does not move with memory fluctuations; when memory refills quickly, full/extreme add one extra pass inside the same cycle.
+A 1-second pressure controller reclaims continuously; T1/C/T1P and the chart are emitted on the configured cycle (60 s by default; the cycle length still equals the setting). full/extreme run global reclaim above their trigger with 6 s / 3 s cooldowns; normal/deep do no global pass: normal runs periodic system caches and user-background trims, deep additionally trims the shell; both protect the foreground. The stats cycle length does not move with memory fluctuations; when memory refills quickly, full/extreme add one extra pass inside the same cycle.
 
-When memory reaches the configured threshold a full pass executes immediately rather than waiting for a later cycle. State is observable in three places: the statistics row (system operations, process trims, cumulative release), the recent events in the log area, and the per-cycle release bars and efficiency line in the chart; the file log also gets a 60-second B line with busy-window average/peak, above-target ticks, global count and guard skips.
+When memory reaches the configured threshold a full pass executes immediately rather than waiting for a later cycle. State is observable in three places: the statistics row (system operations, process trims, cumulative release), the recent events in the log area, and the per-cycle release bars and efficiency line in the chart; the file log also gets a per-cycle B line (60 s default) with busy-window average/peak, above-target ticks, global count and guard skips.
 
-No routine intervention is required. Adding frequently used game process names under Settings, Game Mode causes the program to reduce its intervention automatically while those games run; guard cycle, emergency threshold and close behaviour are configurable. Implementation details are given in [Appendix A](docs/appendix.md#a).
+No routine intervention is required. Adding frequently used game process names under Settings, Game Mode causes the program to reduce its intervention automatically while those games run; stats/chart cycle, emergency threshold and close behaviour are configurable. Implementation details are given in [Appendix A](docs/appendix.md#a).
 
 ---
 
@@ -320,7 +320,7 @@ The configuration file is config/config.yaml. It is read at startup, so manual e
 
 **效率评分一开始显示"分析中"，或者长期在 50 分上下。** 评分用本机自己的分位做刻度，需要先预热再标定一段周期，之后才稳定；这是设计使然，不是异常。
 
-**清理后内存占用再次上升。** 这是系统的正常工作方式：被回收的页面在对应程序再次访问时将被重新读入，缓存亦会重建。程序的判断依据是"这次回收划不划算"，不追求把占用压到某个数字。
+**清理后内存占用再次上升。** 这是系统的正常工作方式：被回收的页面在对应程序再次访问时将被重新读入，缓存亦会重建。normal/deep 更看重这次回收是否划算；full/extreme 会在忙时持续压向各自目标（30%/20%），但不保证低于物理底面。
 
 **为什么周期长度不会因为内存变紧张而缩短。** 周期是你设定的观察与执行节拍，日志和图表都按它输出；内存紧张时程序在同一周期内加密处理，而不是改写节拍本身。
 
@@ -332,7 +332,7 @@ The configuration file is config/config.yaml. It is read at startup, so manual e
 
 **The efficiency score starts as "analysing", or hovers around 50 for a while.** The scale is built from this machine's own percentiles and needs a warm-up plus a calibration period before it settles. That is by design, not a fault.
 
-**Memory climbs back after cleaning.** This follows from normal system behaviour: reclaimed pages are read back when the corresponding program accesses them again, and caches rebuild. MemWise evaluates whether reclamation is worthwhile rather than attempting to hold usage at a fixed number.
+**Memory climbs back after cleaning.** This follows from normal system behaviour: reclaimed pages are read back when the corresponding program accesses them again, and caches rebuild. normal/deep weigh whether each reclamation is worthwhile; full/extreme keep pressing toward their targets (30%/20%) while the memory is busy, but cannot go below the physical floor.
 
 **Why the cycle length does not shrink when memory gets tight.** The cycle is the observation and execution beat you configured, and both the log and the chart follow it; when memory is tight the program works denser inside the same cycle rather than changing the beat itself.
 
