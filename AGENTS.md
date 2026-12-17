@@ -7,9 +7,9 @@
 
 ## 0. 接手
 
-接手项目或压缩恢复时：读 `workstate.md` + `.dsh-mounts/handoff.md`，其余篇目按下表按需取。新窗口首次接手默认走 L2 全量审查 + 修复一轮；后续零星更新按 L0/L1。定点小改动（改一句文案、查一个数、跑一次回归）不必先读记忆库。预热与子代理首轮预热按 `session-protocols` / 团队约定执行。多智能体协作按 `session-protocols` §五。
+接手项目或压缩恢复时：读 `workstate.md` + `.dsh-mounts/handoff.md`，其余篇目按下表按需取。新窗口首次接手默认走 L2 全量审查 + 修复一轮；后续零星更新按 L0/L1。定点小改动（改一句文案、查一个数、跑一次回归）不必先读记忆库。预热与子代理首轮预热按 `session-protocols` / 团队约定执行。多智能体协作按 `team-collaboration`。
 
-## 📚 知识库索引（14 篇 + MEMORY.md）
+## 📚 知识库索引（17 篇 + MEMORY.md）
 
 需要时再读：写记忆前读 memory-writing-rules；动清理/学习/发布前读对应规格；red-lines 只读与本改动相关条目；发布、写记忆、测试数据、旧资产前读完整红线。
 
@@ -19,11 +19,14 @@
 | pending-release-notes.md | 每次用户可见维护后追加 |
 | memory-writing-rules.md | 写记忆前、归档/历史 raw 授权 |
 | red-lines-and-work-ethics.md | 相关改动前读相关条目；发布/写记忆/测试数据/旧资产前读完整（含证明记录六问） |
-| session-protocols.md | 会话开头、压缩后、七段任务协议/1–5 段/75 格/团队 |
+| session-protocols.md | 会话开头、压缩后、预热、交接 |
+| team-collaboration.md | 团队协作：角色/写权/派单/验收/阶段纪律/成本 |
+| seven-stage-protocol.md | 七段任务协议、第 1–5 段操作、75 格协议、任务分级 |
 | doc-style-guide.md | 写文档/CHANGELOG/README、发布前核查 |
 | tooltip-and-i18n.md | 改 UI 文案、翻译 |
 | animation-spec.md | 改 UI 动效、启动/托盘/子窗口/图表动画 |
-| release-and-pr-workflow.md | 发布、PR、停止权/文案确认/资产例外、阶段 6–7、发布脚本与档案 |
+| release-and-pr-workflow.md | 发布流程、PR、停止权/文案确认/资产例外、发布脚本与档案 |
+| release-stage-6-7.md | 阶段 6–7 发布准备、发布、旧资产核验、记忆库收尾 |
 | project-overview.md | 架构/目录/构建/日志排查 |
 | optimization-specs.md | 改清理机制、模式参数 |
 | learning-engine-specs.md | 改 EFIS 调参、ERIS |
