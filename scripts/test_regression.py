@@ -644,21 +644,20 @@ _jl = PareJudger(PareLearner(), {"kp":0.6,"ki":0.15,"kd":0.1,"target_usage":60,"
 check("A3 judger._lock 存在", hasattr(_jl, "_lock"))
 # ── B1/B8/B9 双语键完备 ──
 from core.i18n import _EN as _EN_A
-for _k in ("  · normal — 安全日常：不做全局/壳层；按勾选清系统缓存；保护前台；目标 50%\n",
-           "  · deep — 不打扰：可清系统壳层/后台，不做全局；保护前台；目标 40%\n",
-           "  · full — 忙时强压缩：目标 30%（28% 触发）；超过触发线按 6 秒冷却做系统级全局回收\n",
-           "               可清前台工作集，可能造成短暂卡顿\n",
+for _k in ("  · normal — 安全日常：清用户后台进程闲置页；按勾选清系统缓存（待机/脏页/文件/卷/注册表）\n",
+           "  · deep — 增强清理：清 normal 的全部内容 + 系统壳层\n",
+           "  · full — 强压缩：按勾选清系统缓存；清系统级全局工作集（含系统与自身）与前台工作集\n",
            "                      适合：日常使用，兼顾效果与流畅\n",
            "                  适合：内存偏紧，希望前台流畅\n",
-           "  · extreme — 最低内存优先：目标 20%（18% 触发）；3 秒冷却、忽略勾选\n",
-           "                       适合：只在意内存数字，接受卡顿/磁盘抖动的专家用户\n"):
+           "  · extreme — 全面清理：全部清理项生效；清系统缓存与系统级全局工作集（含前台、系统、自身与游戏进程）\n",
+           "                       适合：只在意内存数字，接受卡顿的专家用户\n"):
     check(f"B1 键存在:{_k.strip()[:18]}", _k in _EN_A or _k.rstrip("\n") in _EN_A)
 check("B8 是/否键", "是" in _EN_A and "否" in _EN_A)
 check("B9 守护异常键", "守护异常，详见下方错误信息" in _EN_A)
 # ── B1 翻译实证：补键后 tooltip 行完整英文无中文 ──
 set_language("en")
-_line_d = tr("  · deep — 不打扰：可清系统壳层/后台，不做全局；保护前台；目标 40%\n")
-check("B1 deep 行完整翻译", "Deep" in _line_d and "不打扰" not in _line_d and "系统" not in _line_d, _line_d[:40])
+_line_d = tr("  · deep — 增强清理：清 normal 的全部内容 + 系统壳层\n")
+check("B1 deep 行完整翻译", "Deep" in _line_d and "增强清理" not in _line_d and "系统" not in _line_d, _line_d[:40])
 set_language("zh_CN")
 # ── B10 kalman_r 遍历更新逻辑 ──
 _lr = PareLearner()
