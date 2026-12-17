@@ -644,21 +644,21 @@ _jl = PareJudger(PareLearner(), {"kp":0.6,"ki":0.15,"kd":0.1,"target_usage":60,"
 check("A3 judger._lock 存在", hasattr(_jl, "_lock"))
 # ── B1/B8/B9 双语键完备 ──
 from core.i18n import _EN as _EN_A
-for _k in ("  · normal — 进程级 + 系统级清理，对日常使用影响较小\n",
-           "  · deep — 追加系统级深度清扫与深层回收，清理更彻底\n",
-           "  · full — 极限释放，尽最大可能腾出内存空间，包括刚切走或正在工作的程序内存\n",
+for _k in ("  · normal — 安全日常：只清用户后台，不碰系统项；目标 50%\n",
+           "  · deep — 不打扰：可清系统壳层/后台，不做全局；保护前台；目标 40%\n",
+           "  · full — 忙时强压缩：与空闲无关，目标 30%（28% 触发）；6 秒冷却系统级全局回收\n",
+           "               可清前台工作集；接受短暂缺页；目标 30%\n",
            "                      适合：日常使用，兼顾效果与流畅\n",
-           "                  适合：内存偏紧，接受短暂变慢\n",
-           "               适合：内存告急，需要立刻腾出最多空间\n",
-           "  · extreme — 强制全部操作并清系统工作集，追求最低已用内存\n",
-           "                  适合：只在意内存数字，接受卡顿/磁盘抖动的专家用户\n"):
+           "                  适合：内存偏紧，仍希望前台流畅\n",
+           "  · extreme — 最低内存优先：目标 20%（18% 触发）；3 秒冷却、忽略勾选\n",
+           "                       适合：只在意内存数字，接受卡顿/磁盘抖动的专家用户\n"):
     check(f"B1 键存在:{_k.strip()[:18]}", _k in _EN_A or _k.rstrip("\n") in _EN_A)
 check("B8 是/否键", "是" in _EN_A and "否" in _EN_A)
 check("B9 守护异常键", "守护异常，详见下方错误信息" in _EN_A)
 # ── B1 翻译实证：补键后 tooltip 行完整英文无中文 ──
 set_language("en")
-_line_d = tr("  · deep — 追加系统级深度清扫与深层回收，清理更彻底\n")
-check("B1 deep 行完整翻译", "Deep" in _line_d and "深度" not in _line_d and "清理" not in _line_d, _line_d[:40])
+_line_d = tr("  · deep — 不打扰：可清系统壳层/后台，不做全局；保护前台；目标 40%\n")
+check("B1 deep 行完整翻译", "Deep" in _line_d and "不打扰" not in _line_d and "系统" not in _line_d, _line_d[:40])
 set_language("zh_CN")
 # ── B10 kalman_r 遍历更新逻辑 ──
 _lr = PareLearner()
@@ -2265,8 +2265,7 @@ _c39 = PareCleaner(PareJudger(PareLearner(),
 _calls39 = []
 _c39._layer3_deep = lambda *a, **k: _calls39.append("L3")
 _c39._layer1_memreduct = lambda *a, **k: _calls39.append("L1")
-_c39._layer1_ops = lambda *a, **k: {"standby", "modified", "registry", "ws_sweep"}
-_c39._sweep_all_unprotected = lambda *a, **k: None
+_c39._layer1_ops = lambda *a, **k: {"standby", "modified", "registry"}
 _c39._layer2_process = lambda *a, **k: ([(_Snap39(), True)], [])   # 有已修剪结果 ⇒ 二轮块可达
 _e39 = []
 _orig_gpm39, _orig_ews39 = _cl39.winapi.get_process_memory, _cl39.winapi.empty_ws
@@ -4292,7 +4291,7 @@ def _mk62(mode, agg):
     _c62._layer3_deep = lambda *a, **k: _calls62.append(("l3",))
     _c62._final_consolidation = lambda *a, **k: _calls62.append(("final",))
     _c62._layer1_ops = lambda _ops: {"registry"}
-    # 环境无关（2026-11-08）：deep 的 ws_sweep 使用率门控（<33% 移除）依赖**真实**内存使用率，
+    # 环境无关（2026-11-08）：旧 deep ws_sweep 门控已删；此桩仅固定内存读数。
     # 低负载机器上 pct 在 32~34 抖动会让 J24c 随机失败（实测 pct=34 仍偶发）。固定 pct=50。
     import core.cleaner as _cm62x
     _orig_ms62 = _cm62x.winapi.get_memory_status

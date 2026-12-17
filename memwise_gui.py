@@ -2730,12 +2730,13 @@ class MemWiseGUI:
             _save_cfg()
 
         ops_frame = ttk.Frame(cf); ops_frame.pack(fill="x")
-        cb_ews = ttk.Checkbutton(ops_frame, text=tr("释放进程闲置内存"), variable=ws_var,
+        cb_ews = ttk.Checkbutton(ops_frame, text=tr("释放内存工作集"), variable=ws_var,
                                   command=lambda: toggle_op("ws", ws_var))
         cb_ews.pack(anchor="w")
-        self._add_tip(cb_ews, "「释放各个进程当前未使用的闲置内存」\n"
-                      "⚠ 内存压力较大时也会清理前台进程\n"
-                      "⚠ 切回被清理的后台程序时可能多几百毫秒加载\n"
+        self._add_tip(cb_ews, "「释放内存工作集」\n"
+                      "1. normal/deep：清理闲置进程页；系统项另由保护/壳层策略控制\n"
+                      "2. full/extreme：持续系统级压力回收（含系统工作集）\n"
+                      "⚠ 忙时强压缩可能清理前台工作集，首次访问短暂变慢\n"
                       "⚠ 系统会自动按需调回，程序可正常继续使用")
         cb_sb = ttk.Checkbutton(ops_frame, text=tr("待机缓存清理"), variable=sb_var,
                                 command=lambda: toggle_op("standby", sb_var))
@@ -2778,7 +2779,7 @@ class MemWiseGUI:
                         "filecache": cb_fc, "volume": cb_vc, "registry": cb_rg,
                         "combine": cb_cb}
         self._add_tip(cb_cb, "「合并系统中内容相同的内存页」\n"
-                      "1. 仅在极限模式的全量收尾阶段执行\n"
+                      "1. 在 full/extreme 周期收尾阶段执行\n"
                       "2. 可减少重复物理页占用，释放量由系统内容决定\n"
                       "⚠ 需要管理员权限，执行期间可能短暂占用 CPU")
         # 模式说明复用同一条注释：extreme 替换文案，其他模式恢复原句（不再新增淡色 hint）。
@@ -2865,12 +2866,10 @@ class MemWiseGUI:
             _save_cfg()
         gp_lbl = ttk.Label(gf, text=tr("周期内系统操作间隔: ") + f"{gap_val.get()} " + tr("秒"), foreground="#555")
         gp_lbl.pack(anchor="w", pady=(6,0))
-        self._add_tip(gp_lbl, "「守护模式每轮周期内的轻量阶段频率」\n"
+        self._add_tip(gp_lbl, "「60 秒周期内系统操作的间隔」\n"
                          "1. 可设置为 8~20 秒，默认 12 秒（游戏模式 ×1.5，最长 30 秒）\n"
-                         "2. 用于控制周期内清理操作的密集程度\n"
-                         "3. 间隔越短清理次数越多，但性能要求更大\n"
-                         "⚠ 欲降低本程序性能占用建议 15~20\n"
-                         "⚠ 对于更彻底的优化需求可设 8~10")
+                         "2. 仅影响周期内批量系统操作；1 秒级压力控制器独立持续运行\n"
+                         "3. 间隔越短周期内系统操作越密，但性能要求更大")
         gp_sl = ttk.Scale(gf, from_=8, to=20, variable=gap_val, orient="horizontal",
                          command=lambda v: gp_lbl.config(text=tr("周期内系统操作间隔: ") + f"{int(float(v))} " + tr("秒")))
         gp_sl.bind("<ButtonRelease-1>", lambda e: set_gap(gap_val.get()))
@@ -2899,10 +2898,10 @@ class MemWiseGUI:
         iv_sp.bind("<FocusOut>", set_iv)   # 手动输入：失焦或回车生效（与热键输入同款，防高频写盘）
         iv_sp.bind("<Return>", set_iv)
         self._add_tip_row(iv_row,
-            "「完整收割周期」\n"
-            "1. 在设定时间内做多次轻量压制以及一次最终完整收割\n"
-            "2. 可设置为 10-3600 秒，默认 60 秒\n"
-            "3. 周期越短响应越及时，越长越省资源")
+            "「统计与图表周期」\n"
+            "1. 默认 60 秒；每周期输出一次 T1/C/T1P 与图表\n"
+            "2. 持续压力回收由 1 秒控制器独立运行，不受周期长度影响\n"
+            "3. 可设置为 10-3600 秒，默认 60 秒")
 
         # ─── 日志（2026-08-16 归类整理：独立成栏）───
         lgf = ttk.LabelFrame(inner_frame, text=tr("日志"), padding=8)
