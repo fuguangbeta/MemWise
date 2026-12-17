@@ -140,7 +140,14 @@ def init_runtime():
     try:
         # P36：shcore 按绝对路径加载，防便携目录 DLL 劫持
         _sys32 = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
-        ctypes.WinDLL(os.path.join(_sys32, "shcore.dll")).SetProcessDpiAwareness(2)
+        _shcore = ctypes.WinDLL(os.path.join(_sys32, "shcore.dll"))
+        _shcore.SetProcessDpiAwareness.restype = ctypes.c_long
+        _shcore.SetProcessDpiAwareness.argtypes = [ctypes.c_int]
+        _hr = _shcore.SetProcessDpiAwareness(2)
+        # 2026-12-17（第5段 D11-L5.1）：已由清单/宿主设置过 DPI 感知会返回 E_ACCESSDENIED，
+        # 属预期；其他失败才回退 SetProcessDPIAware。
+        if _hr != 0 and (_hr & 0xFFFFFFFF) != 0x80070005:
+            raise RuntimeError("SetProcessDpiAwareness hr=%#x" % (_hr & 0xFFFFFFFF))
     except Exception:
         try:
             ctypes.windll.user32.SetProcessDPIAware()
@@ -2183,7 +2190,11 @@ class MemWiseEngine:
                                        % (_pr, len(self.learner.profiles)))
                     except Exception:
                         pass
-                    self._save_eris_state()  # ERIS 分位数窗随周期保存：运行中崩溃（watchdog 重启）不丢
+                    # 2026-12-17（第5段 D3-L3.1）：ERIS/校准是展示用慢变化数据，写盘从 120s
+                    # 降到 360s，与高频学习状态分频；退出/停守护仍走 save_state 立即写。
+                    if now - float(getattr(self, "_last_eris_save", 0.0) or 0.0) > 360:
+                        self._save_eris_state()
+                        self._last_eris_save = now
                 trimmed = [(snap, ok, freed, reason) for snap, ok, freed, reason in l2_results if ok]
                 failed = [r for r in l2_results if not r[1]]
                 probe_ok = sum(1 for _, ok, _ in probe_results if ok)

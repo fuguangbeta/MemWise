@@ -992,6 +992,10 @@ def combine_physical_memory():
     """
     _t0 = time.perf_counter()
     try:
+        # 2026-12-17（第5段 D11-L5.1）：未文档化结构大小兜底；未来代码/架构/系统结构
+        # 变化时不向内核发送尺寸不符的结构，宁可放弃页合并。
+        if ctypes.sizeof(_MEMORY_COMBINE_INFORMATION_EX) != 24:
+            return False, 0, int((time.perf_counter() - _t0) * 1000), -3
         if sys.getwindowsversion().major < 10:
             return False, 0, int((time.perf_counter() - _t0) * 1000), -1
         _try_enable_privilege("SeIncreaseQuotaPrivilege")
@@ -1076,6 +1080,9 @@ def clear_system_file_cache_ex():
     global LAST_FILE_CACHE_NOOP, LAST_FILE_CACHE_RESTORE_FAILED
     LAST_FILE_CACHE_NOOP = False
     LAST_FILE_CACHE_RESTORE_FAILED = False
+    # 2026-12-17（第5段 D11-L5.1）：未文档化结构尺寸兜底（x64 64B）；不匹配则放弃钳制。
+    if ctypes.sizeof(_SFCI) != 64:
+        return False
     if not _try_enable_privilege("SeIncreaseQuotaPrivilege"):
         return False
     orig = get_system_file_cache_limits()

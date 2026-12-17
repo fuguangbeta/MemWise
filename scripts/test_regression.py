@@ -5392,6 +5392,25 @@ check("D4-L5.1 模式名/别名单一来源，EFIS/ERIS 模式表键完整",
       and tuple(_MV72.keys()) == _MN72
       and set(_MABR72.values()) == set(_MN72))
 
+_wa72 = open(os.path.join(_ROOT72, "core", "winapi.py"), encoding="utf-8").read()
+_ju72 = open(os.path.join(_ROOT72, "core", "judger.py"), encoding="utf-8").read()
+from core.judger import PareJudger as _PJ72
+check("D11-L2.1/L2.2 高 DPI 缩放与虚拟桌面夹取预防",
+      "def _ui_scale" in _gui72 and "def _virtual_screen" in _gui72
+      and "GetSystemMetrics(78)" in _gui72 and "_virtual_screen()" in _gui72)
+check("D11-L4.1 全量清扫按 self_pids 排除看门狗",
+      "s.pid in self_pids" in _cl72 and "_self_pids" in _cl72)
+check("D11-L5.1 未文档结构尺寸守卫与 DPI HRESULT 回退",
+      "sizeof(_SFCI) != 64" in _wa72
+      and "sizeof(_MEMORY_COMBINE_INFORMATION_EX) != 24" in _wa72
+      and "SetProcessDpiAwareness.restype" in _eng72)
+check("D3-L3.1 ERIS/校准落盘与学习状态分频（360s）",
+      "_last_eris_save" in _eng72 and "> 360" in _eng72)
+check("D4-L1.1 模式价值底线单一来源（normal=0）",
+      "def theta_floor" in _ju72 and "self.theta_floor(_guard)" in _ju72
+      and "self.judger.theta_floor" in _cl72
+      and _PJ72.theta_floor("normal") == 0.0 and _PJ72.theta_floor("full") == 0.06)
+
 # D11-L2.1：双通道行为桩（K32 失败 → Nt 成功 → ALREADY=缓存命中；异值不命中）
 import core.winapi as _W72
 _orig72 = (_W72.OpenProcess, _W72.CloseHandle, _W72.SetProcessInformation, _W72.NtSetInformationProcess)

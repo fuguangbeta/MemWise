@@ -155,6 +155,14 @@ class PareJudger:
         # 自身实例 PID 集（主进程 + 看门狗）——路径不可读时的兜底排除（9.2）
         self._self_pids = set()
 
+    @staticmethod
+    def theta_floor(guard=None):
+        """模式价值底线（单一来源）：deep 0.12 / full 0.06 / normal 0（extreme 归 full）。
+        2026-12-17（第5段 D4-L1.1）：L2 can_trim 与 L3 深度候选共用，避免 normal 两处口径不一致。"""
+        _g = guard or "normal"
+        _g = "full" if _g == "extreme" else _g
+        return {"deep": 0.12, "full": 0.06}.get(_g, 0.0)
+
     # ── 清后基线（按 进程名 × 实例 create 两级）──
     @staticmethod
     def _bl_key(create):
@@ -431,7 +439,7 @@ class PareJudger:
         # ── 模式价值底线（MuseRAM MinIdleScore 同构的干净梯度）：
         #    deep 0.12 / full 0.06 / normal 无——极限模式也保留极低价值底线，
         #    防完全无价值进程（θ≈0）白付 PF。WS 回弹覆盖时 theta=1.0，不触发 ✅ ──
-        _theta_floor = {"deep": 0.12, "full": 0.06}.get(_guard, 0.0)
+        _theta_floor = self.theta_floor(_guard)
         if _theta_floor and theta < _theta_floor:
             return False, "价值不足"
 

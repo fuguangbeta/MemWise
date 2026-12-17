@@ -1487,9 +1487,10 @@ class PareCleaner:
                         self._cycle_reasons.get("回涨不足(收益闸)", 0) + 1
             elif bl == 0:
                 theta = learner.thompson_score(name_lower)
-                # θ 门槛模式化（与 Layer2 价值底线同构）：deep 0.12 / full 0.06 / 常规 0.5
-                _theta_d = {"deep": 0.12, "full": 0.06}.get(getattr(self.judger, "_mode_guard", "normal"), 0.5)
-                if theta > _theta_d:
+                # 2026-12-17（第5段 D4-L1.1）：与 Layer2 can_trim 共用 theta_floor；
+                # normal 无价值底线（0），不再沿用过时的 0.5。
+                _theta_d = self.judger.theta_floor(getattr(self.judger, "_mode_guard", "normal"))
+                if _theta_d <= 0 or theta > _theta_d:
                     d_candidates.append(s)
         # 5.1（2026-11-24）：预算内按 WS 降序，高价值候选先提交（原为快照顺序截断）
         d_candidates.sort(key=lambda x: x.ws, reverse=True)
@@ -1860,10 +1861,13 @@ class PareCleaner:
         只清硬保护之外（含工作集硬上限生效中）、WS>1MB 的进程；denied/gone 不计失败；sweep 统计与 ws_trim 分离。"""
         never = set(self.judger.cfg.get("never", []) or [])
         game_pids = getattr(self.judger, "_game_pid_set", set()) if self.game_mode else set()
+        # 2026-12-17（第5段 D11-L4.1）：看门狗/自身实例按 engine 维护的 self_pids 排除，
+        # 不依赖快照 path（权限拒绝时 path=None）。
+        self_pids = set(getattr(self.judger, "_self_pids", set()) or set())
         skip = {"self": 0, "system": 0, "never": 0, "game": 0, "small": 0, "cap": 0}
         targets = []
         for s in snaps:
-            if s.pid == os.getpid() or _is_self_process(s):
+            if s.pid == os.getpid() or s.pid in self_pids or _is_self_process(s):
                 skip["self"] += 1; continue
             if s.pid in game_pids:
                 skip["game"] += 1; continue

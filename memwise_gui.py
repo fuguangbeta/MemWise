@@ -934,12 +934,50 @@ class _HostToplevel(_SafeToplevel):
             pass
 
 
+def _virtual_screen():
+    """虚拟桌面可见范围 (x, y, w, h)。2026-12-17（第5段 D11-L2.2）：多屏/RDP 下
+    Tk winfo_screenwidth 只返回主屏，对话框会被拉回主屏或越界。"""
+    try:
+        x = int(_Usr32.GetSystemMetrics(76))   # SM_XVIRTUALSCREEN
+        y = int(_Usr32.GetSystemMetrics(77))   # SM_YVIRTUALSCREEN
+        w = int(_Usr32.GetSystemMetrics(78))   # SM_CXVIRTUALSCREEN
+        h = int(_Usr32.GetSystemMetrics(79))   # SM_CYVIRTUALSCREEN
+        if w > 0 and h > 0:
+            return x, y, w, h
+    except Exception:
+        pass
+    return 0, 0, 0, 0
+
+
+def _ui_scale(win):
+    """2026-12-17（第5段 D11-L2.1）：按窗口 DPI 放大布局尺寸，预防高缩放下文字/控件被截。"""
+    try:
+        dpi = int(winapi.get_window_dpi(int(win.winfo_id())) or 0)
+        if dpi <= 0:
+            dpi = int(win.winfo_fpixels("1i") or 96)
+        return max(1.0, min(2.0, dpi / 96.0))
+    except Exception:
+        return 1.0
+
+
 def _center_geometry(win, w, h, parent=None, fit=False):
     """一次性定位窗口到父窗口中央（首次出现即居中，零闪烁），并钳制在屏幕内。
     替代"先默认位置弹出再移动"的两步 geometry，消除闪现与卡顿时不居中的问题"""
+    _is_root = (parent is None and getattr(win, "master", None) is None)
     parent = parent if parent is not None else win.master
-    sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
-    if fit:
+    # 2026-12-17（第5段 D11-L2.1/L2.2）：按 DPI 放大默认几何；对话框用虚拟桌面边界，
+    # 主窗仍以主屏为基准；任何窗口超过屏幕/虚拟桌面时夹取，避免按钮/底部越界。
+    _sc = _ui_scale(win)
+    w, h = int(round(w * _sc)), int(round(h * _sc))
+    if _is_root:
+        vx, vy = 0, 0
+        sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+    else:
+        vx, vy, sw, sh = _virtual_screen()
+        if sw <= 0 or sh <= 0:
+            vx, vy = 0, 0
+            sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+    if fit or w > sw or h > sh:
         # 18.1：默认尺寸超屏时缩小（不记忆用户宽度；每次重开默认值）
         w = max(320, min(int(w), int(sw)))
         h = max(240, min(int(h), int(sh)))
@@ -952,8 +990,8 @@ def _center_geometry(win, w, h, parent=None, fit=False):
         px = py = 0; pw, ph = sw, sh
     cx = px + (pw - w) // 2
     cy = py + (ph - h) // 2
-    cx = max(0, min(cx, sw - w))
-    cy = max(0, min(cy, sh - h))
+    cx = max(vx, min(cx, vx + sw - w))
+    cy = max(vy, min(cy, vy + sh - h))
     win.geometry(f"{w}x{h}+{cx}+{cy}")
 
 
