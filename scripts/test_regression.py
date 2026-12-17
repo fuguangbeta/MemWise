@@ -4227,7 +4227,7 @@ _cv60 = _tk60.Canvas(_r60, width=800, height=200); _cv60.pack(); _r60.update()
 _s60.chart_canvas = _cv60
 _s60.engine = _E60()
 _s60._chart_on_motion = lambda e: None
-_s60._chart_hide_tip = lambda e: None
+_s60._chart_hide_tip = lambda e, **k: None
 try:
     _MG60.MemWiseGUI._do_draw_chart(_s60)
     _s60._chart_motion_factors = [["a"], ["计算异常"], ["b"], ["c"]]
@@ -5429,6 +5429,12 @@ check("D1-L1.1/L1.2/L3.1 中英附录周期/EFIS 数量与 README 同口径",
       and "十二个" in _app72 and "twelve threshold" in _app72)
 check("D1-L2.1 文件结构：policy.py 不再标为三棵策略树",
       "policy.py           三棵策略树" not in _app72 and "policy.py           试探策略" in _app72)
+check("D1-L1.1 追加收割承诺标注 full/extreme，normal/deep 只轻量压制",
+      "full/extreme 模式会在同一周期内追加一轮" in _readme72
+      and "full/extreme 模式在同一周期内追加一轮收割" in _app72)
+check("D15-L5.1 README/附录链接日志规范与架构说明",
+      "docs/log-schema.md" in _readme72 and "docs/ARCHITECTURE.md" in _readme72
+      and "log-schema.md" in _app72 and "ARCHITECTURE.md" in _app72)
 check("D1-L2.2 分层/门数口径一致（17 = 15+2，无 18）",
       "17 个短路分支（15 道硬门 + 2 道收尾" in _arch72 and "18 个短路分支" not in _arch72
       and "[判定层] core/judger.py（清理判定）, core/policy.py（试探策略）" in _arch72)

@@ -1977,6 +1977,12 @@ class MemWiseEngine:
                         result = {"mode": mode, "aggressiveness": agg, "layer2": [], "probe": [],
                                   "net_freed": 0, "_partial": True}
                 harvest_partial = result.get("_partial", False)
+                if harvest_partial:
+                    # 2026-12-17（第5段 D10-L4.1）：未完成周期不执行清理，旧原因码不得带入下一轮 C 行。
+                    try:
+                        self.cleaner._cycle_reasons = {}
+                    except Exception:
+                        pass
                 agg = result.get("aggressiveness", agg)
                 # 周期内追加收割（2026-11-23 用户定稿）：用户层周期恒为设定值，
                 # 回涨连续 2 轮时在**同一周期内**再跑一次完整收割（真正多干活，
@@ -2323,7 +2329,7 @@ class MemWiseEngine:
                 # 游戏轮不再追加额外状态标注（2026-11-11 用户裁定）：该标注把本就较长的
                 # 汇总行推过日志面板宽度、强行折成两排，可读性反而变差。游戏轮的清理量差异
                 # 已由「模式」字段与「操作」快照体现，无需额外行内解释。
-                if CFG.get("log_to_file"):
+                if CFG.get("log_to_file") and not harvest_partial:
                     try:
                         _keys = ("standby", "modified", "filecache", "volume", "registry")
                         _prev = getattr(self, "_prev_sys_detail", None) or {}

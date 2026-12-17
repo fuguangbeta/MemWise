@@ -24,6 +24,33 @@ STATE_PATH = get_state_path()
 CFG = _load_cfg()
 set_language(CFG.get("language", "zh_CN"))
 
+_CLI_GUARD_HANDLE = None
+
+def _mutex_busy(name):
+    """只查占用，创建后立即关闭句柄（避免检查本身泄漏句柄）。"""
+    h = ctypes.windll.kernel32.CreateMutexW(None, False, name)
+    busy = ctypes.windll.kernel32.GetLastError() in (0xB7, 5)
+    try:
+        ctypes.windll.kernel32.CloseHandle(h)
+    except Exception:
+        pass
+    return busy
+
+def _acquire_cli_guard(label):
+    """2026-12-17（第5段 D15-L2.1）：CLI 写路径（daemon/optimize/learn）与 GUI/其它实例互斥。"""
+    global _CLI_GUARD_HANDLE
+    from core.engine import DAEMON_MUTEX_NAME, SINGLE_MUTEX_NAME
+    if _CLI_GUARD_HANDLE is None:
+        h = ctypes.windll.kernel32.CreateMutexW(None, False, SINGLE_MUTEX_NAME)
+        if ctypes.windll.kernel32.GetLastError() in (0xB7, 5):
+            print(tr_msg("图形界面或另一实例运行中，无法执行该命令"))
+            return False
+        _CLI_GUARD_HANDLE = h
+    if _mutex_busy(DAEMON_MUTEX_NAME):
+        print(tr_msg("守护模式运行中，无法执行该命令"))
+        return False
+    return True
+
 def _gb(b): return b / (1 << 30)
 def _mb(b): return b / (1 << 20)
 
@@ -78,6 +105,8 @@ def cmd_status(_):
             pass
 
 def cmd_learn(args):
+    if not _acquire_cli_guard("learn"):
+        return
     minutes = int(args[0]) if args and args[0].isdigit() else 10
     print(tr_msg(f"学习模式 ({minutes} 分钟) — 仅观察不动手"))
     # 学习模式不需要进程路径（cleaner 决策才用）——关掉路径采集省快照开销
@@ -107,15 +136,27 @@ def _norm_mode(m):
 
 
 def cmd_optimize(args):
+    if not _acquire_cli_guard("optimize"):
+        return
     mode = CFG.get("clean_mode", "normal")
     i = 0
+    unknown = []
     while i < len(args):
         if args[i] == "--extreme":
             mode = "extreme"
         elif args[i].startswith("--mode="):
             mode = _norm_mode(args[i].split("=", 1)[1])
-        elif args[i] == "--mode" and i+1 < len(args): mode = _norm_mode(args[i+1]); i += 1
+        elif args[i] == "--mode":
+            if i + 1 >= len(args) or args[i + 1].startswith("--"):
+                print(tr_msg("参数缺少值: --mode"))
+                sys.exit(2)
+            mode = _norm_mode(args[i+1]); i += 1
+        else:
+            unknown.append(args[i])
         i += 1
+    if unknown:
+        print(tr_msg("未知参数: ") + " ".join(unknown))
+        sys.exit(2)
     if mode not in CLEAN_MODES:
         print(tr_msg(f"未知模式 {mode}，回退 normal"))
         mode = "normal"
@@ -184,6 +225,8 @@ def _service_action():
 
 
 def cmd_daemon(args):
+    if not _acquire_cli_guard("daemon"):
+        return
     # 任务自愈（2026-10-16）：旧命令行方式创建的任务带电池/时限 schema 默认值，SYSTEM 身份
     # 允许改写自身任务 ⇒ 幂等重建一次；失败静默、不影响守护。
     try:
@@ -206,14 +249,23 @@ def cmd_daemon(args):
     import core.engine as _eng
     mode = CFG.get("clean_mode", "normal")
     i = 0
+    unknown = []
     while i < len(args):
         if args[i].startswith("--mode="):
             mode = _norm_mode(args[i].split("=", 1)[1])
-        elif args[i] == "--mode" and i + 1 < len(args):
+        elif args[i] == "--mode":
+            if i + 1 >= len(args) or args[i + 1].startswith("--"):
+                print(tr_msg("参数缺少值: --mode"))
+                sys.exit(2)
             mode = _norm_mode(args[i + 1]); i += 1
         elif args[i] == "--minimized":
             pass  # 自启兼容参数（CLI 无窗口，忽略）
+        else:
+            unknown.append(args[i])
         i += 1
+    if unknown:
+        print(tr_msg("未知参数: ") + " ".join(unknown))
+        sys.exit(2)
     # 2026-11-25 审查 D2-L1.1：daemon 的 --mode 也必须过白名单（原实现不校验，
     # 非法值会直接写进 _eng.CFG["clean_mode"] 并被引擎每周期读走）
     if mode not in CLEAN_MODES:
@@ -295,8 +347,7 @@ def cmd_reset(_):
     # 2026-12-15（D14-L4.1）：同时检查 GUI 单实例互斥，防止界面打开时被 CLI 改写状态
     from core.engine import DAEMON_MUTEX_NAME, SINGLE_MUTEX_NAME
     for _nm in (DAEMON_MUTEX_NAME, SINGLE_MUTEX_NAME):
-        _mx = ctypes.windll.kernel32.CreateMutexW(None, False, _nm)
-        if ctypes.windll.kernel32.GetLastError() in (0xB7, 5):
+        if _mutex_busy(_nm):
             print(tr("守护模式运行中，无法恢复默认——请先停止守护") if _nm == DAEMON_MUTEX_NAME
                   else tr("图形界面运行中，无法恢复默认——请先关闭界面"))
             return
@@ -335,8 +386,7 @@ def cmd_import(args):
     # 2026-12-15（D14-L4.1）：同时检查 GUI 单实例互斥
     from core.engine import DAEMON_MUTEX_NAME, SINGLE_MUTEX_NAME
     for _nm in (DAEMON_MUTEX_NAME, SINGLE_MUTEX_NAME):
-        _mx = ctypes.windll.kernel32.CreateMutexW(None, False, _nm)
-        if ctypes.windll.kernel32.GetLastError() in (0xB7, 5):
+        if _mutex_busy(_nm):
             print(tr("守护模式运行中，无法导入配置——请先停止守护") if _nm == DAEMON_MUTEX_NAME
                   else tr("图形界面运行中，无法导入配置——请先关闭界面"))
             return
@@ -468,7 +518,7 @@ def main():
         print(tr("  status                    内存状态"))
         print(tr("  learn [分钟]              学习进程行为 (默认10分钟)"))
         print(tr("  optimize [--mode n|d|f|e] [--extreme] 执行优化"))
-        print(tr("  daemon [--mode n|d|f|e] 守护模式"))
+        print(tr("  daemon [--mode n|d|f|e] [--minimized] 守护模式"))
         print(tr("  profile <pid>             进程详情 (含 PARES 指标)"))
         print(tr("  export [--config-only]    导出配置包（可选不含学习数据）"))
         print(tr("  import <文件名>            从导入文件夹导入配置包"))

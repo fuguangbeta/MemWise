@@ -2844,7 +2844,9 @@ class MemWiseGUI:
         def set_iv(*_a):
             try:
                 v = int(float(iv_val.get()))
-            except (TypeError, ValueError):
+            except Exception:
+                # 2026-12-17（第5段 D8-L4.1）：Tk IntVar.get() 对非数字/清空抛 TclError；
+                # 必须回退旧值，不能落进 _tk_exception_hook 写崩溃日志。
                 v = CFG.get("interval", 60)
             v = max(10, min(3600, v))
             CFG["interval"] = v
@@ -3028,8 +3030,10 @@ class MemWiseGUI:
         # 否则重建后 log 为空，_rerender_log 按空面板取历史只剩 1 条。
         try:
             self._pre_switch_log_lines = max(0, int(self.log.index('end-1c').split('.')[0]) - 1)
+            self._pre_switch_panel_count = len(getattr(self, "_panel_msgs", None) or [])
         except Exception:
             self._pre_switch_log_lines = 0
+            self._pre_switch_panel_count = 0
         # 重建在整个窗口不可见时进行（2026-11-20 UI 批）：防「清空再重绘」的空白闪
         _was_visible = self.root.state() == "normal"
         if _was_visible:
@@ -3120,8 +3124,10 @@ class MemWiseGUI:
             # end-1c 含隐式终止行偏置，减 1 得真实可见行数——与 _write_group 同口径）
             try:
                 self._pre_switch_log_lines = max(0, int(self.log.index('end-1c').split('.')[0]) - 1)
+                self._pre_switch_panel_count = len(getattr(self, "_panel_msgs", None) or [])
             except Exception:
                 self._pre_switch_log_lines = 0
+                self._pre_switch_panel_count = 0
             self._hard_rebuild_ui()
             self._log_op("语言已切换")
         except Exception as e:
@@ -4443,16 +4449,15 @@ class MemWiseGUI:
         """语言切换后按新语言重渲染日志面板——按切换前可见行数取历史尾部
         （面板已重建为空，不能依赖当前行数；取多了上限 300 条历史缓存）"""
         try:
-            cur_lines = getattr(self, '_pre_switch_log_lines', 0)
-            if cur_lines <= 0:
-                try:
-                    cur_lines = int(self.log.index('end-1c').split('.')[0])
-                except Exception:
-                    cur_lines = 0
-            if cur_lines <= 0:
+            # 2026-12-17（第5段 D8-L1.1）：按切换前实际承载的消息条数取历史；原先按可见行数
+            # 取消息条数，多行消息会被放大。
+            cur_msgs = getattr(self, '_pre_switch_panel_count', None)
+            if cur_msgs is None:
+                cur_msgs = len(getattr(self, "_panel_msgs", None) or [])
+            if cur_msgs <= 0:
                 return
-            msgs = list(self._log_history)[-cur_lines:]
-            _tsl = list(getattr(self, "_log_history_ts", None) or [])[-cur_lines:]
+            msgs = list(self._log_history)[-cur_msgs:]
+            _tsl = list(getattr(self, "_log_history_ts", None) or [])[-cur_msgs:]
             self._finish_typewriter()
             self._panel_msgs = list(msgs)
             self._panel_ts = list(_tsl) if _tsl else [time.strftime('%H:%M:%S')] * len(msgs)
@@ -5929,7 +5934,9 @@ class MemWiseGUI:
 
     def _chart_show_tip(self, x, freed_mb, eff_pct, idx):
         c = self.chart_canvas
-        self._chart_hide_tip(None)
+        # 2026-12-17（第5段 D8-L3.1）：重绘前隐藏旧提示但不重置悬停列，
+        # 否则同列每次 Motion 都被当成新列重绘。
+        self._chart_hide_tip(None, reset_col=False)
         # 限制 tooltip 不超出左右边界
         cw = c.winfo_width() or 400
         x = max(66, min(cw - 66, x))
@@ -5991,11 +5998,12 @@ class MemWiseGUI:
             c.addtag_withtag("chart_tip", rid)
             c.addtag_withtag("chart_tip", tid)
 
-    def _chart_hide_tip(self, event):
+    def _chart_hide_tip(self, event=None, reset_col=True):
         # 2026-12-10：改为隐藏（不删除）——快速横扫时复用同一对 item，避免每列重建
         # 2026-12-15（D8-L4.1）：移出图表后必须复位悬停列，否则回到同一列时被
         # _chart_on_motion 的“同列跳过”误判，提示永不恢复。
-        self._last_hover_col = -1
+        if reset_col:
+            self._last_hover_col = -1
         c = self.chart_canvas
         for _tid in (getattr(self, "_tip_text_id", None), getattr(self, "_tip_rect_id", None)):
             if not _tid:

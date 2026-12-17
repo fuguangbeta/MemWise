@@ -100,7 +100,7 @@ The mode is switched in the Mode dropdown and takes effect from the next cycle. 
 
 点击「守护」启动，点击「停止」终止。启动后关闭窗口不终止程序，程序驻留托盘，托盘图标指示当前内存占用。
 
-回收在设定的周期内完成，周期长度始终等于你在设置里填写的值，日志与图表也按这个节拍输出。周期内部按内存压力调整动作密度：宽裕时克制，紧张时加密；距周期结束仍有余量且内存又涨回来时，会在同一周期内追加一轮。
+回收在设定的周期内完成，周期长度始终等于你在设置里填写的值，日志与图表也按这个节拍输出。周期内部按内存压力调整动作密度：宽裕时克制，紧张时加密；距周期结束仍有余量且内存又涨回来时，full/extreme 模式会在同一周期内追加一轮（normal/deep 只做周期内轻量压制）。
 
 内存达到紧急阈值时立即执行一次 full，不等后续周期。状态可通过三处观察：统计行（系统操作次数、进程清理次数、累计释放）、日志区的最近事件，以及图表中逐轮的释放柱与效率折线。
 
@@ -108,7 +108,7 @@ The mode is switched in the Mode dropdown and takes effect from the next cycle. 
 
 Guard is started with Guard and terminated with Stop. After startup, closing the window does not terminate the program; it remains in the tray, where the icon indicates current memory usage.
 
-Reclamation completes inside the configured cycle, and the cycle length always equals the value in Settings; logs and the chart follow the same beat. Inside a cycle the density of work follows memory pressure: restrained when memory is ample, denser when it is tight, with an extra pass added inside the same cycle when time remains and memory has climbed back.
+Reclamation completes inside the configured cycle, and the cycle length always equals the value in Settings; logs and the chart follow the same beat. Inside a cycle the density of work follows memory pressure: restrained when memory is ample, denser when it is tight; in full/extreme modes an extra pass is added inside the same cycle when time remains and memory has climbed back (normal/deep keep only light pressure inside the cycle).
 
 When memory reaches the configured threshold a full pass executes immediately rather than waiting for a later cycle. State is observable in three places: the statistics row (system operations, process trims, cumulative release), the recent events in the log area, and the per-cycle release bars and efficiency line in the chart.
 
@@ -164,11 +164,11 @@ The Process Ranking window lists current processes with memory usage, CPU usage 
 
 文件日志默认关闭。于「设置 → 日志」中开启后，记录写入 data/memwise.log；文件达到容量上限后自动轮转，保留上一份历史。崩溃信息单独写入 data/memwise_crash.log。
 
-通常无需关注；需确认执行情况或反馈问题时查阅。反馈时建议附最近一两百行日志、当时的清理模式与可复现问题的操作步骤。日志仅存储于本机，程序不上传任何内容。文件中的高密度短行采用压缩记录格式，字段含义见 [附录 A](docs/appendix.md#a)。
+通常无需关注；需确认执行情况或反馈问题时查阅。反馈时建议附最近一两百行日志、当时的清理模式与可复现问题的操作步骤。日志仅存储于本机，程序不上传任何内容。文件中的高密度短行采用压缩记录格式，字段含义见 [日志规范](docs/log-schema.md)（摘要见 [附录 A](docs/appendix.md#a)）。
 
 File logging is disabled by default. When enabled under Settings, Logging, records are written to data/memwise.log; the file rotates automatically once its capacity is reached, retaining the previous file. Crash information is written separately to data/memwise_crash.log.
 
-It normally requires no attention; consult it to confirm what executed or when reporting an issue. A report should include the last one or two hundred lines, the cleaning mode in use, and reproducible steps. Logs are stored locally and nothing is uploaded. The dense short lines in the file are a compact record format, explained in [Appendix A](docs/appendix.md#a).
+It normally requires no attention; consult it to confirm what executed or when reporting an issue. A report should include the last one or two hundred lines, the cleaning mode in use, and reproducible steps. Logs are stored locally and nothing is uploaded. The dense short lines in the file are a compact record format; see the [log schema](docs/log-schema.md) (summary in [Appendix A](docs/appendix.md#a)).
 
 ---
 
@@ -220,11 +220,11 @@ A working-set cap limits physical usage only and does not change commit memory; 
 |---|---|
 | status | 打印当前内存状态 |
 | learn [分钟] | 观察并记录进程行为，默认 10 分钟 |
-| optimize [--mode n|d|f|e] | 执行一次优化，可指定模式 |
-| daemon [--mode n|d|f|e] | 以命令行方式运行守护 |
+| optimize [--mode n|d|f|e] [--extreme] | 执行一次优化，可指定模式 |
+| daemon [--mode n|d|f|e] [--minimized] | 以命令行方式运行守护 |
 | profile <pid> | 查看某个进程的详细画像 |
 | export [--config-only] / import | 导出、导入配置包；加 --config-only 时不带学习数据 |
-| service [remove] | 安装或移除管理员权限的登录计划任务 |
+| service [remove] | 安装或移除开机 SYSTEM 计划任务（MemWiseDaemon，无需登录；需管理员） |
 | reset | 恢复出厂设置 |
 
 命令行与界面共用同一份配置与学习数据，同一时刻只有一个实例在跑，避免两边同时清理互相干扰。
@@ -237,11 +237,11 @@ The release `MemWise.exe` provides the graphical interface only; the command-lin
 |---|---|
 | status | Print the current memory state |
 | learn [minutes] | Observe and record process behaviour, 10 minutes by default |
-| optimize [--mode n|d|f|e] | Run one optimization, optionally in a given mode |
-| daemon [--mode n|d|f|e] | Run Guard from the command line |
+| optimize [--mode n|d|f|e] [--extreme] | Run one optimization, optionally in a given mode |
+| daemon [--mode n|d|f|e] [--minimized] | Run Guard from the command line |
 | profile <pid> | Show the detailed profile of one process |
 | export [--config-only] / import | Export or import a configuration package; --config-only leaves learning data out |
-| service [remove] | Install or remove the administrator logon scheduled task |
+| service [remove] | Install or remove the boot SYSTEM scheduled task (MemWiseDaemon; no login; administrator needed) |
 | reset | Restore factory settings |
 
 The command line and the window share one set of settings and learning data, and only one instance runs at a time, so the two paths never clean over each other.
@@ -270,6 +270,9 @@ A config package contains settings, learned data and tuning/efficiency smoothing
 | tray_left_action | show | 托盘左键：show / clean |
 | auto_start_admin | false | 管理员权限开机自启 |
 | auto_start_minimize | false | 开机自启后直接最小化到托盘 |
+| auto_start_daemon | false | 用命令行守护（SYSTEM 开机任务）随系统启动 |
+| never | 空 | 排除名单（进程名列表，自动补 .exe） |
+| extreme_warning_ack | false | 已确认极限模式风险提示 |
 | log_to_file | false | 是否写文件日志 |
 | language | zh_CN | 界面语言：zh_CN / en |
 | ui_animation | true | 界面动效 |
@@ -296,6 +299,9 @@ The configuration file is config/config.yaml. It is read at startup, so manual e
 | tray_left_action | show | Tray left click: show or clean |
 | auto_start_admin | false | Administrator autostart at logon |
 | auto_start_minimize | false | Start minimized to tray on autostart |
+| auto_start_daemon | false | Start the command-line guard as a boot SYSTEM task |
+| never | empty | Exclusion list (process names; .exe is added automatically) |
+| extreme_warning_ack | false | User has acknowledged the Extreme-mode warning |
 | log_to_file | false | Write the file log |
 | language | zh_CN | Interface language: zh_CN or en |
 | ui_animation | true | Interface animations |
@@ -362,6 +368,8 @@ Logs and learning data live in the data folder next to the program, and settings
 - [附录 B：决策与自适应](docs/appendix.md#b)：认知引擎、EFIS 参数表、效率评分
 - [附录 C：文件结构](docs/appendix.md#c)
 - [附录 D：构建与自检](docs/appendix.md#d)
+- [日志规范](docs/log-schema.md)：T1 / C / O / S / T1P 字段与原因码
+- [架构说明](docs/ARCHITECTURE.md)：分层、决策角色、工程约束
 
 The technical detail lives in a separate file:
 
@@ -369,6 +377,8 @@ The technical detail lives in a separate file:
 - [Appendix B: Decision Making and Adaptation](docs/appendix.md#b): cognitive engine, EFIS parameters, efficiency scoring
 - [Appendix C: File Structure](docs/appendix.md#c)
 - [Appendix D: Building and Self-Check](docs/appendix.md#d)
+- [Log schema](docs/log-schema.md): T1 / C / O / S / T1P fields and reason codes
+- [Architecture](docs/ARCHITECTURE.md): layers, decision roles, engineering constraints
 
 ---
 
