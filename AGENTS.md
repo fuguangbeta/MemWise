@@ -17,13 +17,13 @@
 |---|---|
 | workstate.md | 压缩后第一件事：版本/任务/基线/发布状态 |
 | pending-release-notes.md | 每次用户可见维护后追加 |
-| memory-writing-rules.md | 写记忆前 |
+| memory-writing-rules.md | 写记忆前、归档/历史 raw 授权 |
 | red-lines-and-work-ethics.md | 相关改动前读相关条目；发布/写记忆/测试数据/旧资产前读完整（含证明记录六问） |
-| session-protocols.md | 会话开头、压缩后 |
+| session-protocols.md | 会话开头、压缩后、七段任务协议/1–5 段/75 格/团队 |
 | doc-style-guide.md | 写文档/CHANGELOG/README、发布前核查 |
 | tooltip-and-i18n.md | 改 UI 文案、翻译 |
 | animation-spec.md | 改 UI 动效、启动/托盘/子窗口/图表动画 |
-| release-and-pr-workflow.md | 发布、PR、发布脚本与档案 |
+| release-and-pr-workflow.md | 发布、PR、停止权/文案确认/资产例外、阶段 6–7、发布脚本与档案 |
 | project-overview.md | 架构/目录/构建/日志排查 |
 | optimization-specs.md | 改清理机制、模式参数 |
 | learning-engine-specs.md | 改 EFIS 调参、ERIS |
