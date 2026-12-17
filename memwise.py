@@ -38,6 +38,7 @@ def _build_pipeline():
             "kd": CFG.get("kd", 0.1), "target_usage": 60,
             "never": CFG.get("never",[]),
             "game_processes": CFG.get("game_processes",[]),
+            "clean_mode": CFG.get("clean_mode", "normal"),
             "clean_passes": CFG.get("clean_passes", 4),
             "emergency_threshold": CFG.get("emergency_threshold", 80),  # 高压让路/树阈值同口径（2026-09-11 S5）
             "efis_params": CFG.get("efis_params",{})}

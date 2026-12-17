@@ -648,57 +648,58 @@ class PareJudger:
         的 pf_before.pop、mark_trimmed 的基线写/删、update_activity/_io_active 的写），
         裸取值在理论交错下会 KeyError 击落守护线程（2026-09-28 审查；与 2026-08-30 F2
         字典快照防护同哲学：根除类别）。清理语义与防御式改写前逐字一致。"""
-        now = time.time()
-        for k in list(self.cooldown.keys()):
-            if self.cooldown.get(k, 0) < now:
-                self.cooldown.pop(k, None)
-        # 清理过期 WS 基线（>1小时，按实例判定；外层空了连名一起删）
-        for k in list(self._post_clean_ws.keys()):
-            m = self._post_clean_ws.get(k)
-            if not isinstance(m, dict):
-                self._post_clean_ws.pop(k, None)
-                continue
-            # 2026-12-15（D5-L4.1）：内层 dict 也须快照——straggler 超时线程的 bl_set
-            # 会并发写同一 m；只快照外层仍会在 m.items() 迭代中抛 RuntimeError。
-            for c in [c for c, rec in list(m.items()) if not rec or now - rec[1] > 3600]:
-                m.pop(c, None)
-            if not m:
-                self._post_clean_ws.pop(k, None)
-        # 清理过期 PF 缓存
-        for k in list(self.pf_before.keys()):
-            _e = self.pf_before.get(k)
-            if _e and now - _e[1] > 60:
-                self.pf_before.pop(k, None)
-        # 清理过期 PF 速率基线（与 pf_before 同窗口，2026-09-11 审查 F47）
-        for k in list(self._pf_hist.keys()):
-            _e = self._pf_hist.get(k)
-            if _e and now - _e[1] > 600:
-                self._pf_hist.pop(k, None)
-                self._pf_rate.pop(k, None)
-        # 清理过期试探时间戳（>30分钟无活动的进程）
-        for k in list(self._probe_last_time.keys()):
-            if now - self._probe_last_time.get(k, 0) > 1800:
-                self._probe_last_time.pop(k, None)
-        # 清理过期低活动计数（>30分钟未更新）
-        for k in list(self._low_activity.keys()):
-            _e = self._low_activity.get(k)
-            if _e and now - _e[1] > 1800:
-                self._low_activity.pop(k, None)
-        # 清理过期 IO 缓存（>60s 未采样）
-        for k in list(self._io_cache.keys()):
-            _e = self._io_cache.get(k)
-            if _e and now - _e[1] > 60:
-                self._io_cache.pop(k, None)
-        # 锚点过期（7 天无更新）
-        try:
-            self.learner.stable_anchors.purge_expired(now)
-        except Exception:
-            pass
-        # 回弹观察过期 + 后退期到期清理（字典保留键值，到期由 in_backoff 判定）
-        try:
-            self.learner.rebound.purge_expired(now)
-        except Exception:
-            pass
+        with self._lock:
+            now = time.time()
+            for k in list(self.cooldown.keys()):
+                if self.cooldown.get(k, 0) < now:
+                    self.cooldown.pop(k, None)
+            # 清理过期 WS 基线（>1小时，按实例判定；外层空了连名一起删）
+            for k in list(self._post_clean_ws.keys()):
+                m = self._post_clean_ws.get(k)
+                if not isinstance(m, dict):
+                    self._post_clean_ws.pop(k, None)
+                    continue
+                # 2026-12-15（D5-L4.1）：内层 dict 也须快照——straggler 超时线程的 bl_set
+                # 会并发写同一 m；只快照外层仍会在 m.items() 迭代中抛 RuntimeError。
+                for c in [c for c, rec in list(m.items()) if not rec or now - rec[1] > 3600]:
+                    m.pop(c, None)
+                if not m:
+                    self._post_clean_ws.pop(k, None)
+            # 清理过期 PF 缓存
+            for k in list(self.pf_before.keys()):
+                _e = self.pf_before.get(k)
+                if _e and now - _e[1] > 60:
+                    self.pf_before.pop(k, None)
+            # 清理过期 PF 速率基线（与 pf_before 同窗口，2026-09-11 审查 F47）
+            for k in list(self._pf_hist.keys()):
+                _e = self._pf_hist.get(k)
+                if _e and now - _e[1] > 600:
+                    self._pf_hist.pop(k, None)
+                    self._pf_rate.pop(k, None)
+            # 清理过期试探时间戳（>30分钟无活动的进程）
+            for k in list(self._probe_last_time.keys()):
+                if now - self._probe_last_time.get(k, 0) > 1800:
+                    self._probe_last_time.pop(k, None)
+            # 清理过期低活动计数（>30分钟未更新）
+            for k in list(self._low_activity.keys()):
+                _e = self._low_activity.get(k)
+                if _e and now - _e[1] > 1800:
+                    self._low_activity.pop(k, None)
+            # 清理过期 IO 缓存（>60s 未采样）
+            for k in list(self._io_cache.keys()):
+                _e = self._io_cache.get(k)
+                if _e and now - _e[1] > 60:
+                    self._io_cache.pop(k, None)
+            # 锚点过期（7 天无更新）
+            try:
+                self.learner.stable_anchors.purge_expired(now)
+            except Exception:
+                pass
+            # 回弹观察过期 + 后退期到期清理（字典保留键值，到期由 in_backoff 判定）
+            try:
+                self.learner.rebound.purge_expired(now)
+            except Exception:
+                pass
 
     # ── P0-C 连续低活动确认 / P1-E IO 活跃 / P1-D 锚点喂样 ──
 

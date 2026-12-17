@@ -489,6 +489,8 @@ if "--watchdog" in sys.argv and os.environ.get("MEMWISE_WATCHDOG") == "1":
 
 def _spawn_watchdog(daemon_flag=False):
     """启动看门狗子进程 — 监控主程序崩溃并自动重启（UI 无关；daemon_flag 为当前守护状态）"""
+    wd_path = None
+    _proc = None
     try:
         wd_path = _watchdog_path()
         import json
@@ -522,6 +524,17 @@ def _spawn_watchdog(daemon_flag=False):
             pass
         return True
     except Exception:
+        # 2026-12-17（第5段 D5-L4.2）：Popen 失败时清掉“只写 pid、无 wd_pid”的中间态，
+        # 否则下一次 ensure_watchdog 会把它当旧格式判 ok，本次会话不再重试。
+        if _proc is None and wd_path:
+            try:
+                if os.path.isfile(wd_path):
+                    with open(wd_path, "r", encoding="utf-8") as _f:
+                        _d = json.load(_f) or {}
+                    if not _d.get("wd_pid") and int(_d.get("pid", 0) or 0) == os.getpid():
+                        os.remove(wd_path)
+            except Exception:
+                pass
         return False
 
 
@@ -950,7 +963,7 @@ def _ops_with_combine(ops):
         out.append("combine")
     return out
 
-RUNTIME_CFG_KEYS = ("never", "game_processes", "clean_passes", "emergency_threshold")
+RUNTIME_CFG_KEYS = ("never", "game_processes", "clean_passes", "emergency_threshold", "clean_mode")
 
 
 def _push_runtime_cfg(judger, cfg=None):
@@ -1413,12 +1426,20 @@ class MemWiseEngine:
 
     def _opt_worker(self, mode, ops):
         with self.cleaner._exec_lock:
-            ops = _ops_with_combine(ops)
-            _push_runtime_cfg(self.judger)   # 手动路径没有 5s 热加载：入口必推（never/深度/紧急阈值）
-            # 按调用时模式取参（2026-08-16 模式参数组）：手动优化用该模式自己的参数，
-            # 不受守护周期末同步的"当前模式"影响（审查 P6）
-            self.judger.cfg["efis_params"] = self.efis.get_params(mode)
-            self.judger.sync_pid_from_cfg()  # 手动优化按本次模式参数驱动 PID
+            try:
+                ops = _ops_with_combine(ops)
+                _push_runtime_cfg(self.judger)   # 手动路径没有 5s 热加载：入口必推（never/深度/紧急阈值）
+                # 按调用时模式取参（2026-08-16 模式参数组）：手动优化用该模式自己的参数，
+                # 不受守护周期末同步的"当前模式"影响（审查 P6）
+                self.judger.cfg["efis_params"] = self.efis.get_params(mode)
+                self.judger.sync_pid_from_cfg()  # 手动优化按本次模式参数驱动 PID
+            except Exception:
+                # 2026-12-17（第5段 D5-L5.1）：try 前异常也必须发 opt_done，防 GUI 永久卡“优化中”。
+                import traceback; traceback.print_exc(file=_ERR)
+                self.events.put(('log', "手动优化异常，已自动恢复"))
+                self.events.put(('opt_done', {"mode": mode, "layer2": [], "probe": [],
+                                              "released": 0.0, "net": 0, "pct0": None, "pct1": None}))
+                return
             try:
                 # 2026-11-25 审查 D5-L1.1：标志置真必须在 try 内（原在 try 外，前几步抛错则永不复位）
                 self.cleaner._manual_run = True  # 手动优化：跳过自动化保守门（前台冷却/连续确认/锚点抑制），保留实时安全门（CPU/IO 活跃）
@@ -1477,10 +1498,17 @@ class MemWiseEngine:
     def _opt_worker_once(self, mode, ops):
         """守护运行中即时优化的执行体：单轮快照+单轮 optimize（守护周期互斥见调用方注释）"""
         with self.cleaner._exec_lock:
-            ops = _ops_with_combine(ops)
-            _push_runtime_cfg(self.judger)   # 手动路径没有 5s 热加载：入口必推（never/深度/紧急阈值）
-            self.judger.cfg["efis_params"] = self.efis.get_params(mode)  # 按调用时模式取参
-            self.judger.sync_pid_from_cfg()  # 手动优化按本次模式参数驱动 PID
+            try:
+                ops = _ops_with_combine(ops)
+                _push_runtime_cfg(self.judger)   # 手动路径没有 5s 热加载：入口必推（never/深度/紧急阈值）
+                self.judger.cfg["efis_params"] = self.efis.get_params(mode)  # 按调用时模式取参
+                self.judger.sync_pid_from_cfg()  # 手动优化按本次模式参数驱动 PID
+            except Exception:
+                import traceback; traceback.print_exc(file=_ERR)
+                self.events.put(('log', "手动优化异常，已自动恢复"))
+                self.events.put(('opt_done', {"mode": mode, "layer2": [], "probe": [],
+                                              "released": 0.0, "net": 0, "pct0": None, "pct1": None}))
+                return
             try:
                 # 2026-11-25 审查 D5-L1.1：同 _opt_worker（标志置真移入 try）
                 self.cleaner._manual_run = True
@@ -1701,17 +1729,19 @@ class MemWiseEngine:
                                     self.cleaner.judger._game_pid_set.clear()
                                     self.cleaner._game_tree_mem = {}
                             elif not self.cleaner.game_mode and game_now:
-                                self.cleaner.game_mode = True
-                                self.cleaner.judger.game_mode = True
+                                # 2026-12-17（第5段 D5-L1.1）：先刷新保护集再置开启，避免
+                                # “已开启但保护集还是空”的窗口。
                                 self.cleaner.judger._game_pid_set = self.cleaner._build_game_pid_set(snaps)
+                                self.cleaner.judger.game_mode = True
+                                self.cleaner.game_mode = True
                                 self._cycle_log_groups.append(["检测到游戏运行 · 启用 游戏模式"])
                             elif self.cleaner.game_mode and not game_now:
                                 # 实时退出（2026-09-06 用户定稿：实时监测，游戏模式随游戏
                                 # 启停即时生效，无确认周期；原"连续 2 周期确认"在 gap 快照
                                 # 节奏下实为 2×3s，与本意不符）
-                                self.cleaner.game_mode = False
                                 self.cleaner.judger.game_mode = False
                                 self.cleaner.judger._game_pid_set.clear()
+                                self.cleaner.game_mode = False
                                 self.cleaner._game_tree_mem = {}
                                 self._cycle_log_groups.append(["游戏已退出 · 恢复正常模式"])
                             # 高频压制梯度：registry 零磁盘干扰，游戏模式同样执行（游戏流畅只禁磁盘类操作）；

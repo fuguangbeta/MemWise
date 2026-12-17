@@ -1445,6 +1445,7 @@ class MemWiseGUI:
         jcfg = {"kp":CFG.get("kp",0.6),"ki":CFG.get("ki",0.15),"kd":CFG.get("kd",0.1),
                 "target_usage":60,"never":CFG.get("never",[]),
                 "game_processes":CFG.get("game_processes",[]),
+                "clean_mode":CFG.get("clean_mode","normal"),
                 "emergency_threshold":CFG.get("emergency_threshold",80),  # 高压让路/树阈值同口径（2026-09-11 S5）
                 "efis_params":CFG.get("efis_params",{})}
         self.judger = Judger(self.learner, jcfg)
@@ -1665,7 +1666,17 @@ class MemWiseGUI:
 
     def _setup_hotkey_and_tray(self):
         global _orig_wndproc
-        hwnd = int(self.root.winfo_id())
+        wid = int(self.root.winfo_id())
+        # 2026-12-17（第5段 D11-L1.1）：winfo_id() 是 TkChild；TaskbarCreated/DPI/会话消息
+        # 发给顶层窗口，必须把窗口过程挂到 TkTopLevel（GetAncestor 优先，退化 FindWindowExW）。
+        hwnd = ctypes.windll.user32.GetAncestor(wid, 2) or ctypes.windll.user32.GetParent(wid) or wid
+        if not hwnd or hwnd == wid:
+            try:
+                _fw = ctypes.windll.user32.FindWindowExW(None, None, "TkTopLevel", _APP_TITLE)
+                if _fw:
+                    hwnd = int(_fw)
+            except Exception:
+                pass
         # 子类化窗口过程
         _orig_wndproc = winapi.SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ctypes.cast(_wnd_proc, ctypes.c_void_p))
         # 注册全部全局热键（统一入口：解析/冲突/占用检测，失败提示不阻断运行）
