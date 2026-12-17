@@ -4997,7 +4997,7 @@ check("7.2 探测/收尾路径存在（原投票用例随投票层删除）",
       "def should_probe" in _po65 and "def _final_consolidation(self, ops_filter):" in _c65)
 check("7.3 ERIS tot 用 total_of", "tot.append(total_of(scores" in _er65)
 check("9.1 回弹二轮走 execution_allowed", "check_rebound=False)[0]" in _c65 and "_rb_list.sort" in _c65)
-check("12.1 更新失败统一 _fail", "def _fail(code, msg):" in _g65
+check("12.1 更新失败统一 _fail", "def _fail(code, msg, launch=True):" in _g65
       and _g65.count("return _fail(") >= 5 and "_launch_app(target, _minimized)" in _g65)
 check("15.1 ws_cap 回收退出 PID", "_ws_cap_applied.items()" in _e65 and "_live = {_pid" in _e65)
 check("18.1 主窗默认尺寸常量/夹取", "MAIN_W, MAIN_H = 1060, 700" in _g65 and "fit=True" in _g65)

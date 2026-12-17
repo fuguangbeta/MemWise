@@ -323,17 +323,27 @@ def collect_release_notes(local_version, proxy=None, api_list_url=None, max_byte
             break
         if not isinstance(arr, list):
             break
+        _hit_current = False
         for d in arr:
             if not isinstance(d, dict) or d.get("draft") or d.get("prerelease"):
                 continue
             tag = d.get("tag_name") or ""
             ver = parse_version(tag)
-            if not ver or ver <= cur or ver in seen:
+            if not ver:
+                continue
+            if ver <= cur:
+                # 2026-12-17（第5段 D15-L3.1）：列表新→旧；撞到 <= 本机版本即可停，
+                # 不再为历史页白付请求。
+                _hit_current = True
+                continue
+            if ver in seen:
                 continue
             seen.add(ver)
             note = (d.get("body") or "").strip()
             items.append((ver, tag, note))
         if len(arr) < 100:
+            break
+        if _hit_current:
             break
     if not items:
         return ""
@@ -430,6 +440,13 @@ def download(url, dest, sha256=None, size=None, proxy=None, progress=None, cance
     """
     if require_sha and not sha256:
         return False, "no_sha"
+    # 2026-12-17（第5段 D7-L5.1）：更新下载只允许 HTTPS；仅测试回环地址允许 HTTP。
+    _sp0 = _split(url)
+    if not _sp0:
+        return False, "bad_url"
+    if _sp0[0] != "https" and str(_sp0[1]).lower() not in ("127.0.0.1", "localhost", "::1"):
+        return False, "insecure_url"
+    _MAX_DL = 512 * 1024 * 1024
     tmp = dest + ".part"
     total = int(size) if size else 0
     done = [0]
@@ -466,7 +483,7 @@ def download(url, dest, sha256=None, size=None, proxy=None, progress=None, cance
                 except Exception: pass
             f = open(tmp, "wb")
             # 已知大小 ⇒ 允许 1MB 余量作为硬上限（防"出错时无限拉取"或对端返回超大文件）
-            _cap = (int(size) + (1 << 20)) if size else None
+            _cap = (int(size) + (1 << 20)) if size else _MAX_DL
             ok, st, _b, _u, why = _request(url, proxy=_normalize_proxy(proxy), want_body=True,
                                            on_chunk=_chunk, cancel=cancel, max_bytes=_cap)
             f.close(); f = None
@@ -486,7 +503,7 @@ def download(url, dest, sha256=None, size=None, proxy=None, progress=None, cance
                 try: progress(0, total)
                 except Exception: pass
             f = open(tmp, "wb")
-            _cap = (int(size) + (1 << 20)) if size else None
+            _cap = (int(size) + (1 << 20)) if size else _MAX_DL
             ok3, _st3, _b3, _u3, why3 = _request(url, proxy=_normalize_proxy(proxy), want_body=True,
                                                  on_chunk=_chunk, cancel=cancel, max_bytes=_cap)
             f.close(); f = None
@@ -554,4 +571,3 @@ def save_state(base, d):
         return True
     except Exception:
         return False
-

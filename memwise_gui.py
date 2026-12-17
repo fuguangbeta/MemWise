@@ -349,6 +349,9 @@ def _apply_update(argv):
     # 先占位：异常可能发生在 _rollback 定义之前（如 pid 非法、等待超时分支），
     # 直接调用会 NameError 并吞掉"无法回滚"的关键日志（2026-11-08 复核）。
     _rollback = None
+    # 2026-12-17（第5段 D14-L1.1）：异常兜底也用规范化目标（rest[0]），不再假设 argv[2]。
+    _rest_fb = [a for a in argv[1:] if a not in ("--apply-update", "--minimized")]
+    _target_fb = os.path.abspath(_rest_fb[0]) if _rest_fb else "."
     try:
         rest = [a for a in argv[1:] if a != "--apply-update"]
         minimized = "--minimized" in rest
@@ -356,27 +359,29 @@ def _apply_update(argv):
         if len(rest) < 2:
             return 2
         target, pid = os.path.abspath(rest[0]), int(rest[1])
+        _target_fb = target
         new_exe = sys.executable
         base = os.path.dirname(target)
         _minimized = minimized
 
-        def _fail(code, msg):
+        def _fail(code, msg, launch=True):
             """12.1：所有失败路径统一收口——写日志并拉起一个可运行实例，
             绝不让用户“点更新后程序消失”。"""
             try:
                 _upd_log(base, msg)
             except Exception:
                 pass
-            try:
-                _launch_app(target, _minimized)
-            except Exception:
-                pass
+            if launch:
+                try:
+                    _launch_app(target, _minimized)
+                except Exception:
+                    pass
             return code
         if not os.path.isfile(target) or not os.path.isfile(new_exe):
             return 2
         _ok_t, _why_t = _validate_update_target(target, pid)
         if not _ok_t:
-            return _fail(8, "目标校验失败（%s），拒绝替换并重启旧版：%s" % (_why_t, target))
+            return _fail(8, "目标校验失败（%s），拒绝替换：%s" % (_why_t, target), launch=False)
         _upd_log(base, "更新助手启动：等待旧实例退出（PID %d）" % pid)
         if not _wait_pid_exit(pid, 120.0):     # 侧视补：守护/长清理周期下 60s 可能不够
             return _fail(3, "\u7b49\u5f85\u8d85\u65f6\uff0c\u653e\u5f03\u66f4\u65b0\uff08\u65e7\u7248\u672c\u672a\u52a8\uff09")
@@ -438,16 +443,15 @@ def _apply_update(argv):
         return _fail(7, "新版启动后立即退出，已回滚并重启旧版")
     except Exception as _e:
         try:
-            _upd_log(os.path.dirname(os.path.abspath(argv[2] if len(argv) > 2 else ".")), "更新助手异常：%r" % _e)
+            _upd_log(os.path.dirname(_target_fb), "更新助手异常：%r" % _e)
         except Exception:
             pass
         try:
             if _swapped:
-                _upd_log(os.path.dirname(os.path.abspath(argv[2])) if len(argv) > 2 else ".",
-                         "异常发生在替换之后，尝试回滚")
+                _upd_log(os.path.dirname(_target_fb), "异常发生在替换之后，尝试回滚")
                 if _rollback is not None:
                     _rollback()
-                _launch_app(os.path.abspath(argv[2]), "--minimized" in argv)
+                _launch_app(_target_fb, "--minimized" in argv)
         except Exception:
             pass
         return 9

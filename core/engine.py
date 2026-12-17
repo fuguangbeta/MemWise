@@ -622,45 +622,41 @@ def _log_ts():
 
 
 def _migrate_old_logs(path):
-    """首启迁移：旧 memwise_crash.log 并入统一日志（**幂等**；旧 memwise.log 即日志本体，append 天然连续）。
+    """首启迁移：旧崩溃日志并入统一日志（幂等；含 2MB 轮转出的 .1）。
 
-    2026-09-26 实测修正：原实现依赖"改名成 .imported"防重复，但本机那条改名一直失败（文件被占用，
-    异常被吞），于是同一段崩溃文本被重复并入 26 次。现改为**以 .imported 的已有内容为进度标记**：
-    只并入新增部分，并在并入后把标记写全——即使改名持续失败也不会重复。
-    """
-    try:
-        p = os.path.join(_LOG_DIR, "memwise_crash.log")
-        if not (os.path.exists(p) and os.path.getsize(p) > 0):
-            return
-        with open(p, "r", encoding="utf-8", errors="ignore") as f:
-            data = f.read()
-        if not data.strip():
-            return
-        m = p + ".imported"
-        done = ""
+    2026-12-17（第5段 D14-L2.1）：原先只看 memwise_crash.log，崩溃日志轮转到 .1 后不再被并入、
+    且下次轮转会被删；现在按 .1 → 当前 顺序处理，各自带 .imported 进度标记。"""
+    for _p in (os.path.join(_LOG_DIR, "memwise_crash.log.1"),
+               os.path.join(_LOG_DIR, "memwise_crash.log")):
         try:
-            if os.path.exists(m):
-                with open(m, "r", encoding="utf-8", errors="ignore") as f:
-                    done = f.read()
-        except Exception:
+            if not (os.path.exists(_p) and os.path.getsize(_p) > 0):
+                continue
+            with open(_p, "r", encoding="utf-8", errors="ignore") as f:
+                data = f.read()
+            if not data.strip():
+                continue
+            m = _p + ".imported"
             done = ""
-        # 只在确有新增内容时并入（崩溃日志被轮转/覆盖 ⇒ 长度回退视为全新内容）
-        delta = data if (not done or len(data) < len(done)) else data[len(done):]
-        if delta.strip():
-            with open(path, "a", encoding="utf-8") as f:
-                f.write(f"\n──── 迁移自 memwise_crash.log ────\n{delta.rstrip()}\n")
-        # 进度标记：写全并改名（改名失败也不影响幂等——标记内容已写全）
-        # 2026-12-10：内容未变时不再重写（原实现每次开日志都重写标记，纯白付 IO）。
-        try:
-            if done != data:
-                with open(m, "w", encoding="utf-8") as f:
-                    f.write(data)
-                if os.path.exists(p):
-                    os.replace(p, p + ".imported")
+            try:
+                if os.path.exists(m):
+                    with open(m, "r", encoding="utf-8", errors="ignore") as f:
+                        done = f.read()
+            except Exception:
+                done = ""
+            delta = data if (not done or len(data) < len(done)) else data[len(done):]
+            if delta.strip():
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write("\n──── 迁移自 %s ────\n%s\n" % (os.path.basename(_p), delta.rstrip()))
+            try:
+                if done != data:
+                    with open(m, "w", encoding="utf-8") as f:
+                        f.write(data)
+                    if os.path.exists(_p):
+                        os.replace(_p, m)
+            except Exception:
+                pass
         except Exception:
-            pass
-    except Exception:
-        pass
+            continue
 
 
 def _log_rotate():
