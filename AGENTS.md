@@ -9,7 +9,7 @@
 
 接手项目或压缩恢复时：读 `workstate.md` + `.dsh-mounts/handoff.md`，其余篇目按下表按需取。新窗口首次接手默认走 L2 全量审查 + 修复一轮；后续零星更新按 L0/L1。定点小改动（改一句文案、查一个数、跑一次回归）不必先读记忆库。预热与子代理首轮预热按 `session-protocols` / 团队约定执行。多智能体协作按 `team-collaboration`。
 
-## 📚 知识库索引（17 篇 + MEMORY.md）
+## 📚 知识库索引（16 篇 + MEMORY.md）
 
 需要时再读：写记忆前读 memory-writing-rules；动清理/学习/发布前读对应规格；red-lines 只读与本改动相关条目；发布、写记忆、测试数据、旧资产前读完整红线。
 
@@ -30,7 +30,6 @@
 | project-overview.md | 架构/目录/构建/日志排查 |
 | optimization-specs.md | 改清理机制、模式参数 |
 | learning-engine-specs.md | 改 EFIS 调参、ERIS |
-| audit-archive.md | 追溯"为什么这么写" |
 | environment-and-tools.md | MCP/Skills/环境与诊断 |
 
 用户级规则见 `~/.dsh/AGENTS.md`；当前用户指令优先于本文件、记忆与 skill。
