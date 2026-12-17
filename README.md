@@ -10,13 +10,13 @@ MemWise 是一个运行在 Windows 用户态的内存整理工具。它的工作
 
 也正因为如此，有几件事需要提前说明。
 
-MemWise 释放的是"暂时用不到的内存"，它不能让物理内存凭空变多。如果一台机器的内存确实不够用，最根本的解决办法仍然是增加内存。本工具的意义在于，在无法立即升级硬件、或运行大型程序前需要快速腾出空间的时候，提供一个立即可用的选择。内存长期充裕的机器，其实并不需要这类工具——保持系统的默认管理，往往就是最好的状态。
+MemWise 释放的是"暂时用不到的内存"，它不能让物理内存凭空变多。如果一台机器的内存确实不够用，最根本的解决办法是增加内存。本工具的意义在于，在无法立即升级硬件、或运行大型程序前需要快速腾出空间的时候，提供一个立即可用的选择。内存长期充裕的机器，其实并不需要这类工具——保持系统的默认管理，往往就是最好的状态。
 
 回收的页面在被程序再次使用时需要重新加载，这通常表现为一瞬间的轻微延迟；清理系统缓存后，首次访问大文件也可能稍有变慢。这是内存管理本身的性质，并非工具的缺陷，也不会影响数据安全与程序稳定性。normal/deep/full 下所有操作都可以在设置中单独关闭，你可以根据自己对流畅度的要求自行取舍；extreme 会强制全部操作。
 
 MemWise 不随意终止进程、不挂起线程、不注入代码，也默认不访问网络。它仅使用 Windows 公开的 API，代码以 MIT 许可完全开源。
 
-MemWise 只有在你主动开启「检查更新」后，它才会向官方发布渠道（GitHub）读取版本号、更新包信息与各版本更新说明，不发送任何设备信息、不含任何标识符、不做任何统计。开启后它还能自动下载并校验（SHA-256）新版本、替换程序并自动重启，配置与学习数据原样保留；网络不可用时降级为提示，并给出官方发布页地址。需要说明的是，请求由 GitHub 接收，因此对方可见你的 IP——这是任何联网检查都无法回避的事实。
+MemWise 只有在你主动开启「检查更新」后，它才会向官方发布渠道（GitHub）读取版本号、更新包信息与各版本更新说明，不发送任何设备信息、不含任何标识符、不做任何统计。开启后它还能自动下载并校验（SHA-256）新版本、替换程序并自动重启，配置与学习数据不受影响；网络不可用时降级为提示，并给出官方发布页地址。需要说明的是，请求由 GitHub 接收，因此对方可见你的 IP——这是任何联网检查都无法回避的事实。
 
 如果你正在为内存紧张而困扰，希望这个工具能帮上一点忙；也欢迎在使用中提出意见，让它变得更好。
 
@@ -28,13 +28,13 @@ Memory management on Windows is something the system already does — compressio
 
 A few things are worth saying plainly.
 
-What MemWise frees is memory that is not being used right now. It cannot make physical memory larger than it is. If a machine genuinely does not have enough RAM, adding memory remains the fundamental solution. The value of this tool lies in the moments when an upgrade is not immediately possible, or when you want to make room quickly before running something large. Machines with abundant memory rarely need such tools — leaving the system's defaults alone is often the best state.
+What MemWise frees is memory that is not being used right now. It cannot make physical memory larger than it is. If a machine genuinely does not have enough RAM, the fundamental solution is to add memory. The value of this tool lies in the moments when an upgrade is not immediately possible, or when you want to make room quickly before running something large. Machines with abundant memory rarely need such tools — leaving the system's defaults alone is often the best state.
 
 Reclaimed pages are reloaded the next time a program needs them, usually as a momentary, barely noticeable delay; the first access to a large file after cache clearing may also be slightly slower. This follows from the nature of memory management itself — it is not a flaw of the tool, and it affects neither data safety nor program stability. Under normal/deep/full every operation can be disabled individually in Settings, so you can decide for yourself how it balances with your need for smoothness; extreme forces every operation.
 
 MemWise terminates no processes, suspends no threads, and injects no code, and by default it does not touch the network either. It uses only public Windows APIs, and the source is fully open under the MIT license.
 
-MemWise reads the version number and update package information from the official release channel (GitHub) only after you enable "Check for Updates". It sends no device information, carries no identifier, and performs no analytics. Once enabled, it can also download a new version, verify it with SHA-256, replace the program and restart it automatically, keeping your settings and learning data intact; when the network is unavailable it degrades to a notice with the official release page address. One honest note: the request is received by GitHub, so the other side can see your IP — that is unavoidable for any online update check.
+MemWise reads the version number and update package information from the official release channel (GitHub) only after you enable "Check for Updates". It sends no device information, carries no identifier, and performs no analytics. Once enabled, it can also download a new version, verify it with SHA-256, replace the program and restart it automatically, your settings and learning data are unaffected; when the network is unavailable it degrades to a notice with the official release page address. One honest note: the request is received by GitHub, so the other side can see your IP — that is unavoidable for any online update check.
 
 If memory pressure has been troubling you, I hope this tool helps a little; and if you have suggestions along the way, they would be most welcome.
 
@@ -58,13 +58,13 @@ Guard mode reclaims continuously with a 1-second pressure controller; logs and t
 
 1. 自 [Releases](https://github.com/fuguangbeta/MemWise/releases) 获取 MemWise.exe，体积约 9.9 MB。
 2. 将其置于可写目录（例如 D:/MemWise/）。目录不可写时，程序将提示配置与学习数据无法持久化。
-3. 以管理员权限运行。待机缓存、脏页写回、文件缓存、卷缓存与注册表缓存等系统级操作需要管理员权限；标准权限下程序仍可运行，但上述能力不可用。
+3. 以管理员权限运行。待机缓存、脏页写回、文件缓存、卷缓存与注册表缓存等系统级操作需要管理员权限；标准权限下程序可运行，但上述能力不可用。
 4. 托盘图标出现后程序进入常驻状态。需立即释放内存时，点击「优化」或使用全局热键（默认 Ctrl+Shift+M），程序按当前模式执行一次完整优化（清理深度随当前模式）；需持续维护时，点击「守护」。
 5. 其余参数于「设置」中调整：清理模式、统计/图表周期、紧急阈值、开机自启、托盘行为、语言、日志与更新。
 
 1. Obtain MemWise.exe from Releases; the binary is about 9.9 MB.
 2. Place it in a writable directory, for example D:/MemWise/. If the directory is read-only, the program reports that settings and learning data cannot be persisted.
-3. Run it with administrator rights. System-level operations such as standby purging, dirty-page write-back, file-cache clamping, volume flushing and registry cache clearing require administrator privileges; under standard privileges the program still runs, with those capabilities unavailable.
+3. Run it with administrator rights. System-level operations such as standby purging, dirty-page write-back, file-cache clamping, volume flushing and registry cache clearing require administrator privileges; under standard privileges the program runs, with those capabilities unavailable.
 4. Once the tray icon appears the program is resident. To release memory immediately, select Optimize or use the global hotkey (Ctrl+Shift+M by default), and the program performs one complete optimization in the current mode, with the cleaning depth following that mode. For continuous maintenance, select Guard.
 5. All remaining parameters are adjusted in Settings: cleaning mode, stats/chart cycle, emergency threshold, autostart, tray behaviour, language, logging and updates.
 
@@ -77,7 +77,7 @@ Guard mode reclaims continuously with a 1-second pressure controller; logs and t
 | 模式 | 行为特征 | 适用场景 |
 |---|---|---|
 | **normal**（默认） | 安全日常：不做全局/壳层；按勾选清系统缓存 + 用户后台；保护前台；目标 50% | 日常使用；首次使用建议自该模式开始 |
-| **deep** | 不打扰：可清系统壳层/后台，不做全局；保护前台；目标 40% | 内存长期偏紧，仍希望前台流畅 |
+| **deep** | 不打扰：可清系统壳层/后台，不做全局；保护前台；目标 40% | 内存长期偏紧，希望前台流畅 |
 | **full** | 忙时强压缩：超过触发线按 6 秒冷却做系统级全局回收；可清前台；目标 30%；按周期统计（默认 60 秒） | 内存告急，需要持续压到 30% 以下 |
 | **extreme** | 最低内存优先：3 秒冷却、忽略勾选、不保护前台；目标 20%；每次进入二次确认 | 只在意内存数字、接受卡顿/磁盘抖动的专家用户 |
 
@@ -88,7 +88,7 @@ The four modes trade intervention depth, foreground disturbance and target usage
 | Mode | Behaviour | Suitable for |
 |---|---|---|
 | **normal** (default) | Safe daily: no global/shell pass; selected system caches + user background; protects foreground; target 50% | Everyday use; recommended as the starting mode |
-| **deep** | Unobtrusive: trims system shell/background, no global pass; protects foreground; target 40% | Tight memory while keeping the foreground smooth |
+| **deep** | Unobtrusive: trims system shell/background, no global pass; protects foreground; target 40% | Tight memory while the foreground stays smooth |
 | **full** | Busy-time strong compression: global system reclaim above the trigger with a 6 s cooldown; may trim foreground; target 30%; stats per cycle (60 s default) | Memory is tight and needs to stay below 30% |
 | **extreme** | Lowest memory first: 3 s cooldown, ignores checkboxes, no foreground protection; target 20%; confirmation on every entry | Expert users who care only about the number and accept stutter/disk churn |
 
@@ -106,7 +106,7 @@ The mode is switched in the Mode dropdown and takes effect from the next cycle. 
 
 日常无需干预。建议将常用游戏进程名加入「设置 → 游戏模式」，游戏运行期间程序自动降低介入；统计/图表周期、紧急阈值与关窗行为均可配置。机制细节见 [附录 A](docs/appendix.md#a)。
 
-Guard is started with Guard and terminated with Stop. After startup, closing the window does not terminate the program; it remains in the tray, where the icon indicates current memory usage.
+Guard is started with Guard and terminated with Stop. After startup, closing the window does not terminate the program; it sits in the tray, where the icon indicates current memory usage.
 
 A 1-second pressure controller reclaims continuously; T1/C/T1P and the chart are emitted on the configured cycle (60 s by default; the cycle length equals the setting). full/extreme run global reclaim above their trigger with 6 s / 3 s cooldowns; normal/deep do no global pass: normal runs periodic system caches and user-background trims, deep additionally trims the shell; both protect the foreground. The stats cycle length does not move with memory fluctuations; when memory refills quickly, full/extreme add one extra pass inside the same cycle.
 
@@ -142,7 +142,7 @@ Protected scope: normal/deep protect hard-critical system processes, system supp
 
 再下为模式与统计：左侧为清理模式选择，右侧为本次运行以来的累计值（系统操作次数、进程清理次数、累计释放），最右为已学习进程数；该行按周期刷新。
 
-底部为日志与图表。日志区显示最近事件，组内完整显示，组间仅保留最近一组；图表区每轮一根柱，柱高为该轮释放量，折线为效率评分，悬停可查看该轮数值与主导因素，图表下方为平均释放、峰值释放与平均效率。
+底部为日志与图表。日志区显示最近事件，组内完整显示，组间只显示最近一组；图表区每轮一根柱，柱高为该轮释放量，折线为效率评分，悬停可查看该轮数值与主导因素，图表下方为平均释放、峰值释放与平均效率。
 
 进程排行窗口列出当前进程的内存占用、CPU 用量与学习状态，支持排序，打开期间自动刷新；右键可为指定进程设置工作集上限。学习日志窗口提供更细的画像数据：样本量、可信度、收益比、偏差、趋势、泄漏标记、清理次数与试探成败。设置面板分为十二栏：语言、显示、启动、窗口与托盘、清理、游戏模式、守护、日志、更新、重置、配置传输、全局热键。其中日志栏提供「打开日志文件」与「打开数据目录」两个排障入口，反馈问题时可直接定位文件，无需手工查找路径。
 
@@ -154,7 +154,7 @@ Below it, the button row: Optimize (one complete optimization in the current mod
 
 Next, mode and statistics: the cleaning-mode selector on the left, and on the right the cumulative values since launch (system operations, process trims, cumulative release), with the number of learned processes at the far right. The row refreshes per cycle.
 
-At the bottom, logging and charting. The log area displays recent events, each group in full and only the most recent group retained between groups. The chart draws one bar per cycle, its height being that cycle's release, and a line for the efficiency score; hovering reveals the values and dominant factors for that round, with average release, peak release and average efficiency below.
+At the bottom, logging and charting. The log area displays recent events, each group in full and only the most recent group is shown between groups. The chart draws one bar per cycle, its height being that cycle's release, and a line for the efficiency score; hovering reveals the values and dominant factors for that round, with average release, peak release and average efficiency below.
 
 The Process Ranking window lists current processes with memory usage, CPU usage and learning state, supports sorting and refreshes automatically while open; right-clicking sets a working-set cap for the selected process. The Learning Log window provides more detailed profile data: sample count, confidence, benefit ratio, deviation, trend, leak flag, trim count and probe outcomes. Settings comprises twelve sections: Language, Display, Startup, Window and Tray, Cleaning, Game Mode, Guard, Logging, Update, Reset, Config Transfer, and Global Hotkeys. The Logging section also offers "Open log file" and "Open data folder" so you can reach these files directly when reporting a problem.
 
@@ -162,11 +162,11 @@ The Process Ranking window lists current processes with memory usage, CPU usage 
 
 ## 日志 · *Logging*
 
-文件日志默认关闭。于「设置 → 日志」中开启后，记录写入 data/memwise.log；文件达到容量上限后自动轮转，保留上一份历史。崩溃信息单独写入 data/memwise_crash.log。
+文件日志默认关闭。于「设置 → 日志」中开启后，记录写入 data/memwise.log；文件达到容量上限后自动轮转，上一份历史另存一份。崩溃信息单独写入 data/memwise_crash.log。
 
 通常无需关注；需确认执行情况或反馈问题时查阅。反馈时建议附最近一两百行日志、当时的清理模式与可复现问题的操作步骤。日志仅存储于本机，程序不上传任何内容。文件中的高密度短行采用压缩记录格式，字段含义见 [日志规范](docs/log-schema.md)（摘要见 [附录 A](docs/appendix.md#a)）。
 
-File logging is disabled by default. When enabled under Settings, Logging, records are written to data/memwise.log; the file rotates automatically once its capacity is reached, retaining the previous file. Crash information is written separately to data/memwise_crash.log.
+File logging is disabled by default. When enabled under Settings, Logging, records are written to data/memwise.log; the file rotates automatically once its capacity is reached, archiving the previous file. Crash information is written separately to data/memwise_crash.log.
 
 It normally requires no attention; consult it to confirm what executed or when reporting an issue. A report should include the last one or two hundred lines, the cleaning mode in use, and reproducible steps. Logs are stored locally and nothing is uploaded. The dense short lines in the file are a compact record format; see the [log schema](docs/log-schema.md) (summary in [Appendix A](docs/appendix.md#a)).
 
@@ -200,7 +200,7 @@ Detection is by process name and covers every process of the same name, so confi
 
 normal 与 deep 保护前台并避让活跃/刚切换走的程序；deep 只逐进程清系统壳层（跳过 dwm/前台），不看空闲。full/extreme 不按空闲判定，只受鼠标拖拽、游戏、冷却与压力触发约束；full 可清前台，extreme 更激进。
 
-工作集上限仅限制物理占用，不改变提交内存；系统目录下的进程不允许设置。连续失败的任务进入递增冷却，成功后逐步恢复。
+工作集上限仅限制物理占用，不影响提交内存；系统目录下的进程不允许设置。连续失败的任务进入递增冷却，成功后逐步恢复。
 
 The boundaries below are tiered; system items follow mode tiers rather than one all-or-nothing list.
 
@@ -208,7 +208,7 @@ Hard-critical system processes, support components, service hosts and the compre
 
 normal and deep protect the foreground and avoid active or recently switched-away programs; deep trims only system shell processes (skipping dwm/foreground) and does not use idle criteria. full/extreme do not use idle criteria; they are constrained by mouse-drag, game, cooldown and pressure triggers. full may trim foreground pages; extreme is more aggressive.
 
-A working-set cap limits physical usage only and does not change commit memory; processes under the system directory cannot be capped. Consecutively failing tasks enter an escalating cooldown and recover progressively after success.
+A working-set cap limits physical usage only and leaves commit memory unaffected; processes under the system directory cannot be capped. Consecutively failing tasks enter an escalating cooldown and recover progressively after success.
 
 ---
 
@@ -286,7 +286,7 @@ The configuration file is config/config.yaml. It is read at startup, so manual e
 | Key | Default | Meaning |
 |---|---|---|
 | clean_mode | normal | Cleaning mode: normal, deep, full or extreme |
-| interval | 60 | Stats/chart cycle, 10 to 3600 seconds (the controller still runs at 1 s) |
+| interval | 60 | Stats/chart cycle, 10 to 3600 seconds (the controller runs at 1-second granularity) |
 | gap_seconds | 12 | Interval between batched system operations inside a cycle, 8 to 20 seconds (not the continuous controller) |
 | clean_passes | 4 | Maximum deep rounds per process, 2 to 6; full/extreme use 6 |
 | clean_operations | ws, standby, modified, volume, registry | The six system operation switches; under full/extreme, ws controls system-level global reclaim; filecache can be added |
@@ -332,7 +332,7 @@ The configuration file is config/config.yaml. It is read at startup, so manual e
 
 **The efficiency score starts as "analysing", or hovers around 50 for a while.** The scale is built from this machine's own percentiles and needs a warm-up plus a calibration period before it settles. That is by design, not a fault.
 
-**Memory climbs back after cleaning.** This follows from normal system behaviour: reclaimed pages are read back when the corresponding program accesses them again, and caches rebuild. normal/deep weigh whether each reclamation is worthwhile; full/extreme keep pressing toward their targets (30%/20%) while the memory is busy, but cannot go below the physical floor.
+**Memory climbs back after cleaning.** This follows from normal system behaviour: reclaimed pages are read back when the corresponding program accesses them again, and caches rebuild. normal/deep weigh whether each reclamation is worthwhile; full/extreme press toward their targets (30%/20%) while the memory is busy, but cannot go below the physical floor.
 
 **Why the cycle length does not shrink when memory gets tight.** The cycle is the observation and execution beat you configured, and both the log and the chart follow it; when memory is tight the program works denser inside the same cycle rather than changing the beat itself.
 
@@ -352,11 +352,11 @@ Windows 10 20H1 or later, or Windows 11, 64-bit. Administrator rights are needed
 
 默认不联网，也不做任何统计：程序里没有遥测、没有设备标识、没有账号。仅在启用「检查更新」后，程序才向 GitHub 读取版本号、更新包信息与各版本更新说明；启用后每次启动检查一次。请求由 GitHub 接收，对方能看到你的 IP，这是任何联网检查都无法回避的。
 
-日志与学习数据保存在程序目录下的 data 目录，配置保存在 config 目录，默认都不会自动离开这台机器。你可以主动导出配置包（配置与所选学习数据；不含运行日志、崩溃日志与效率校准文件）。更新包下载后会做 SHA-256 校验，校验不通过就放弃本次更新并保留当前版本。
+日志与学习数据保存在程序目录下的 data 目录，配置保存在 config 目录，默认都不会自动离开这台机器。你可以主动导出配置包（配置与所选学习数据；不含运行日志、崩溃日志与效率校准文件）。更新包下载后会做 SHA-256 校验，校验不通过就放弃本次更新，继续使用当前版本。
 
 Nothing goes online by default, and nothing is measured: no telemetry, no device identifier, no account. Only after Check for Updates is enabled does MemWise read version and package information from GitHub, once per startup. The request is received by GitHub, which can observe the client IP address; this is inherent to any online check.
 
-Logs and learning data live in the data folder next to the program, and settings live in the config folder; none of them leave the machine automatically. You can explicitly export a configuration package (settings plus the learning data you choose; it excludes run logs, crash logs and the efficiency calibration file). Downloaded update packages are verified with SHA-256; a failed check abandons the update and keeps the current version.
+Logs and learning data live in the data folder next to the program, and settings live in the config folder; none of them leave the machine automatically. You can explicitly export a configuration package (settings plus the learning data you choose; it excludes run logs, crash logs and the efficiency calibration file). Downloaded update packages are verified with SHA-256; a failed check abandons the update and continues using the current version.
 
 ---
 
