@@ -44,11 +44,11 @@ If memory pressure has been troubling you, I hope this tool helps a little; and 
 
 ## 概述 · *Overview*
 
-程序提供四种清理强度，差异体现为介入深度、对前台的打扰与目标占用。normal 做安全的用户后台回收；deep 额外清系统壳层/后台但保护前台；full 在忙时按内存压力持续做系统级全局回收（目标 30%，会清前台工作集并接受短暂缺页）；extreme 进一步缩短冷却、忽略勾选，目标 20%，接受更多卡顿。默认模式为 normal。
+程序提供四种清理强度，差异体现为介入深度、对前台的打扰与目标占用。normal 做安全的用户后台与系统缓存回收（不做全局/壳层）；deep 额外清系统壳层/后台但保护前台；full 在忙时按内存压力持续做系统级全局回收（目标 30%，会清前台工作集并接受短暂缺页）；extreme 进一步缩短冷却、忽略勾选，目标 20%，接受更多卡顿。默认模式为 normal。
 
 守护模式用 1 秒级压力控制器持续回收，并保留 60 秒一次的日志/图表统计（默认 60 秒，周期长度可调）。full/extreme 不再等待空闲：内存超过各自触发线即按冷却做系统级回收；normal/deep 只做后台/壳层清理并保护前台。程序为单一可执行文件，无第三方依赖，默认不联网、不安装驱动、不注册系统服务；运行期间不终止进程、不挂起线程、不注入代码。normal/deep 保护系统核心与自身；full/extreme 的系统级全局回收会清理系统/自身工作集（full 遵守操作勾选，extreme 忽略勾选）。
 
-Four modes of cleaning intensity are provided, differing in intervention depth, foreground disturbance and target usage. normal does safe user-background reclamation; deep additionally trims system shell/background while protecting the foreground; full continuously runs system-level global reclaim under busy pressure (target 30%, trimming foreground working sets and accepting brief page faults); extreme shortens the cooldown, ignores checkboxes and targets 20%, accepting more stutter. The default mode is normal.
+Four modes of cleaning intensity are provided, differing in intervention depth, foreground disturbance and target usage. normal does safe user-background and selected system-cache reclamation (no global/shell pass); deep additionally trims system shell/background while protecting the foreground; full continuously runs system-level global reclaim under busy pressure (target 30%, trimming foreground working sets and accepting brief page faults); extreme shortens the cooldown, ignores checkboxes and targets 20%, accepting more stutter. The default mode is normal.
 
 Guard mode uses a 1-second pressure controller for continuous reclaim and keeps the 60-second log/chart statistics (60 seconds by default; the cycle length is adjustable). full/extreme do not wait for idle: once memory exceeds their trigger line, system-level reclaim runs with a cooldown; normal/deep only trim background/shell and protect the foreground. The program is a single executable with no third-party dependencies; it is offline by default, installs no driver and registers no system service. During operation it terminates no process, suspends no thread and injects no code. normal/deep protect system-critical processes and MemWise itself; full/extreme global system reclaim trims system/self working sets (full honours operation checkboxes, extreme ignores them).
 
@@ -76,7 +76,7 @@ Guard mode uses a 1-second pressure controller for continuous reclaim and keeps 
 
 | 模式 | 行为特征 | 适用场景 |
 |---|---|---|
-| **normal**（默认） | 安全日常：不碰系统项，只清用户后台；保护前台；目标 50% | 日常使用；首次使用建议自该模式开始 |
+| **normal**（默认） | 安全日常：不做全局/壳层；按勾选清系统缓存 + 用户后台；保护前台；目标 50% | 日常使用；首次使用建议自该模式开始 |
 | **deep** | 不打扰：可清系统壳层/后台，不做全局；保护前台；目标 40% | 内存长期偏紧，仍希望前台流畅 |
 | **full** | 忙时强压缩：超过触发线按 6 秒冷却做系统级全局回收；可清前台；目标 30%；每 60 秒统计 | 内存告急，需要持续压到 30% 以下 |
 | **extreme** | 最低内存优先：3 秒冷却、忽略勾选、不保护前台；目标 20%；每次进入二次确认 | 只在意内存数字、接受卡顿/磁盘抖动的专家用户 |
@@ -87,7 +87,7 @@ The four modes trade intervention depth, foreground disturbance and target usage
 
 | Mode | Behaviour | Suitable for |
 |---|---|---|
-| **normal** (default) | Safe daily: no system items, user background only; protects foreground; target 50% | Everyday use; recommended as the starting mode |
+| **normal** (default) | Safe daily: no global/shell pass; selected system caches + user background; protects foreground; target 50% | Everyday use; recommended as the starting mode |
 | **deep** | Unobtrusive: trims system shell/background, no global pass; protects foreground; target 40% | Tight memory while keeping the foreground smooth |
 | **full** | Busy-time strong compression: global system reclaim above the trigger with a 6 s cooldown; may trim foreground; target 30%; stats every 60 s | Memory is tight and needs to stay below 30% |
 | **extreme** | Lowest memory first: 3 s cooldown, ignores checkboxes, no foreground protection; target 20%; confirmation on every entry | Expert users who care only about the number and accept stutter/disk churn |

@@ -644,7 +644,7 @@ _jl = PareJudger(PareLearner(), {"kp":0.6,"ki":0.15,"kd":0.1,"target_usage":60,"
 check("A3 judger._lock 存在", hasattr(_jl, "_lock"))
 # ── B1/B8/B9 双语键完备 ──
 from core.i18n import _EN as _EN_A
-for _k in ("  · normal — 安全日常：只清用户后台，不碰系统项；目标 50%\n",
+for _k in ("  · normal — 安全日常：不做全局/壳层；按勾选清系统缓存；保护前台；目标 50%\n",
            "  · deep — 不打扰：可清系统壳层/后台，不做全局；保护前台；目标 40%\n",
            "  · full — 忙时强压缩：与空闲无关，目标 30%（28% 触发）；6 秒冷却系统级全局回收\n",
            "               可清前台工作集；接受短暂缺页；目标 30%\n",
@@ -4855,7 +4855,7 @@ check("K12 deep 不全局、壳层保护前台且跳过 dwm",
 # normal：不系统级；无调用
 _c63, _p63 = _mk63("normal", 50)
 _p63.tick(now=400.0, mem={"pct": 60}, mode="normal", efis_target=50, game=False, dragging=False, manual=False)
-check("K13 normal 不做系统级清理", _c63.calls == [], str(_c63.calls))
+check("K13 normal 控制器不做系统级动作", _c63.calls == [], str(_c63.calls))
 # 交互/游戏/手动守卫（不是 idle）
 _c63, _p63 = _mk63("full", 30)
 _p63.tick(now=500.0, mem={"pct": 40}, mode="full", efis_target=30, game=False, dragging=True, manual=False)

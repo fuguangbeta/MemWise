@@ -937,7 +937,7 @@ _EN = {
     "5. 每 60 秒输出一轮统计与图表（周期可在设置中调整）": "5. Stats and chart print every 60 s (cycle adjustable in Settings)",
     "⚠ full 忙时强压缩会清理前台工作集；需要流畅请用 deep/normal": "⚠ Full busy-mode compression may trim foreground working sets; use deep/normal for smoothness",
     "⚠ 硬关键系统进程始终受自动保护；full/extreme 的全局回收除外": "⚠ Hard-critical system processes stay protected; full/extreme global reclaim is the exception",
-    "  · normal — 安全日常：只清用户后台，不碰系统项；目标 50%": "  · Normal — safe daily: user background only, no system items; target 50%",
+    "  · normal — 安全日常：不做全局/壳层；按勾选清系统缓存；保护前台；目标 50%": "  · Normal — safe daily: no global/shell pass; selected system caches; protects foreground; target 50%",
     "  · deep — 不打扰：可清系统壳层/后台，不做全局；保护前台；目标 40%": "  · Deep — unobtrusive: may trim system shell/background, no global pass; protects foreground; target 40%",
     "                  适合：内存偏紧，仍希望前台流畅": "                  For: tight memory while keeping the foreground smooth",
     "  · full — 忙时强压缩：与空闲无关，目标 30%（28% 触发）；6 秒冷却系统级全局回收": "  · Full — busy-time strong compression: regardless of idle, 30% target (28% trigger); global system reclaim with a 6 s cooldown",
