@@ -53,7 +53,7 @@ C|cycle_freed|netMB|sys|trim|probe_ok/probe_total|avg_pass|ops(5)|top|reasons|me
 
 - fv=_flush_volume_cache；fv2=flush_volume_cache；cmp=clean_modified_pages；crc=clear_registry_cache；
 - sb=empty_standby；fc=filecache；fmp=flush_modified_pages；pls=purge_low_priority_standby；cb=combine。
-- 2026-12-17：全局 `empty_all_working_sets` 由 1 秒压力控制器执行，不再出现在 60 秒 O 行；T1 的 G 段与 16 列记录全局轮数/释放。
+- 2026-12-17：全局 `empty_all_working_sets` 由 1 秒压力控制器执行，不再出现在周期 O 行；T1 的 G 段与 16 列记录全局轮数/释放。
 
 ## S（启动设置一行）
 
@@ -61,12 +61,12 @@ C|cycle_freed|netMB|sys|trim|probe_ok/probe_total|avg_pass|ops(5)|top|reasons|me
 
 高频 [界面] 组不再落盘，关键状态由 T1/C 覆盖；GUI 仍完整显示。
 
-## B（每 60 秒忙时成绩单）
+## B（每周期忙时成绩单，默认 60 秒）
 
 `B|mode|target|avg%|min%|max%|over_ticks/total_ticks|global_rounds/shell_rounds|guard_skips|controller_cpu_s`
 
-- 60 秒一次，文件日志（`log_to_file` 开启时）；无对应 6 秒播报/图表点。
-- `over_ticks` 按 `mem% > target` 计；全局/壳层次数来自控制器 60 秒窗口。
+- 每统计周期一次（默认 60 秒），文件日志（`log_to_file` 开启时）；无对应 6 秒播报/图表点。
+- `over_ticks` 按 `mem% > target` 计；全局/壳层次数来自控制器本周期窗口。
 - 与 T1/C/T1P/图表同周期；T1/C 原有字段顺序保持，旧 `idle` 字段已删。
 
 ## 无前缀行（raw）

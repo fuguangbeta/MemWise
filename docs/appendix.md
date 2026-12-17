@@ -13,7 +13,7 @@ This file holds the technical appendices for the README. Each part stands alone,
 
 ### 执行顺序
 
-一次完整优化按三层推进。系统层按你勾选的操作依次执行：卷缓存冲刷、脏页写回、待机页回收、文件缓存钳制、注册表缓存清理；full/extreme 的系统级全局回收由 1 秒压力控制器负责（不再绑定 60 秒周期）。进程层对通过判定的进程调用 EmptyWorkingSet，只回收它们当前用不到的物理页；deep 额外逐进程清系统壳层（dwm 除外）；normal 不做全局/壳层，但 60 秒周期仍按勾选做系统缓存操作。深度层对确认可清的进程做一轮系统回收。
+一次完整优化按三层推进。系统层按你勾选的操作依次执行：卷缓存冲刷、脏页写回、待机页回收、文件缓存钳制、注册表缓存清理；full/extreme 的系统级全局回收由 1 秒压力控制器负责（不再绑定 60 秒周期）。进程层对通过判定的进程调用 EmptyWorkingSet，只回收它们当前用不到的物理页；deep 额外逐进程清系统壳层（dwm 除外）；normal 不做全局/壳层，但统计周期（默认 60 秒）仍按勾选做系统缓存操作。深度层对确认可清的进程做一轮系统回收。
 
 ### 守护节奏
 
@@ -37,7 +37,7 @@ This file holds the technical appendices for the README. Each part stands alone,
 | C | 每周期一行：本轮清理汇总、系统操作分项、释放最多的进程、拦截原因、内存与可用、效率五维原始值 |
 | O | full 轮的系统操作明细：次数、合计释放、末次释放、耗时 |
 | S | 启动时的设置快照 |
-| B | 每 60 秒忙时成绩单：目标、均值/最小/最大占用、超目标 tick/总 tick、全局轮数、壳层轮数、守卫跳过、控制器 CPU |
+| B | 每周期忙时成绩单（默认 60 秒）：目标、均值/最小/最大占用、超目标 tick/总 tick、全局轮数、壳层轮数、守卫跳过、控制器 CPU |
 | R / L / P | 回涨状态、学习状态、试探统计 |
 
 拦截原因用短码：core 系统核心进程、dir 系统目录概率不足、small 工作集太小、fg 刚切走、cool 失败冷却、io 磁盘活跃、rb 回涨不足。
@@ -52,7 +52,7 @@ This file holds the technical appendices for the README. Each part stands alone,
 
 ### Execution order
 
-One complete pass moves through three layers. The system layer runs the operations you enabled in order: volume cache flushing, dirty-page write-back, standby purging, file-cache clamping and registry cache clearing; full/extreme system-level global reclaim is driven by the 1-second pressure controller (no longer bound to the 60-second cycle). The process layer calls EmptyWorkingSet on processes that passed the checks; deep additionally trims the system shell per process (excluding dwm); normal does no global/shell pass, while its 60-second cycle still runs the selected system-cache operations. The deep layer runs one more systematic pass over confirmed candidates.
+One complete pass moves through three layers. The system layer runs the operations you enabled in order: volume cache flushing, dirty-page write-back, standby purging, file-cache clamping and registry cache clearing; full/extreme system-level global reclaim is driven by the 1-second pressure controller (no longer bound to the 60-second cycle). The process layer calls EmptyWorkingSet on processes that passed the checks; deep additionally trims the system shell per process (excluding dwm); normal does no global/shell pass, while its stats cycle (60 s by default) still runs the selected system-cache operations. The deep layer runs one more systematic pass over confirmed candidates.
 
 ### Guard rhythm
 
@@ -76,7 +76,7 @@ High-frequency lines are encoded, and the first field identifies the type:
 | C | One line per cycle: cycle summary, per-operation system counts, top releasing processes, block reasons, memory and availability, five raw efficiency dimensions |
 | O | System operation detail for full rounds: call count, total release, last release, elapsed time |
 | S | Settings snapshot at startup |
-| B | 60-second busy report: target, average/min/max usage, over-target ticks/total ticks, global rounds, shell rounds, guard skips, controller CPU |
+| B | Per-cycle busy report (60 s default): target, average/min/max usage, over-target ticks/total ticks, global rounds, shell rounds, guard skips, controller CPU |
 | R / L / P | Refill state, learning state, probe statistics |
 
 Block reasons use short codes: core for system-critical processes, dir for insufficient system-directory probability, small for a working set below the floor, fg for recently switched away, cool for failure cooldown, io for active disk I/O, rb for insufficient refill.
