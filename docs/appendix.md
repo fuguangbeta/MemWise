@@ -19,7 +19,7 @@ This file holds the technical appendices for the README. Each part stands alone,
 
 | 阶段 | 内容 |
 |---|---|
-| 压力控制（1 秒） | 跨模式持续运行：full 超过 30% 触发线且冷却到期时执行全局工作集回收；extreme 超过 20% 且冷却更短；deep 只清系统壳层；normal 不做系统级。鼠标拖拽/游戏/手动优化时让位。 |
+| 压力控制（1 秒） | 跨模式持续运行：full 目标 30%（28% 触发）且 6 秒冷却到期时执行全局工作集回收；extreme 目标 20%（18% 触发）且 3 秒冷却更短；deep 只清系统壳层；normal 不做系统级。鼠标拖拽/游戏/手动优化时让位。 |
 | gap 段（8 到 20 秒） | 只做周期内批量系统操作：默认注册表缓存，内存高压时追加待机页与脏页写回；不碰进程。游戏模式整体乘 1.5，最长约 30 秒。 |
 | 收割段 | 按当前模式跑完整流程：进程闲置页、系统操作、深度聚合，以及 normal/deep 的收尾。 |
 
@@ -58,7 +58,7 @@ One complete pass moves through three layers. The system layer runs the operatio
 
 | Phase | Content |
 |---|---|
-| Pressure control (1 s) | Runs continuously across modes: full runs global working-set reclaim above its 30% trigger once the cooldown expires; extreme uses 20% and a shorter cooldown; deep trims the system shell only; normal does no system-level work. Yields during mouse drag, games and manual optimization. |
+| Pressure control (1 s) | Runs continuously across modes: full runs global working-set reclaim above its 28% trigger (30% target) once the 6 s cooldown expires; extreme uses an 18% trigger (20% target) and a 3 s cooldown; deep trims the system shell only; normal does no system-level work. Yields during mouse drag, games and manual optimization. |
 | Gap (8 to 20 s) | Batched system work inside the cycle only: registry caches by default, plus standby and dirty pages under high pressure; no process work. Game Mode multiplies it by 1.5, up to about 30 s. |
 | Harvest | The full pipeline in the current mode: process pages, system operations, deep aggregation, and the normal/deep wrap-up. |
 
