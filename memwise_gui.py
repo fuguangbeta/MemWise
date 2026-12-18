@@ -2481,7 +2481,7 @@ class MemWiseGUI:
                 return
             last_mode = getattr(self, '_last_logged_mode', '')
             if new_mode != last_mode:
-                self._log(f"当前的清理模式即刻调整为：{new_mode}")
+                self._log(f"下回合清理模式调整为：{new_mode}")
                 self._last_logged_mode = new_mode
             CFG["clean_mode"] = new_mode
             _save_cfg()
@@ -2689,7 +2689,17 @@ class MemWiseGUI:
         canvas.configure(yscrollcommand=scrollbar_v.set)
         canvas.bind("<Configure>", lambda e: canvas.itemconfig("inner", width=e.width))
         inner_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-        def _mw(event): canvas.yview_scroll(int(-1*(event.delta/120)), "units")
+        def _mw(event):
+            try:
+                if canvas.winfo_exists():
+                    canvas.yview_scroll(int(-1*(event.delta/120)), "units")
+            except tk.TclError:
+                pass
+        def _unbind_mw(event):
+            if event.widget is win:
+                try: canvas.unbind_all("<MouseWheel>")
+                except tk.TclError: pass
+        win.bind("<Destroy>", _unbind_mw, add="+")
         canvas.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _mw))
         canvas.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
         canvas.pack(side="left", fill="both", expand=True)
@@ -4264,19 +4274,23 @@ class MemWiseGUI:
         tree.pack(fill="both", expand=True, padx=12, pady=(12, 4))
 
         def _refresh():
-            for i in tree.get_children():
-                tree.delete(i)
-            caps = CFG.get("ws_caps") or {}
-            applied = getattr(self.engine, "_ws_cap_applied", {}) or {}
-            for path, rule in sorted(caps.items()):
-                if not os.path.isfile(path):
-                    st = tr("路径不存在")
-                elif any(winapi.get_process_path(_pid) for _pid in (applied.get(path) or {})):
-                    st = tr("生效中")   # P35：按活 PID 判定，目标退出后不再显示“生效中”
-                else:
-                    st = tr("等待目标进程")
-                tree.insert("", "end", values=(path, rule.get("mb"), st))
-            pass
+            try:
+                if not tree.winfo_exists():
+                    return
+                for i in tree.get_children():
+                    tree.delete(i)
+                caps = CFG.get("ws_caps") or {}
+                applied = getattr(self.engine, "_ws_cap_applied", {}) or {}
+                for path, rule in sorted(caps.items()):
+                    if not os.path.isfile(path):
+                        st = tr("路径不存在")
+                    elif any(winapi.get_process_path(_pid) for _pid in (applied.get(path) or {})):
+                        st = tr("生效中")   # P35：按活 PID 判定，目标退出后不再显示“生效中”
+                    else:
+                        st = tr("等待目标进程")
+                    tree.insert("", "end", values=(path, rule.get("mb"), st))
+            except tk.TclError:
+                return
 
         def _del():
             sel = tree.selection()
@@ -4301,13 +4315,34 @@ class MemWiseGUI:
         ttk.Label(win, text=tr("在进程排行中右键可添加规则；上限作用于物理占用，提交内存不变"),
                   background="#1c1c1c", foreground="#888", wraplength=460).pack(pady=(0, 10))
 
+        _auto_id = None
+        def _cancel_auto(event=None):
+            nonlocal _auto_id
+            if _auto_id is not None:
+                try: win.after_cancel(_auto_id)
+                except Exception: pass
+                _auto_id = None
+        def _arm_auto():
+            nonlocal _auto_id
+            try:
+                if win.winfo_exists():
+                    _auto_id = win.after(5000, _auto)
+            except tk.TclError:
+                _auto_id = None
         def _auto():
             """规则状态 5 秒自刷新（守护施加后 等待→生效 自动流转）"""
-            if win.winfo_exists():
+            nonlocal _auto_id
+            _auto_id = None
+            try:
+                if not win.winfo_exists() or not tree.winfo_exists():
+                    return
                 _refresh()
-                win.after(5000, _auto)
+                _arm_auto()
+            except tk.TclError:
+                return
         _refresh()
-        win.after(5000, _auto)
+        _arm_auto()
+        win.bind("<Destroy>", _cancel_auto, add="+")
         self._center_fit(win, min_w=520)
         win.deiconify()
 

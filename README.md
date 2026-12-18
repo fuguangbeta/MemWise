@@ -1,6 +1,6 @@
-# MemWise v6.0.065
+# MemWise v6.0.071
 
-> 当前开发版本 **v6.0.065**（6.0 系列累计 65 条，含上一轮待发 3 条；本地构建 **6.0.065.beta**，尚未发布）。在 6.0.065 发布前，GitHub Releases 上的上一正式版仍是最新可下载版本，旧发布资产保持不变；本版为 6.0 系列重构基线，旧配置与学习数据可沿用（详见 [更新日志](CHANGELOG.md)）。
+> 当前开发版本 **v6.0.071**（6.0 系列累计 71 条，含上一轮待发 3 条；本地构建 **6.0.071.beta**，尚未发布）。在 6.0.071 发布前，GitHub Releases 上的上一正式版仍是最新可下载版本，旧发布资产保持不变；本版为 6.0 系列重构基线，旧配置与学习数据可沿用（详见 [更新日志](CHANGELOG.md)）。
 
 [![版本](https://img.shields.io/github/v/release/fuguangbeta/MemWise?label=%E7%89%88%E6%9C%AC&color=blue)](https://github.com/fuguangbeta/MemWise/releases) ![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2010%20%7C%2011-0078D4) ![依赖](https://img.shields.io/badge/%E4%BE%9D%E8%B5%96-%E9%9B%B6%E7%AC%AC%E4%B8%89%E6%96%B9-4CAF50) [![许可](https://img.shields.io/github/license/fuguangbeta/MemWise?label=%E8%AE%B8%E5%8F%AF)](https://github.com/fuguangbeta/MemWise/blob/main/LICENSE) [![Star](https://img.shields.io/github/stars/fuguangbeta/MemWise?label=Star&color=yellow)](https://github.com/fuguangbeta/MemWise/stargazers) [![总下载](https://img.shields.io/github/downloads/fuguangbeta/MemWise/total?label=%E6%80%BB%E4%B8%8B%E8%BD%BD&color=2ea44f)](https://github.com/fuguangbeta/MemWise/releases)
 
@@ -83,7 +83,7 @@ Guard mode uses a 1-second pressure controller to decide when reclaim runs, and 
 | **full** | 忙时强压缩：超过触发线执行配对 Reclaim（global→modified→standby，global 失败回退壳层）；主轮后基础覆盖（self/registry 后 modified→standby）；6 秒冷却；可清前台；目标 30%；按勾选 | 内存告急，需要持续压向目标 |
 | **extreme** | 最低内存优先：3 秒冷却、忽略勾选、无游戏模式；目标 20%；进入时二次确认（可勾选不再弹出）；可清前台；Combine 强制 | 只在意内存数字、接受卡顿/磁盘抖动的专家用户 |
 
-模式由「清理模式」下拉框切换，无需重启，切换即刻生效。手动优化按当前模式执行；内存达到紧急阈值时，程序自动执行一次紧急清理（进程按 full 参数，系统只做 self、modified、standby、registry，不做全局、IO 与 Combine）。normal/deep/full 的游戏模式启用期间，磁盘类系统操作、全局/壳层事务与 Combine 跳过，游戏进程树受保护；extreme 不启用游戏模式。表中的目标是模式上限，实际目标取 EFIS 自适应值与上限中的较小值（full/extreme 提前 2 个百分点触发）；目标是压力目标，不是物理硬保证。
+模式由「清理模式」下拉框切换，无需重启；当前窗口仍按旧模式完成并正常计算效率，下一报告窗口起按新模式执行，摘要会显示「下回合清理模式：旧→新」。手动优化按当前模式执行；内存达到紧急阈值时，程序自动执行一次紧急清理（进程按 full 参数，系统只做 self、modified、standby、registry，不做全局、IO 与 Combine）。normal/deep/full 的游戏模式启用期间，磁盘类系统操作、全局/壳层事务与 Combine 跳过，游戏进程树受保护；extreme 不启用游戏模式。表中的目标是模式上限，实际目标取 EFIS 自适应值与上限中的较小值（full/extreme 提前 2 个百分点触发）；目标是压力目标，不是物理硬保证。
 
 The four modes trade intervention depth, foreground disturbance and target usage. Reclaimed pages must be read back on their next access, which is the inherent cost; full/extreme trade high-frequency system reclaim for a lower used-memory figure, while normal/deep prioritise foreground smoothness.
 
@@ -94,7 +94,7 @@ The four modes trade intervention depth, foreground disturbance and target usage
 | **full** | Busy-time strong compression: paired Reclaim above the trigger (global→modified→standby, shell fallback if global fails); base coverage after the main round (self/registry, then modified→standby); 6 s cooldown; may trim foreground; target 30%; honours checkboxes | Memory is tight and needs to stay near the target |
 | **extreme** | Lowest memory first: 3 s cooldown, ignores checkboxes, no Game Mode; target 20%; confirmation on entry (can be suppressed with "don't show again"); may trim foreground; Combine forced | Expert users who care only about the number and accept stutter/disk churn |
 
-The mode is switched in the Mode dropdown; no restart is needed and the change takes effect immediately. Manual optimization uses the current mode; when memory reaches the emergency threshold the program runs an emergency cleanup (processes use full parameters; system work is limited to self, modified, standby and registry, with no global, IO or Combine). In normal/deep/full, while Game Mode is enabled, disk-class system operations, global/shell transactions and Combine are skipped and the game process tree is protected; extreme never enables Game Mode. The targets in the table are mode caps: the effective target is the lower of the EFIS-adapted value and the cap (full/extreme trigger 2 points early); a target is a pressure goal, not a physical guarantee.
+The mode is switched in the Mode dropdown; no restart is needed. The current window still finishes under the old mode and calculates efficiency normally; the new mode starts with the next report window, and the summary shows "Next cycle cleanup mode: old→new". Manual optimization uses the current mode; when memory reaches the emergency threshold the program runs an emergency cleanup (processes use full parameters; system work is limited to self, modified, standby and registry, with no global, IO or Combine). In normal/deep/full, while Game Mode is enabled, disk-class system operations, global/shell transactions and Combine are skipped and the game process tree is protected; extreme never enables Game Mode. The targets in the table are mode caps: the effective target is the lower of the EFIS-adapted value and the cap (full/extreme trigger 2 points early); a target is a pressure goal, not a physical guarantee.
 
 ---
 
@@ -332,7 +332,7 @@ The configuration file is config/config.yaml. It is read at startup, so manual e
 
 **日志区仅显示少量条目。** 面板按组显示：一组内完整显示，组与组之间按 7 行判定，新组放不下就先清旧内容。这样最近的一整组信息总是完整的，而不是无限滚动堆积。
 
-**汇总或图表里的「待定」是什么意思。** 报告按固定周期输出，不等清理完成。若到点时进程主轮、基础覆盖、IO/Combine 或目标事务仍有未完成项（目标事务含提交或回调在途），或者窗口内出现过游戏、模式/操作变更、紧急清理或故障，该窗口为未闭合：汇总显示「本轮优化统计待定（清理仍在进行，完成量计入后续窗口）」，图表柱悬停为「释放 待定」、标题为「本次优化 待定」，不计算效率，完成量计入后续窗口；窗口闭合且真实完成量为 0 时显示 0.0MB，不计算百分比。未闭合与游戏窗口不参与 ERIS 效率与 EFIS 调参学习。
+**汇总或图表里的「待定」是什么意思。** 报告按固定周期输出，不等清理完成。若到点时进程主轮、基础覆盖、IO/Combine 或目标事务仍有未完成项（目标事务含提交或回调在途），或者窗口内出现过游戏、紧急清理或故障，该窗口为未闭合：汇总显示「本轮优化统计待定（清理仍在进行，完成量计入后续窗口）」，图表柱悬停为「释放 待定」、标题为「本次优化 待定」，不计算效率，完成量计入后续窗口；窗口闭合且真实完成量为 0 时显示 0.0MB，不计算百分比。未闭合与游戏窗口不参与 ERIS 效率与 EFIS 调参学习。**模式或操作变更不会让当前窗口未闭合**：本窗按旧模式/旧操作完成并正常计算效率，摘要提示「下回合清理模式：旧→新」，下一报告窗口起生效。
 
 **游戏模式会改变守护节奏吗。** 不会。游戏期间目标事务、磁盘类系统操作与 Combine 跳过，主轮与 gap 进程轮继续处理游戏之外的进程，Memory 基础只做自身、低优先待机页与注册表缓存；节奏与间隔不因游戏改变。
 
@@ -348,7 +348,7 @@ The configuration file is config/config.yaml. It is read at startup, so manual e
 
 **The log area only shows a few lines.** The panel writes in groups: each group is shown in full, while the space between groups follows a seven-line rule, so a new group clears the old content first instead of scrolling endlessly.
 
-**What does "pending" on the summary or chart mean?** Reports follow a fixed cycle and do not wait for cleanup to finish. If, at the tick, the process main round, base coverage, IO/Combine or a target transaction is incomplete (a target transaction covers submission and callback), or the window saw a game, a mode/operation change, emergency cleanup or a fault, the window is unclosed: the summary shows "本轮优化统计待定" (statistics pending; work in progress, counted in a later window), the chart bar hovers as "释放 待定" with the title "本次优化 待定", carries no efficiency score, and its completed work counts in a later window; a closed window with a true zero shows 0.0MB and no percentage. Unclosed and game windows do not participate in ERIS efficiency or EFIS tuning.
+**What does "pending" on the summary or chart mean?** Reports follow a fixed cycle and do not wait for cleanup to finish. If, at the tick, the process main round, base coverage, IO/Combine or a target transaction is incomplete (a target transaction covers submission and callback), or the window saw a game, emergency cleanup or a fault, the window is unclosed: the summary shows "本轮优化统计待定" (statistics pending; work in progress, counted in a later window), the chart bar hovers as "释放 待定" with the title "本次优化 待定", carries no efficiency score, and its completed work counts in a later window; a closed window with a true zero shows 0.0MB and no percentage. Unclosed and game windows do not participate in ERIS efficiency or EFIS tuning. **A mode or operation change never makes the current window unclosed**: it finishes under the old mode/operations and calculates efficiency normally; the summary shows "Next cycle cleanup mode: old→new", and the new setting starts with the next report window.
 
 **Does Game Mode change the guard rhythm?** No. During a game, target transactions, disk-class system operations and Combine are skipped; the main round and gap process rounds continue for processes outside the game, and the Memory base only runs self, low-priority standby purge and registry cache clearing; the rhythm and intervals are unchanged by a game.
 

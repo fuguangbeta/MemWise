@@ -1432,8 +1432,9 @@ _, _eH2 = _bk33.validate_package(_bigH)
 _bk33.PACKAGE_FILE_MAX = _oldMax
 check("单文件超上限被拒（防异常/恶意大包）", any("过大" in x for x in _eH2), str(_eH2))
 # ── GUI/CLI 静态接线 ──
-check("GUI 模式切换播报措辞（即刻生效，不含「后续周期」歧义）",
-      "当前的清理模式即刻调整为：" in _gui26_src
+check("GUI 模式切换播报措辞（下回合生效，不做「当前即刻」承诺）",
+      "下回合清理模式调整为：" in _gui26_src
+      and "当前的清理模式即刻调整为：" not in _gui26_src
       and "后续周期的清理模式调整为：" not in _gui26_src
       and "调整清理模式为：" not in _gui26_src)
 check("GUI 两栏三按钮接线", "self._on_factory_reset" in _gui26_src
@@ -6142,14 +6143,19 @@ check("B1 pending：main/base 未完成 → 未闭合",
 _E73p._main_done = True; _E73p._main_pending = False; _E73p._base_done = True
 check("B1b pending：main/base 完成且无异常 → 空 pending 且闭合",
       _E73p._pending_flags() == [] and _E73p._is_closed() is True)
-for _flag73, _key73 in (("_window_game_seen", "game"), ("_window_mode_changed", "mode_changed"),
-                        ("_window_ops_changed", "ops_changed"), ("_window_trim_deferred", "deferred"),
+for _flag73, _key73 in (("_window_game_seen", "game"),
+                        ("_window_trim_deferred", "deferred"),
                         ("_window_fault", "fault"), ("_manual_active", "manual"),
                         ("_target_pending", "target"), ("_window_emergency_seen", "emergency")):
     setattr(_E73p, _flag73, "x" if _flag73 == "_window_fault" else True)
     _pf73 = _E73p._pending_flags(); _cl73 = _E73p._is_closed()
     setattr(_E73p, _flag73, None if _flag73 == "_window_fault" else False)
     check(f"B2 pending：{_key73} 未闭合", _key73 in _pf73 and _cl73 is False, f"{_pf73} closed={_cl73}")
+_E73p._window_mode_changed = True; _E73p._window_ops_changed = True
+check("B2b 模式/操作变更不再判未闭合（下回合生效，仅摘要提示）",
+      _E73p._pending_flags() == [] and _E73p._is_closed() is True,
+      str(_E73p._pending_flags()))
+_E73p._window_mode_changed = False; _E73p._window_ops_changed = False
 _E73p._io_done = False
 check("B3 pending：IO 未完成 → io 未闭合", "io" in _E73p._pending_flags() and _E73p._is_closed() is False)
 _E73p._io_done = True; _E73p._combine_done = False
@@ -6214,8 +6220,8 @@ try:
           and _E73r._eff_factors[-1] == ["未闭合"]
           and _ef_tick73 == [],
           "T1pend=%s C=%s" % (_t1o[25], _co))
-    check("C2b 未闭合摘要明示待完成（不伪造 0 MB 完成）",
-          any("待完成：deferred" in str(m) for t, m in _evt_open))
+    check("C2b 未闭合摘要明示待完成（本地化标签，不伪造 0 MB 完成）",
+          any("待完成：主轮截断" in str(m) for t, m in _evt_open))
     _logs73r.clear(); _E73r._window_trim_deferred = False
     _E73r._window_start_wall = 200.0; _E73r._window_avail_start = 8 << 30
     _E73r._report_cycle(220.0, 220.0)
@@ -6360,10 +6366,12 @@ try:
     _E73t._target_controller.reset_mode_state("full")
     _E73t._next_tick_mono = time.monotonic() + 100.0
     _egm73.CFG["clean_operations"] = ["ws"]
+    _E73t._window_ops = ["ws"]
     _req_bad = _E73t.request_target("full", 40, 104.0)
     check("D2c target 请求：ops 无 modified/standby 时拒绝（full ws-only 不提交）",
           _req_bad is False and len(_E73t._lanes["reclaim"].submits) == 2)
     _egm73.CFG["clean_operations"] = ["ws", "modified", "standby"]
+    _E73t._window_ops = ["ws", "modified", "standby"]
     _E73t._target_controller.reset_mode_state("full")
     _E73t._next_tick_mono = time.monotonic() + 100.0
     _pri_ok = _E73t._target_priority_now("full", 40.0)
@@ -6577,6 +6585,23 @@ finally:
     _wa73.set_memory_priority, _wa73.set_eco_qos = _os73r, _oe73r
 check('H5 优先级恢复失败不清账（保留原值 5，下轮重试；不把当前 1 误记原值）',
       777 in _c73r._mem_pri_set and _c73r._mem_pri_orig.get(777) == 5)
+
+_gui73 = open(os.path.join(_ROOT72, "memwise_gui.py"), encoding="utf-8").read()
+from core.i18n import _EN as _EN73
+check("H6 模式/操作切换从下回合生效：本窗按窗口模式/操作，目标与 B 同窗一致",
+      "下回合清理模式：" in _src73e and "if mode != self._window_mode:" in _src73e
+      and "ops = list(self._window_ops)" in _src73e
+      and "getattr(getattr(self, 'engine', None), '_window_mode'" in _src73p
+      and "mode = self._window_mode" in _src73e)
+check("H7 待完成标记/下回合提示中英文可读（T1 仍写稳定代码）",
+all(k in _src73e for k in ("_PENDING_LABEL", "下回合清理模式：", "下回合清理操作已变更"))
+      and all(k in _EN73 for k in ("下回合清理模式：", "下回合清理操作已变更", "进程主轮", "目标事务"))
+      and "待完成：" in _src73e and "_PENDING_LABEL.get" in _src73e)
+check("H8 界面回调异常修复（规则窗树销毁/设置窗滚轮）",
+      "if not tree.winfo_exists():" in _gui73 and "canvas.winfo_exists()" in _gui73
+      and "win.bind(\"<Destroy>\", _cancel_auto" in _gui73
+      and "win.bind(\"<Destroy>\", _unbind_mw" in _gui73
+      and "_auto_id = win.after(5000, _auto)" in _gui73)
 
 cnt = len(re.findall(r'^\s*check\(', open(__file__, encoding='utf-8').read(), re.MULTILINE))
 print(f"\n{'='*40}")

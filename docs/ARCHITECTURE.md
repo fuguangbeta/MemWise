@@ -1,6 +1,6 @@
 # MemWise 架构说明
 
-> 适用版本：**6.0.065**（6.0 系列累计 65 条，含上一轮待发 3 条；当前本地构建 6.0.065.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.071**（6.0 系列累计 71 条，含上一轮待发 3 条；当前本地构建 6.0.071.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 本文按仓库当前代码梳理。`core/engine.py` 是编排者，负责守护循环、固定报告 tick、窗口账本、事件队列、状态迁移与看门狗；`core/pressure.py` 的 `TargetController` 负责 1 秒触发决策；`core/lanes.py` 提供单飞异步 lane 与窗口账本；`core/ops.py` 是系统操作原语的唯一入口。
 
@@ -53,7 +53,7 @@
 - 游戏模式：目标事务不提交；IO、Combine、Reclaim 与壳层事务跳过；Memory 基础只做 self→低优先待机页→registry；主轮与 gap 轮继续处理游戏之外进程；extreme 强制关闭游戏模式且不检测游戏。
 - 手动优化：暂停守护调度/报告/目标提交，等待 lane 空闲后独占 Memory Gate；未运行守护时三轮进程清理、运行中一轮，CLI 一轮，之后执行一次系统事务（`ops.manual_round`）；结果通过 `opt_done` 独立返回，不入账本与周期统计；若守护在运行，结束后开启新窗口。守护运行中检测到游戏时，GUI 跳过手动优化。
 - 紧急清理：使用率 ≥ `emergency_threshold` 或可用率 ≤ `emergency_abs_pct` 时在窗口起点或快照帧触发，同窗口只触发一次；进程按 full 参数执行，系统只做 self、modified/standby、registry，不做 global、IO、Combine；窗口标记 emergency，不参与学习。
-- 报告 tick 固定为 `interval`（默认 60 秒），报告线程不等待任何清理 job。闭合条件：主轮与基础覆盖完成且无挂起；IO/Combine 完成；目标事务无在途；手动优化不在途；窗口内无游戏、模式变更、操作变更、紧急清理、主轮截断（deferred）或故障；六个 lane 均空闲。T1 末列 `pending` 为 `-` 即闭合，否则列出未完成标记：`main`、`base`、`game`、`mode_changed`、`ops_changed`、`emergency`、`deferred`、`fault`、`manual`、`target`、`io`、`comb`、`reclaim`、`mem`、`proc`（`proc` 含 process lane 的主轮/gap 轮提交窗口；`target` 覆盖目标事务提交/回调在途）。
+- 报告 tick 固定为 `interval`（默认 60 秒），报告线程不等待任何清理 job。闭合条件：主轮与基础覆盖完成且无挂起；IO/Combine 完成；目标事务无在途；手动优化不在途；窗口内无游戏、紧急清理、主轮截断（deferred）或故障；六个 lane 均空闲。T1 末列 `pending` 为 `-` 即闭合，否则列出未完成标记：`main`、`base`、`game`、`emergency`、`deferred`、`fault`、`manual`、`target`、`io`、`comb`、`reclaim`、`mem`、`proc`（`proc` 含 process lane 的主轮/gap 轮提交窗口；`target` 覆盖目标事务提交/回调在途）。模式/操作切换不计 pending：本窗按旧模式/旧操作完成并正常计算，下一窗口起生效，摘要显示「下回合清理模式：旧→新」/「下回合清理操作已变更」。
 - 学习只在闭合且非游戏窗口发生：未闭合与游戏窗口不计算效率、不进入 ERIS/EFIS 学习，完成量按完成时间计入后续窗口；手动结果独立返回，不进入账本。
 - 内存优先级：L2 每轮为符合条件的非前台/非保护进程设置 `MemoryPriority=1`（VERY_LOW），normal/deep 另加 EcoQoS，full/extreme 只设优先级并撤销此前 EcoQoS；设置前读取原值，条件解除、进入游戏/前台或纳入保护名单时恢复原值（通常 5=NORMAL），进程退出时只清簿记；`set_memory_priority` 只接受 1..5，拒绝 0 与 6，设置后回读校验。
 

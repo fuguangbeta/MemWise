@@ -812,7 +812,16 @@ _EN = {
 
     # ── 2026-08-15 审查批次补键（显示层残留面清理）──
     "完成": "Done",
-    "当前的清理模式即刻调整为：": "Cleanup mode is now set to: ",
+    "下回合清理模式调整为：": "Next cleanup mode: ",
+    "下回合清理模式：": "Next cycle cleanup mode: ",
+    "下回合清理操作已变更": "Cleanup operations change next cycle",
+    "进程主轮": "process main round", "基础覆盖": "base coverage",
+    "游戏窗口": "game window", "紧急清理": "emergency cleanup",
+    "主轮截断": "main round truncated", "清理故障": "cleanup fault",
+    "手动优化在途": "manual optimization in progress", "目标事务": "target transaction",
+    "IO 辅助": "IO auxiliary", "页合并": "page combining",
+    "进程清理": "process trimming", "回收事务": "reclaim transaction",
+    "内存基础": "memory base",
     "托盘图标添加失败，重试...": "Tray icon add failed, retrying...",
     "管理员权限开机自启已启用": "Elevated auto-start enabled",
     "管理员权限自启设置失败（请以管理员身份运行一次本程序）": "Elevated auto-start failed (run as administrator once first)",

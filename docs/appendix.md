@@ -1,6 +1,6 @@
 # 附录 · *Appendices*
 
-> 适用版本：**6.0.065**（6.0 系列累计 65 条，含上一轮待发 3 条；当前本地构建 6.0.065.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.071**（6.0 系列累计 71 条，含上一轮待发 3 条；当前本地构建 6.0.071.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 本文件是 README 的技术附录，四个部分各自独立；从 README 里的链接可以直接跳到对应小节。
 
@@ -78,9 +78,9 @@ The statistics cycle length is always the configured value (60 s by default; T1/
 - 六个单飞 lane：process（主轮/gap 轮/快速重清）、memory（Memory 基础/目标）、reclaim（Reclaim 目标/基础）、io（volume→filecache）、combine（页合并）、emergency（紧急）。提交不阻塞调用方；忙时调用方不排队；目标事务由控制器单飞请求，不排队堆积。
 - 窗口账本按完成时间归属：`proc`（进程主轮/gap 轮/快速重清）、`reclaim`（Reclaim 目标与基础）、`mem`（Memory 目标与基础）、`emergency` 计入 `cycle_freed`；`io` 与 `combine` 为辅助源，只进 O 与 `netMB`。手动优化结果独立返回，不进入账本与周期统计。
 - Memory Gate：`cleaner._exec_lock` 串行所有计入释放的内存操作（主轮/gap/快速重清、目标、基础、手动、紧急）；IO 与 Combine 不持锁；`TargetController` 只做采样、触发判断并请求引擎提交，不直接调用任何清理内核 API。
-- 报告窗口闭合条件：进程主轮与基础覆盖完成且无挂起；IO 与 Combine 完成；目标事务无在途（提交或回调未完成）；手动优化不在途；窗口内没有游戏、模式变更、操作变更、紧急清理、主轮截断（deferred）或故障；六个 lane 均空闲。T1 末列 `pending` 为 `-` 即闭合，否则列出未完成标记（main、base、game、mode_changed、ops_changed、emergency、deferred、fault、manual、target、io、comb、reclaim、mem、proc；`target` 覆盖目标事务提交/回调在途，`proc` 表示 process lane 仍在途，含主轮/gap 轮提交窗口）。
+- 报告窗口闭合条件：进程主轮与基础覆盖完成且无挂起；IO 与 Combine 完成；目标事务无在途（提交或回调未完成）；手动优化不在途；窗口内没有游戏、紧急清理、主轮截断（deferred）或故障；六个 lane 均空闲。T1 末列 `pending` 为 `-` 即闭合，否则列出未完成标记（main、base、game、emergency、deferred、fault、manual、target、io、comb、reclaim、mem、proc；`target` 覆盖目标事务提交/回调在途，`proc` 表示 process lane 仍在途，含主轮/gap 轮提交窗口）。模式/操作切换不计 pending：本窗按旧模式/旧操作完成并正常计算效率，下一窗口起生效，摘要显示「下回合清理模式：旧→新」或「下回合清理操作已变更」。
 - 学习只在闭合且非游戏的窗口进行：未闭合窗口与游戏窗口不计算效率分、不进入 ERIS/EFIS 学习，其完成量计入后续窗口。
-- 汇总行：pending 且本轮完成量为 0 时显示「本轮优化统计待定（清理仍在进行，完成量计入后续窗口） · 待完成：…」；闭合且真实完成量为 0 时显示 0.0MB、不计算百分比；pending 但完成量 >0 时照常显示本轮数值并追加待完成标记。
+- 汇总行：pending 且本轮完成量为 0 时显示「本轮优化统计待定（清理仍在进行，完成量计入后续窗口） · 待完成：…」；闭合且真实完成量为 0 时显示 0.0MB、不计算百分比；pending 但完成量 >0 时照常显示本轮数值并追加待完成标记。待完成标记在摘要中显示为可读中文（英文界面自动翻译，如「进程主轮」「目标事务」）；T1 中仍写稳定代码。模式/操作变更另追加「下回合清理模式：旧→新」或「下回合清理操作已变更」。
 - 图表：最新窗口 pending 且释放为 0 时标题为「本次优化 待定」，否则显示释放量；悬停对 pending 且释放为 0 的柱显示「释放 待定」并附「本轮清理尚未完成（完成量计入后续窗口）」；未闭合柱效率显示「未闭合，不计算效率」，游戏窗显示「游戏窗，不计算效率」。
 
 ### Windows, lanes and closure
@@ -88,9 +88,9 @@ The statistics cycle length is always the configured value (60 s by default; T1/
 - Six single-flight lanes: process (main/gap/fast retrim), memory (Memory base/target), reclaim (Reclaim target/base), io (volume→filecache), combine (page combining) and emergency. Submission never blocks the caller; callers do not queue when a lane is busy; the controller requests target transactions single-flight with no queue build-up.
 - The window ledger attributes work by completion time: `proc` (main/gap/fast retrim), `reclaim` (Reclaim target and base), `mem` (Memory target and base) and `emergency` count toward `cycle_freed`; `io` and `combine` are auxiliary and appear only in O and `netMB`. Manual results are returned separately and enter neither the ledger nor cycle statistics.
 - Memory Gate: `cleaner._exec_lock` serializes every memory operation counted toward release (main/gap/fast retrim, target, base, manual, emergency); IO and Combine hold no lock. `TargetController` only samples, decides and requests submission from the engine; it calls no cleanup kernel API directly.
-- A report window is closed when the process main round and base coverage are complete with nothing pending, IO and Combine are complete, no target transaction is in flight (submission or callback), manual work is not running, the window saw no game, mode change, operation change, emergency cleanup, main-round truncation (deferred) or fault, and all six lanes are idle. The final T1 field `pending` is `-` when closed; otherwise it lists the incomplete markers (main, base, game, mode_changed, ops_changed, emergency, deferred, fault, manual, target, io, comb, reclaim, mem, proc; `target` covers a target transaction in submission/callback, and `proc` means the process lane is in flight, including the main/gap submission window).
+- A report window is closed when the process main round and base coverage are complete with nothing pending, IO and Combine are complete, no target transaction is in flight (submission or callback), manual work is not running, the window saw no game, emergency cleanup, main-round truncation (deferred) or fault, and all six lanes are idle. The final T1 field `pending` is `-` when closed; otherwise it lists the incomplete markers (main, base, game, emergency, deferred, fault, manual, target, io, comb, reclaim, mem, proc; `target` covers a target transaction in submission/callback, and `proc` means the process lane is in flight, including the main/gap submission window). Mode/operation changes are not pending: the current window finishes under the old mode/operations and calculates efficiency normally; the new setting starts with the next window, and the summary shows "Next cycle cleanup mode: old→new" or "Cleanup operations change next cycle".
 - Learning happens only in closed, non-game windows: unclosed and game windows compute no efficiency score and do not feed ERIS/EFIS learning; their completed work counts in a later window.
-- Summary line: when pending and the window's completed volume is 0 it shows 「本轮优化统计待定（清理仍在进行，完成量计入后续窗口） · 待完成：…」; a closed window with a true zero shows 0.0MB and no percentage; a pending window with completed volume >0 shows the usual numbers plus the pending markers.
+- Summary line: when pending and the window's completed volume is 0 it shows 「本轮优化统计待定（清理仍在进行，完成量计入后续窗口） · 待完成：…」; a closed window with a true zero shows 0.0MB and no percentage; a pending window with completed volume >0 shows the usual numbers plus the pending markers. Pending markers are shown as readable labels in the summary (translated in English); T1 keeps stable codes. Mode/operation changes append "Next cycle cleanup mode: old→new" or "Cleanup operations change next cycle".
 - Chart: when the latest window is pending with zero release the title is 「本次优化 待定」, otherwise it shows the release; hovering a pending zero-release bar shows 「释放 待定」 plus 「本轮清理尚未完成（完成量计入后续窗口）」; an unclosed bar shows 「未闭合，不计算效率」 and a game window shows 「游戏窗，不计算效率」.
 
 ### 游戏与紧急

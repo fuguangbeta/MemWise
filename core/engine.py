@@ -2007,7 +2007,10 @@ class MemWiseEngine:
             return False
         if self._target_controller is None or not self._target_controller.can_start(mode, now):
             return False
-        ops = self._ops_now()
+        with self._win_lock:
+            if mode != self._window_mode:
+                return False
+            ops = list(self._window_ops)
         if not self._target_legal(mode, ops):
             return False
         from core.modes import get_policy as _get_policy
@@ -2075,9 +2078,11 @@ class MemWiseEngine:
         if snaps is None:
             snaps = self._snap()
         if mode is None:
-            mode = self._mode_now()
+            with self._win_lock:
+                mode = self._window_mode
         if ops is None:
-            ops = self._ops_now()
+            with self._win_lock:
+                ops = list(self._window_ops)
         fut = self._lanes['emergency'].submit(self._emergency_job, snaps, mode, list(ops))
         if fut is None:
             with self._win_lock:
@@ -2227,17 +2232,19 @@ class MemWiseEngine:
             import sys; print(f"[MemWise] 配置加载异常: {e}", file=_ERR)
 
     def _gap_tick(self, snaps, m):
-        mode = self._mode_now()
+        with self._win_lock:
+            mode = self._window_mode
+            ops = list(self._window_ops)
         self._sync_game_from_snaps(snaps, mode)
         if self.cleaner.game_mode:
             with self._win_lock:
                 self._window_game_seen = True
         if m and _emergency_active(m) and not self._emergency_done_cycle and not self.cleaner._manual_run:
-            self._launch_emergency(snaps, mode, self._ops_now())
+            self._launch_emergency(snaps, mode, ops)
         self._fast_trim_tick(snaps, mode, m)
         now_mono = time.monotonic()
         if now_mono >= float(getattr(self, '_gap_next_mono', 0.0) or 0.0):
-            self._submit_gap(snaps, mode, self._ops_now())
+            self._submit_gap(snaps, mode, ops)
             self._gap_next_mono = now_mono + max(1.0, float(getattr(self, '_gap_seconds_eff', 12.0) or 12.0))
 
     def _pending_flags(self):
@@ -2249,10 +2256,6 @@ class MemWiseEngine:
                 p.append('base')
             if self._window_game_seen:
                 p.append('game')
-            if self._window_mode_changed:
-                p.append('mode_changed')
-            if self._window_ops_changed:
-                p.append('ops_changed')
             if self._window_emergency_seen or self._emergency_pending:
                 p.append('emergency')
             if self._window_trim_deferred:
@@ -2395,6 +2398,16 @@ class MemWiseEngine:
         pending = self._pending_flags()
         closed = (not pending)
         pending_text = ','.join(pending) if pending else '-'
+        pending_display = '、'.join(self._PENDING_LABEL.get(x, x) for x in pending) if pending else '-'
+        # 模式/操作切换从下一窗口生效；本窗仍按旧模式完成并正常计算效率，只提示变化。
+        mode_switch_note = ''
+        try:
+            if self._mode_now() != mode:
+                mode_switch_note = ' · 下回合清理模式：%s→%s' % (mode, self._mode_now())
+            if self._ops_key_now() != (self._window_ops_key or ()):
+                mode_switch_note += ' · 下回合清理操作已变更'
+        except Exception:
+            mode_switch_note = ''
         freed_b = int(snap.get('freed') or 0)
         freed_mb = freed_b / (1 << 20)
         net_mb = max(0.0, (float(m.get('avail') or 0) - float(win_start)) / (1 << 20))
@@ -2485,14 +2498,15 @@ class MemWiseEngine:
         probe_ok, probe_total = self._cycle_probe
         _ret_pct = int(round(net_mb / freed_mb * 100)) if (closed and freed_mb > 0) else 0
         if pending and freed_mb <= 0:
-            summary_line = ('本轮优化统计待定（清理仍在进行，完成量计入后续窗口） · 待完成：' + pending_text)
+            summary_line = ('本轮优化统计待定（清理仍在进行，完成量计入后续窗口） · 待完成：' + pending_display)
         else:
             _ret = (' (%d%%)' % _ret_pct) if (closed and freed_mb > 0) else ''
             summary_line = (f"本轮优化 {fmt_label(freed_mb)} · 净下降 {fmt_label(net_mb)}{_ret} · "
                             f"硬缺页 {fmt_count(int(self._cycle_pf or 0))} · "
                             f"试探 {probe_total} ({probe_ok}成功)")
             if pending:
-                summary_line += f" · 待完成：{pending_text}"
+                summary_line += f" · 待完成：{pending_display}"
+        summary_line += mode_switch_note
         # 回涨状态机（与旧版同口径；无额外收割）
         if self._refill_cycle:
             self._refill_hot_streak += 1
@@ -2941,6 +2955,13 @@ class MemWiseEngine:
         "转前台": "fgw", "WS太小": "small", "超时": "timeout",
         "游戏启动": "game", "复检异常": "err",
         "API失败": "api", "进程已退出·内存随之释放": "gone",
+    }
+    # 摘要里的 pending 代码翻成可读中文（T1 仍写稳定代码；显示层再按语言翻译）
+    _PENDING_LABEL = {
+        'main': '进程主轮', 'base': '基础覆盖', 'game': '游戏窗口',
+        'emergency': '紧急清理', 'deferred': '主轮截断', 'fault': '清理故障',
+        'manual': '手动优化在途', 'target': '目标事务', 'io': 'IO 辅助',
+        'comb': '页合并', 'proc': '进程清理', 'reclaim': '回收事务', 'mem': '内存基础',
     }
     @classmethod
     def _reason_code(cls, k):

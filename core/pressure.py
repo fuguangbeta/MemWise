@@ -112,6 +112,12 @@ class TargetController:
         if not m:
             return
         pct = float(m.get('pct', 0.0) or 0.0)
+        # 生产：目标事务跟随当前报告窗口的模式（切换模式/操作从下回合生效），
+        # 避免 T1 旧模式而 B 目标已是新模式的跨窗混用；测试可显式注入 mode。
+        if mode is None:
+            _wm = getattr(getattr(self, 'engine', None), '_window_mode', None)
+            if _wm in ('normal', 'deep', 'full', 'extreme'):
+                mode = _wm
         mode = mode if mode in ('normal', 'deep', 'full', 'extreme') else str(self.cfg.get('clean_mode', 'normal'))
         policy = get_policy(mode)
         target = effective_target(mode, efis_target) if efis_target is not None else self._target_for(mode)
