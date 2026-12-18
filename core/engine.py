@@ -1184,7 +1184,6 @@ class MemWiseEngine:
         self._config_checked = 0.0
         self._last_save_t = 0.0
         self._last_l_line_t = 0.0
-        self._cycle_window_snapshot = {}
         self._cycle_l2 = []
         self._cycle_log_groups = []
         self._cycle_summary_extra = []
@@ -1192,7 +1191,6 @@ class MemWiseEngine:
         self._interval = 60.0
         self._last_eris_result = {}
         self._window_agg_max = 0.0
-        self._cycle_eris_ok = False
         self._cycle_proc_mb = 0.0
         self._cycle_trimmed = 0
         self._cycle_failed = 0
@@ -1255,7 +1253,7 @@ class MemWiseEngine:
         self._cycle_net_drop_mb = 0.0
         self._last_process_ws = None
         self._last_process_freed = 0
-        # 回弹状态机跨周期字段一并重置（2026-08-14 审查：仅重置 harvest 两字段时，
+        # 回弹/回涨状态跨周期字段一并重置（避免只重置部分字段造成节拍漂移；
         # _refill_hot 残留会致新守护首周期误报"↻ 内存回涨已放缓"）
         self._refill_hot = False
         self._refill_cycle = False
@@ -1480,7 +1478,7 @@ class MemWiseEngine:
         self._start_opt_thread(self._opt_worker, mode, ops)
 
     def optimize_manual_once(self, mode, ops):
-        """守护运行中的手动即时优化：按当前模式执行单轮完整优化。
+        """守护运行中的手动即时优化：按当前模式执行单轮手动优化。
         与守护周期经 cleaner._exec_lock 串行（持锁期间设 _manual_run，
         守护周期 optimize 等待锁后 _manual_run 已复位，互不污染）"""
         self._start_opt_thread(self._opt_worker_once, mode, ops)
@@ -1631,10 +1629,8 @@ class MemWiseEngine:
             self._io_done = True
             self._combine_done = True
             self._emergency_done_cycle = False
-            self._target_pending = False
             self._refill_cycle = False
             self._cycle_l2 = []
-            self._cycle_eris_ok = False
             self._cycle_eris_result = {}
             self._window_agg_max = 0.0
             self._cycle_log_groups = []
@@ -1682,7 +1678,14 @@ class MemWiseEngine:
             m = {}
         with self._win_lock:
             self._window_avail_start = float((m or {}).get('avail') or 0)
-        snaps = self._snap()
+        try:
+            snaps = self._snap()
+        except Exception:
+            # 启动/快照失败不得把 main 预留闩锁留成永久 True（否则手动/目标/重试全卡死）
+            with self._win_lock:
+                if can_main:
+                    self._main_pending = False
+            raise
         self._sync_game_from_snaps(snaps, mode)
         try:
             self._apply_ws_caps(snaps)
@@ -2411,7 +2414,6 @@ class MemWiseEngine:
         self._cycle_freed_mb = freed_mb
         self._cycle_net_drop_mb = net_mb
         self._cycle_proc_mb = float(snap.get('sources', {}).get('proc', 0) or 0) / (1 << 20)
-        self._cycle_eris_ok = bool(closed)
         try:
             self._cycle_pf = float(_drain_pf_delta(self.judger) or 0)
         except Exception:
@@ -2439,7 +2441,6 @@ class MemWiseEngine:
             'suppress_cnt': self.judger.suppress_cnt,
         }
         self._cycle_stats = stats
-        self._cycle_window_snapshot = snap
         self.cleaner._last_mode = mode
         efis_msg = ''
         if closed and not game_seen:
@@ -2472,7 +2473,7 @@ class MemWiseEngine:
         self._push_round(freed_mb, bool(pending), bool(game_seen), closed)
         # T1/C/B/O（恒写；log_to_file 关闭时 _log_write 自行不落盘）
         self._log_diag_round(game=bool(game_seen), pending=pending_text,
-                             closed=bool(closed), mode=mode, ledger=snap)
+                             mode=mode, ledger=snap)
         self._log_partial_drop(game=bool(game_seen))
         self._log_c_line(mode, freed_mb, net_mb,
                          int(sum(delta[k] for k in ('standby', 'modified', 'filecache', 'volume', 'registry'))),
@@ -2711,10 +2712,6 @@ class MemWiseEngine:
                 self._emergency_pending = False
                 self._target_pending = False
             try:
-                self.cleaner.end_cycle()
-            except Exception:
-                pass
-            try:
                 self.cleaner._manual_run = False
             except Exception:
                 pass
@@ -2935,7 +2932,7 @@ class MemWiseEngine:
     _REASON_CODE = {
         "系统核心进程": "core", "系统目录进程(概率不足)": "dir", "工作集太小": "small",
         "刚切走": "fg", "失败冷却中": "cool", "IO活跃": "io", "价值不足": "low",
-        "回涨不足(收益闸)": "rb", "轻量轮候选上限": "lite", "轻量轮(跳过深度整理)": "liteL3",
+        "回涨不足(收益闸)": "rb",
         # 2026-12-15（D10-L1.3）：补齐 can_trim / 执行前复检的全部原因，K 只写稳定 ASCII 码
         "游戏进程(保护)": "game", "程序自身": "self", "用户黑名单": "black",
         "已设硬上限": "cap", "前台窗口": "fgw", "CPU活跃": "cpu",
@@ -2963,7 +2960,7 @@ class MemWiseEngine:
             return "pre_" + cls._reason_code(_sub)
         return k[:6]
 
-    def _log_diag_round(self, game=False, pending='-', closed=False, mode=None, ledger=None):
+    def _log_diag_round(self, game=False, pending='-', mode=None, ledger=None):
         """T1：固定窗口遥测；字段见 docs/log-schema.md（FW-2.0 版）。"""
         try:
             _mode = mode or self._window_mode or getattr(self.cleaner, '_last_mode', None) or CFG.get('clean_mode', 'normal')
@@ -2974,7 +2971,7 @@ class MemWiseEngine:
             except Exception:
                 pass
             _cs = getattr(self, '_cycle_stats', {}) or {}
-            _win = ledger if ledger is not None else (getattr(self, '_cycle_window_snapshot', {}) or {})
+            _win = ledger if ledger is not None else {}
             _tr = int(_cs.get('trimmed_cnt') or 0)
             _freed = float(_cs.get('cycle_freed') or 0)
             _dur = float(_cs.get('cycle_duration') or 0)

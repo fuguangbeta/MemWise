@@ -920,47 +920,6 @@ try:
 except AttributeError:
     pass
 
-# ── 事件驱动：内存通知 + 等待 ──
-
-MEMORY_RESOURCE_NOTIFICATION_TYPE_LOW = 0
-MEMORY_RESOURCE_NOTIFICATION_TYPE_HIGH = 1
-
-def create_memory_resource_notification(notification_type):
-    """创建内存资源通知对象。
-    Low: 可用内存低于阈值时触发
-    High: 可用内存恢复到阈值以上时触发
-    返回 HANDLE，可在 WaitForSingleObject 中使用
-    """
-    try:
-        k32.CreateMemoryResourceNotification.argtypes = [w.DWORD]
-        k32.CreateMemoryResourceNotification.restype = w.HANDLE
-        return k32.CreateMemoryResourceNotification(notification_type)
-    except Exception:
-        return None
-
-def wait_for_object(handle, timeout_ms):
-    """等待对象置位，或超时。
-    timeout_ms=INFINITE(0xFFFFFFFF) → 一直等到有信号
-    返回值: WAIT_OBJECT_0(0)=有信号, WAIT_TIMEOUT(0x102)=超时
-    """
-    WAIT_TIMEOUT = 0x102
-    try:
-        k32.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
-        k32.WaitForSingleObject.restype = w.DWORD
-        ret = k32.WaitForSingleObject(handle, timeout_ms)
-        if ret == WAIT_TIMEOUT:
-            return "timeout"
-        return "signaled"
-    except Exception:
-        return "error"
-
-def close_handle(handle):
-    """关闭内核句柄（供守护等模块释放事件/内存通知对象）"""
-    try:
-        return bool(CloseHandle(handle))
-    except Exception:
-        return False
-
 # ============================================================
 # 新增: 拓展清理操作
 # ============================================================

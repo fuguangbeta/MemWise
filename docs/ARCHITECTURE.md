@@ -47,7 +47,7 @@
 | emergency | `lanes['emergency']` / `engine._emergency_job` | full 进程参数 + 有限系统操作（self、modified→standby、registry；游戏时改为低优先待机页） | 是 | `proc`、`emergency` |
 
 - 所有计入 `cycle_freed` 的内存操作都经 `cleaner._exec_lock`（Memory Gate）串行；TargetController 不直接调用任何清理内核 API，只通过 `engine.request_target` 提交；lane 为单 worker、单飞，忙时调用方不排队。
-- 目标事务条件：非游戏、非手动、鼠标未拖拽、不在报告前静默期（`TARGET_QUIET_S = min(10, max(2, interval * 0.15))`）、无主轮/基础/紧急/目标在途、目标合法（至少授权 modified 或 standby）、对应 lane 空闲、冷却结束。冷却从完成时开始（full 6 秒、extreme 3 秒、deep 3 秒、normal 30 秒）；连续 2 次释放 <64MB 后按 ×2 退避，上限 60 秒。
+- 目标事务条件：非游戏、非手动、鼠标未拖拽、不在报告前静默期（`_target_quiet_s = min(10, max(2, interval * 0.15))`）、无主轮/基础/紧急/目标在途、目标合法（至少授权 modified 或 standby）、对应 lane 空闲、冷却结束。冷却从完成时开始（由 `MODE_POLICIES[mode].target_cooldown_s` 单一给值：full 6 秒、extreme 3 秒、deep 3 秒、normal 30 秒）；连续 2 次释放 <64MB 后按 ×2 退避，上限 60 秒。
 - 游戏模式：目标事务不提交；IO、Combine、Reclaim 与壳层事务跳过；Memory 基础只做 self→低优先待机页→registry；主轮与 gap 轮继续处理游戏之外进程；extreme 强制关闭游戏模式且不检测游戏。
 - 手动优化：暂停守护调度/报告/目标提交，等待 lane 空闲后独占 Memory Gate；未运行守护时三轮进程清理、运行中一轮，CLI 一轮，之后执行一次系统事务（`ops.manual_round`）；结果通过 `opt_done` 独立返回，不入账本与周期统计；若守护在运行，结束后开启新窗口。守护运行中检测到游戏时，GUI 跳过手动优化。
 - 紧急清理：使用率 ≥ `emergency_threshold` 或可用率 ≤ `emergency_abs_pct` 时在窗口起点或快照帧触发，同窗口只触发一次；进程按 full 参数执行，系统只做 self、modified/standby、registry，不做 global、IO、Combine；窗口标记 emergency，不参与学习。

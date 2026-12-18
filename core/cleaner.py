@@ -39,12 +39,7 @@ MP_WS_NORMAL = int((100 << 20) * _S)        # MemoryPriority/EcoQoS 门槛（nor
 MP_WS_FULL = int((50 << 20) * _S)           # 同上（full 放宽：θ≥0.3 且 WS≥此值）
 COMPOSITE_FREED_SCALE = int((200 << 20) * _S)   # 复合评分：预期释放量归一尺度
 COMPOSITE_WS_SCALE = int((500 << 20) * _S)      # 复合评分：WS 归一尺度（与「大进程 +0.15」共用）
-# F1 压力自适应（2026-09-26 定稿，2026-10-20 修订）：**full 默认永不降级**；
-# 旧规则（内存宽裕 <45% + 回涨快 → 轻量轮）会跳过 Layer3/回弹/final/combine，
-# 与 full“允许负面作用、尽最大能力”的初衷冲突。仅 `MEMWISE_FULL_LITE=1` 保留旧路径
-# ⚠ 仅排障/对照实验用，生产默认不生效（2026-11-20 审查 13.4：避免被误读为 full 有自适应降级）
-# 用于对照/排障：每进程一趟、跳 Layer3/回弹、候选前 K。normal/deep/full 恒不降级。
-LITE_TOP_K = 48            # 轻量轮候选上限（实测前 25%≈46 个进程占 96.7% 释放量）
+# full 恒全强度（FW-2.0）。
 
 # full/extreme 专用收尾/页合并（不进入 normal/deep/gap/游戏）
 # 2026-12-05 优化轮实测（三轮 60s 间隔）：每轮仍有 70–78MB 页可合、占用降 50–70MB 且 60s 只回涨 4MB，
@@ -96,7 +91,6 @@ class PareCleaner:
         self._last_mode = None   # 最近一次 optimize 的**真实模式**（ERIS 按模式分桶取真值）；None ⇒
                                  # 尚未清理，ERIS 回退取配置模式（固定 "normal" 会把实际模式错记成
                                  # 模式标签与对应有效维规则都会失真——日志实测）
-        self._lite = False          # 仅 MEMWISE_FULL_LITE 对照路径使用（默认 False）
         self._trim_partial = False  # P25 预算截断标记（同上，默认值兜底）
         self._last_partial_drop = 0  # 本轮因预算/卡死未提交的候选数（诊断，5.1）
         self._cycle_reasons = {}   # 本轮 can_trim 拦截原因计数（日志诊断用）
@@ -226,10 +220,6 @@ class PareCleaner:
         _mode = mode if mode in CLEAN_MODES else "normal"
         self._last_mode = _mode
 
-    def end_cycle(self):
-        """守护停止时调用；当前无额外状态需清（保留钩子供生命周期显式结束）。"""
-        return None
-
     def _combine_base_interval(self):
         """该模式的 combine 基准间隔（秒）：extreme 45 / full 90 / 其他 900（常量见文件头）。
         2026-12-05：原实现只认 full（300s），extreme 落进 else 取 900s —— 越激进的模式反而越宽松。
@@ -245,7 +235,7 @@ class PareCleaner:
         """combine 只由 full/extreme 收尾调用（与六项开关解耦）；节流/退避，避免每周期全系统扫描。"""
         if os.environ.get("MEMWISE_DISABLE_COMBINE") == "1":
             return False
-        if self.game_mode or self._lite:
+        if self.game_mode:
             return False
         now = time.time()
         gap = now - self._combine_last
@@ -363,17 +353,13 @@ class PareCleaner:
         max_p = self.judger.cfg.get("clean_passes", 4)
         try: max_p = int(max_p)
         except (ValueError, TypeError): max_p = 4
-        # A3（2026-11-20）：full 的"必须尽全力"——大进程至少 6 趟（配置上限内），
-        # 轻量轮仍单趟（_lite 路径在此之前已 return/分支）
-        if getattr(self.judger, "_mode_guard", "normal") == "full" and not getattr(self, "_lite", False):
+        # full 恒全强度：大进程至少 6 趟（配置上限内）。
+        if getattr(self.judger, "_mode_guard", "normal") == "full":
             max_p = max(max_p, 6)
 
         deepen = self.judger.cfg.get("efis_params", {}).get("deepen_theta", 0.6)
         theta = learner.thompson_score(name)
-        if getattr(self, "_lite", False) and getattr(self.judger, "_mode_guard", "normal") == "full":
-            # F1 轻量轮：每进程只清一趟（正常 full 为 4 趟——同一进程一轮反复清是 churn 主源）
-            passes = 1; total_wait = 0.3
-        elif getattr(self.judger, "_mode_guard", "normal") == "full":
+        if getattr(self.judger, "_mode_guard", "normal") == "full":
             # full 模式：全档多轮深清（极限=每进程清到极限；轮间 3% 截断兜底防白等）
             passes = max_p; total_wait = 1.0 * (max_p / 4.0)
         elif ws_before > TIER_WS_DEEP or theta > deepen:
@@ -961,7 +947,7 @@ class PareCleaner:
         return probe_results
 
     def _l2_rank(self, snaps, candidates, learner):
-        """增长/进程树加分 + Fast-track + 复合分排序 + 轻量轮截断；返回候选。"""
+        """增长/进程树加分 + Fast-track + 复合分排序；返回候选。"""
         # ── 预判式清理：对快速增长中的进程增加排序优先级 ──
         for s in candidates:
             p = learner.get_profile(s.name)
@@ -1007,11 +993,6 @@ class PareCleaner:
                 # 记录创建时间（2026-09-11 审查 F12）：重清前用它做身份复检，防 PID 复用误清
                 self._fast_track[s.pid] = getattr(s, "create", None)
         candidates.sort(key=lambda s: -self._composite_score_v2(s, learner) - getattr(s, '_growth_bonus', 0))
-        # F1 轻量轮：按收益分排序后只取前 K 项（实测前 25%≈46 个进程占 96.7% 释放量，
-        # 丢掉约 3% 字节而省下约 3/4 逐进程开销）；被截掉的项计入拦截原因，日志可见
-        if getattr(self, "_lite", False) and len(candidates) > LITE_TOP_K:
-            self._cycle_reasons["轻量轮候选上限"] = len(candidates) - LITE_TOP_K
-            candidates = candidates[:LITE_TOP_K]
         return candidates
 
     def _l2_trim(self, candidates, learner, deadline):
@@ -1168,36 +1149,18 @@ class PareCleaner:
                         _p.timeout_count = _tc
 
 
-    # ── F1 压力自适应 ──
-
-    @staticmethod
-    def is_lite_round(mode, mem_pct, refill_fast):
-        """F1 轻量轮判据（纯函数，供引擎调用与回归直测）。
-
-        2026-10-20 起 **full 默认永不降级**：full 的初衷是允许一定负面作用、尽最大能力
-        持续压缩；旧的 `<45% + 回涨快 ⇒ 轻量轮` 会跳过 Layer3/回弹/final/combine，与初衷冲突。
-        仅保留 `MEMWISE_FULL_LITE=1` 作为排障/对比实验的显式回退；normal/deep/full 恒 False。
-        """
-        if os.environ.get("MEMWISE_FULL_LITE") != "1":
-            return False
-        try:
-            return (mode == "full" and float(mem_pct) < L3_RETRIM_PRESSURE_PCT
-                    and bool(refill_fast))
-        except (TypeError, ValueError):
-            return False
-
     # ── 统一入口 ──
 
     # ── 进程执行（FW-2.0：只做进程，不做任何系统操作；系统操作由 core.ops 独占）──
 
     def _normal_tail_ok(self, deadline=None):
-        # 不再按 idle 判定；只保留游戏/轻量轮豁免。
-        if self.game_mode or getattr(self, "_lite", False):
+        # 不再按 idle 判定；只保留游戏豁免。
+        if self.game_mode:
             return False
         return True
 
     def run_process(self, snaps, learner, mode="normal", operations=None, aggressiveness=None,
-                    allow_layer3=True, lite=False, deadline=None, internal_gap=False, set_mode=True):
+                    allow_layer3=True, deadline=None, internal_gap=False, set_mode=True):
         """执行一个纯进程主轮/gap 轮（L2→L3→回弹）；不执行 modified/standby/global/IO/Combine。
 
         守护路径由 engine 的 Process lane 调用；manual/CLI 由 optimize 或引擎手动编排调用。
@@ -1206,7 +1169,7 @@ class PareCleaner:
         with self._exec_lock:
             try:
                 return self._run_process_locked(snaps, learner, mode, operations, aggressiveness,
-                                                allow_layer3, lite, deadline, internal_gap, set_mode)
+                                                allow_layer3, deadline, internal_gap, set_mode)
             finally:
                 self.judger._manual_mode = False
                 try:
@@ -1218,8 +1181,7 @@ class PareCleaner:
                     pass
 
     def _run_process_locked(self, snaps, learner, mode="normal", operations=None, aggressiveness=None,
-                            allow_layer3=True, lite=False, deadline=None, internal_gap=False, set_mode=True):
-        self._lite = bool(lite)
+                            allow_layer3=True, deadline=None, internal_gap=False, set_mode=True):
         self._trim_partial = False
         self._last_partial_drop = 0
         self._cycle_reasons = {}
@@ -1290,12 +1252,9 @@ class PareCleaner:
                 self._layer3_deep(snaps, learner, ops_filter, deadline=deadline)
         elif mode in ("full", "extreme"):
             if allow_layer3:
-                if self._lite:
-                    self._cycle_reasons["轻量轮(跳过深度整理)"] = 1
-                else:
-                    self._layer3_deep(snaps, learner, ops_filter, deadline=deadline)
+                self._layer3_deep(snaps, learner, ops_filter, deadline=deadline)
             # 回弹二轮：只做进程；与旧 full 同守卫（不依赖 L2 过滤时序）
-            if pipeline_ctx["layer2_trimmed"] and not self._lite:
+            if pipeline_ctx["layer2_trimmed"]:
                 _rb_hits = 0
                 never = self.judger.cfg.get("never", []) or []
                 game_pids = getattr(self.judger, "_game_pid_set", set()) if self.game_mode else set()
@@ -1335,7 +1294,7 @@ class PareCleaner:
         return l2_results, probe_results
 
     def optimize(self, snaps, learner, mode="normal", operations=None, aggressiveness=None,
-                 allow_layer3=True, lite=False, deadline=None, internal_gap=False,
+                 allow_layer3=True, deadline=None, internal_gap=False,
                  combine_enabled=True, return_system=False):
         """CLI/测试/单次手动同步入口：进程 + 系统事务一次；不是守护路径（守护走 lane）。
 
@@ -1347,7 +1306,7 @@ class PareCleaner:
             _mode = mode if mode in CLEAN_MODES else "normal"
             self._last_mode = _mode
             r = self.run_process(snaps, learner, _mode, operations=operations, aggressiveness=aggressiveness,
-                                 allow_layer3=allow_layer3, lite=lite, deadline=deadline,
+                                 allow_layer3=allow_layer3, deadline=deadline,
                                  internal_gap=internal_gap, set_mode=True)
             sysr = system_ops.manual_round(self, _mode, operations, game=self.game_mode,
                                            combine_enabled=combine_enabled)

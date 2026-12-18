@@ -15,12 +15,13 @@ import time
 
 from core import winapi
 from core.config import CLEAN_OPS_WHITELIST, CLEAN_MODES
+from core.modes import get_policy
 from core.learner import is_system_shell, _is_self_path
 
 
 def auth_ops(mode, operations):
     """返回该模式实际授权的操作集合。extreme 全开；None=内部全量；[]=零动作。"""
-    if mode == 'extreme':
+    if get_policy(mode).ignore_operations:
         return set(CLEAN_OPS_WHITELIST)
     if operations is None:
         return set(CLEAN_OPS_WHITELIST)
@@ -32,7 +33,7 @@ def auth_ops(mode, operations):
 
 def self_allowed(mode, auth):
     """P08：仅当至少一项系统操作被授权（或 extreme）时才清自身工作集。"""
-    return mode == 'extreme' or bool(auth & {'standby', 'modified', 'filecache', 'volume', 'registry'})
+    return get_policy(mode).ignore_operations or bool(auth & {'standby', 'modified', 'filecache', 'volume', 'registry'})
 
 
 def combine_allowed(mode, combine_enabled):
@@ -99,7 +100,8 @@ def run_self(cleaner, result):
         el = time.perf_counter() - t0
         post = _status_avail()
         freed = max(0, post - pre)
-        _rec(result, 'self', 1, freed, freed, el, ok=ok, pre_mb=(pre / (1 << 20)) if pre else None)
+        _rec(result, 'self', 1, freed, freed, el, ok=ok, success=1 if ok else 0,
+             pre_mb=(pre / (1 << 20)) if pre else None)
         result['freed'] += freed
         if freed:
             cleaner._stats_inc('freed_bytes', freed)
@@ -158,7 +160,8 @@ def run_global(cleaner, result):
     result['freed'] += freed
     if freed:
         cleaner._stats_inc('freed_bytes', freed)
-    _rec(result, 'global', 1, freed, freed, el, ok=ok, pre_mb=(pre / (1 << 20)) if pre else None)
+    _rec(result, 'global', 1, freed, freed, el, ok=ok, success=1 if ok else 0,
+         pre_mb=(pre / (1 << 20)) if pre else None)
     if not ok:
         result['ok'] = False
     return ok, freed, el
@@ -213,8 +216,9 @@ def run_shell(cleaner, result, source='reclaim', protect_foreground=True, includ
     result['freed'] += freed
     if freed:
         cleaner._stats_inc('freed_bytes', freed)
-    _rec(result, 'shell', 1, freed, freed, el, ok=True, success=1,
-         extra={'tried': try_n, 'ok_n': ok_n, 'skipped': skip_n})
+    _rec(result, 'shell', 1, freed, freed, el, ok=(not result['errors']),
+         success=1 if not result['errors'] else 0,
+     extra={'tried': try_n, 'ok_n': ok_n, 'skipped': skip_n})
     return freed
 
 
@@ -293,10 +297,11 @@ def reclaim_transaction(cleaner, mode, operations, *, base=False, game=False):
     want_ws = 'ws' in auth
     want_mod = 'modified' in auth
     want_sb = 'standby' in auth
-    if not base and want_ws and want_mod:
+    _pol = get_policy(mode)
+    if not base and want_ws and want_mod and _pol.global_ws:
         g_ok, _gf, _ge = run_global(cleaner, r)
-        if not g_ok:
-            run_shell(cleaner, r, source='reclaim', protect_foreground=False, include_dwm=True)
+        if not g_ok and _pol.system_shell:
+            run_shell(cleaner, r, source='reclaim', protect_foreground=_pol.foreground_protect, include_dwm=True)
     if want_mod:
         run_modified(cleaner, r)
     if want_sb:
@@ -352,8 +357,9 @@ def memory_target(cleaner, mode, operations, *, game=False, shell_due=False):
     want_ws = 'ws' in auth
     want_mod = 'modified' in auth
     want_sb = 'standby' in auth
-    if mode == 'deep' and want_ws and want_mod and shell_due:
-        run_shell(cleaner, r, source='mem', protect_foreground=True, include_dwm=False)
+    _pol = get_policy(mode)
+    if mode == 'deep' and want_ws and want_mod and shell_due and _pol.system_shell:
+        run_shell(cleaner, r, source='mem', protect_foreground=_pol.foreground_protect, include_dwm=False)
     if want_mod:
         run_modified(cleaner, r)
     if want_sb:

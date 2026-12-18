@@ -11,7 +11,7 @@ from core import winapi
 from core.modes import effective_target, get_policy
 
 # 完成→下一次目标的最小冷却（秒）；不是 start-to-start；目标事务耗时自然叠加。
-COOLDOWN_AFTER_END = {'normal': 30.0, 'deep': 3.0, 'full': 6.0, 'extreme': 3.0}
+COOLDOWN_AFTER_END = {m: get_policy(m).target_cooldown_s for m in ('normal', 'deep', 'full', 'extreme')}
 # 连续低产退避：单次 <64MB 不触发（实验 B1 噪声），连续 2 次后按 2^(n-1) 放大，上限 60s。
 LOW_YIELD_BYTES = 64 << 20
 LOW_YIELD_MAX_COOLDOWN = 60.0
@@ -36,8 +36,7 @@ class TargetController:
     @staticmethod
     def _new_window():
         return {'target': 0.0, 'ticks': 0, 'pct_sum': 0.0, 'pct_min': 1000.0,
-                'pct_max': 0.0, 'above': 0, 'global_rounds': 0, 'shell_rounds': 0,
-                'guard_skips': 0, 'cpu': 0.0}
+                'pct_max': 0.0, 'above': 0, 'guard_skips': 0, 'cpu': 0.0}
 
     def start(self):
         if self._thread and self._thread.is_alive():

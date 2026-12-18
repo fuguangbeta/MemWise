@@ -70,7 +70,7 @@ O|source.op:count,totalMB,lastMB,timeS,success[,preMB][,pages,ms]|...
 - 每个报告窗口一行；无操作记录时为 `O|-`。
 - `source`：`mem`（Memory 目标/基础）、`reclaim`（Reclaim 目标/基础）、`io`（辅助 IO）、`combine`（页合并）、`emergency`（紧急清理）。
 - `op`：`self`、`modified`、`standby`、`standby_low`、`registry`、`global`、`shell`、`volume`、`filecache`；combine 记录统一写作 `cb`（即 `combine.cb`）。
-- 字段：`count` 调用次数；`totalMB` 合计释放（MB，1 位小数）；`lastMB` 末次释放；`timeS` 合计耗时（秒，2 位小数）；`success` 成功计数（来自操作记录；self/global/shell 按执行次数记 1，filecache 的 no-op 记 0）。
+- 字段：`count` 调用次数；`totalMB` 合计释放（MB，1 位小数）；`lastMB` 末次释放；`timeS` 合计耗时（秒，2 位小数）；`success` 成功计数（失败记 0；shell 无异常记 1；filecache 无变化视为 no-op 记 0）。
 - 可选字段：多数系统操作在 `success` 之后追加 `preMB`（执行前可用内存 MB，1 位小数）；`combine.cb` 在 `success` 之后追加 `pages,ms`（合并页数、耗时毫秒），其 totalMB/lastMB 为 0.0；`shell` 记录不带 `preMB`。
 - 全局清除与壳层清理计入 O 行（`reclaim.global`、`reclaim.shell`、`mem.shell`）；IO 与 Combine 记录同样入 O，但不计入 T1/C 的 `cycle_freed`。
 - 按 `(source, op)` 排序。例：`O|mem.modified:1,320.5,320.5,0.08,1,7550.0|mem.self:1,12.3,12.3,0.01,1,8421.0|reclaim.global:1,554.0,554.0,0.42,1,8100.0|reclaim.shell:1,120.0,120.0,0.31,1`。
@@ -92,7 +92,7 @@ S|mode|interval|gap|em|passes|ops|log|lang|never|game
 
 `_reason_code()` 把中文原因归一为短码；基础码共 25 个，另有 `ws` 与 `pre_*` 前缀族：
 
-- `core` 系统核心进程；`dir` 系统目录进程（概率不足）；`small` 工作集太小；`fg` 刚切走；`fgw` 前台窗口/转前台；`cool` 失败冷却（`cool17s` 表示剩余 17 秒）；`io` IO 活跃；`low` 价值不足；`rb` 回涨不足（收益闸）；`lite` 轻量轮候选上限；`liteL3` 轻量轮跳过深度整理。
+- `core` 系统核心进程；`dir` 系统目录进程（概率不足）；`small` 工作集太小；`fg` 刚切走；`fgw` 前台窗口/转前台；`cool` 失败冷却（`cool17s` 表示剩余 17 秒）；`io` IO 活跃；`low` 价值不足；`rb` 回涨不足（收益闸）。
 - `game` 游戏进程保护/游戏启动；`self` 程序自身；`black` 用户黑名单；`cap` 已设硬上限；`cpu` CPU 活跃；`act` 活动确认中；`anchor` 稳态抑制；`rebound` 回弹后退；`timeout` 超时；`api` API 失败；`gone` 进程已退出·内存随之释放；`err` 复检异常；`anchor_err` / `rebound_err` 锚点/回弹判定异常。
 - `ws` 工作集基线未填满（`WS未填满(...)`）；`pre_*` 执行前复检原因（如 `pre_cpu`、`pre_io`、`pre_ws`、`pre_fgw`、`pre_game`、`pre_err`）。
 

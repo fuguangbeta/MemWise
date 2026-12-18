@@ -1521,7 +1521,7 @@ try:
     check("旧 quick 命名已清（fast_retrim）", "quick_retrim" not in _qc_src and "fast_retrim" in _qc_src)
     check("quick 模式已从 cleaner 删除", "_run_quick" not in _qc_src
           and "quick_calls" not in _qc_src and "quick_backoff" not in _qc_src)
-    check("extreme 强制全操作（ops.auth_ops 唯一来源）", "if mode == 'extreme':" in _qo_src
+    check("extreme 强制全操作（ops.auth_ops 唯一来源）", "if get_policy(mode).ignore_operations:" in _qo_src
           and "ops_filter = None" in _qc_src)
     check("extreme 全局 WS 路径存在（ops.run_global + engine 账本）",
           "empty_all_working_sets" in _qo_src and "global_rounds" in _qe_src
@@ -2333,33 +2333,16 @@ else:
 _sh38.rmtree(_t38b, ignore_errors=True)
 
 print("\n[39] F1 压力自适应 + 注册表系统类修正（2026-09-26 用户定稿）")
-# F1 判据真值表（纯函数，逐条覆盖"既定范围"）
-check("F1 判据:full 默认永不降级", PareCleaner.is_lite_round("full", 20, True) is False)
-check("F1 判据:normal/deep/extreme 恒不降级",
-      all(PareCleaner.is_lite_round(m, 20, True) is False for m in ("normal", "deep", "extreme")))
-_oldlite39 = os.environ.get("MEMWISE_FULL_LITE")
-os.environ["MEMWISE_FULL_LITE"] = "1"
-try:
-    check("F1 判据:显式 MEMWISE_FULL_LITE=1 才保留旧轻量路径",
-          PareCleaner.is_lite_round("full", 20, True) is True
-          and PareCleaner.is_lite_round("full", 45, True) is False
-          and PareCleaner.is_lite_round("full", 20, False) is False)
-finally:
-    if _oldlite39 is None:
-        os.environ.pop("MEMWISE_FULL_LITE", None)
-    else:
-        os.environ["MEMWISE_FULL_LITE"] = _oldlite39
-# 实现接线（源码断言：四项降级齐备、引擎按判据传入、默认关闭不污染手动/紧急/CLI 路径）
+# F1（FW-2.0）：full 恒全强度；旧轻量轮/对照路径彻底移除
 _cln39 = _src26("core", "cleaner.py")
-check("F1 降级四项齐备（单趟/跳 L3/跳二轮/前 K）",
-      "# F1 轻量轮：每进程只清一趟" in _cln39
-      and "轻量轮(跳过深度整理)" in _cln39
-      and 'if pipeline_ctx["layer2_trimmed"] and not self._lite:' in _cln39
-      and "candidates[:LITE_TOP_K]" in _cln39 and "LITE_TOP_K = 48" in _cln39)
-check("F1 轻量轮仅显式传入 run_process；守护路径不再按回涨降级",
-      "is_lite_round(" not in _eng26_src and "lite=False" in _cln39
-      and "def run_process" in _cln39
-      and "恢复全强度处理" not in _eng26_src and "本轮进行轻量处理" not in _eng26_src)
+check("F1 full 恒全强度：旧轻量轮/降级判据彻底移除",
+      not hasattr(PareCleaner, "is_lite_round") and "LITE_TOP_K" not in _cln39
+      and "MEMWISE_FULL_LITE" not in _cln39 and "_lite" not in _cln39
+      and "轻量轮" not in _cln39)
+_cln39 = _src26("core", "cleaner.py")
+check("F1 引擎/进程入口无 lite 参数与降级分支",
+      "is_lite_round(" not in _eng26_src and "lite=" not in _cln39
+      and "def run_process" in _cln39 and "恢复全强度处理" not in _eng26_src)
 check("回涨状态机只调 gap 节奏/状态（FW-2.0 无周期内追加收割）",
       "if self._refill_cycle:" in _eng26_src and "_refill_cycle = True" in _eng26_src
       and all(x not in _eng26_src for x in ("_harvest_budget", "extra_harvests", "_remain2", "_cycle_passes"))
@@ -2371,16 +2354,13 @@ check("i18n:单字强度标签由显示层规则翻译（引擎不得提前翻�
       and "_tr_strength" in _src26("core", "i18n.py")
       and '"tr(a_cur_raw)" not in _eng26_src'
       and 'tr(f"维持{a_cur_raw}")' not in _eng26_src)
-check("F1 默认关闭（手动/紧急/CLI 路径不传 lite）",
-      _cln39.count("self._lite = bool(lite)") == 1
-      and "lite=False" in _cln39 and "lite=_lite" not in _cln39)
 check("注册表清缓存改用正确系统类 155（81 是文件缓存类，实测恒失败）",
       "NtSetSystemInformation(155" in _src26("core", "winapi.py")
       and "NtSetSystemInformation(81" not in _src26("core", "winapi.py"))
 check("卷冲刷用设备命名空间打开卷（盘符根目录实测 ERROR_PATH_NOT_FOUND=3 恒失败）",
       "_VOLUME_DEVICE_PREFIX" in _src26("core", "winapi.py")
       and 'f"{_VOLUME_DEVICE_PREFIX}{letter}:"' in _src26("core", "winapi.py"))
-# 行为核验（不只断言源码）：轻量轮确实跳过 Layer3 与回弹二轮，非轻量轮照常执行
+# 行为核验（FW-2.0）：full 恒执行 Layer3 + 回弹二轮（无轻量降级）
 import types as _t39
 from core import cleaner as _cl39
 class _Snap39:
@@ -2397,12 +2377,8 @@ _cl39.winapi.get_process_memory = lambda pid: {"ws": 1 << 20, "pf": 0}
 _cl39.winapi.empty_ws = lambda pid: (_e39.append(pid), True)[1]
 _lr39 = PareLearner()
 try:
-    _c39.run_process([_Snap39()], _lr39, "full", lite=True)
-    check("F1 行为:轻量轮跳过 Layer3 深度整理", "L3" not in _calls39, str(_calls39))
-    check("F1 行为:轻量轮跳过回弹二轮", _e39 == [], str(_e39))
-    _calls39.clear(); _e39.clear()
-    _c39.run_process([_Snap39()], _lr39, "full", lite=False)
-    check("F1 行为:非轻量轮照常 Layer3 + 回弹二轮", "L3" in _calls39 and 0 in _e39,
+    _c39.run_process([_Snap39()], _lr39, "full")
+    check("F1 行为:full 恒执行 Layer3 + 回弹二轮", "L3" in _calls39 and 0 in _e39,
           "%s / %s" % (_calls39, _e39))
 finally:
     _cl39.winapi.get_process_memory, _cl39.winapi.empty_ws = _orig_gpm39, _orig_ews39
@@ -3031,7 +3007,7 @@ check("无数据时开屏画占位而非黑框",
 check("呈现期日志/图表延迟补齐（防卡片空白）",
       "_schedule_present_flush" in open(os.path.join(_ROOT34, "memwise_gui.py"), encoding="utf-8").read())
 check("full/extreme 配对 reclaim + base 强制覆盖（main 后 base；旧收尾补 standby_low 已删）",
-      "def reclaim_transaction" in _ops45f and "if not base and want_ws and want_mod:" in _ops45f
+      "def reclaim_transaction" in _ops45f and "if not base and want_ws and want_mod and _pol.global_ws:" in _ops45f
       and "def reclaim_base" in _ops45f and "_finish_base" in _eg45f and '"standby_low"' not in _cl45f)
 check("固定报告 tick + 源账本（旧 gap 廉价压缩/追加收割已移除）",
       all(x not in _eg45f for x in ("_gap_cheap_ts", "extra_harvests", "_remain2", "_harvest_budget",
@@ -3191,7 +3167,7 @@ _sn47.path = r"D:\App\Cap47.exe"; _sn47.pf = 0; _sn47.priv = 0; _sn47.fg = False
 _sn47.cpu = 0.0; _sn47.parent = 0; _sn47.create = 7; _sn47.has_visible = False
 try:
     _r47a = _cb47.fast_retrim(4747, 7)
-    _cb47._lite = True; _cb47.judger._mode_guard = "full"
+    _cb47.judger._mode_guard = "full"
     _r47b = _cb47._trim_process(_sn47, PareLearner())[3]
     _r47c = _cb47._probe_process(_sn47, PareLearner())
 finally:
@@ -4160,7 +4136,7 @@ finally:
     if _c56b is not None:
         _c56b.shutdown()
 _c56._combine_eligible = lambda: PareCleaner._combine_eligible(_c56)
-_c56._manual_run = False; _c56._lite = False; _c56.game_mode = False
+_c56._manual_run = False; _c56.game_mode = False
 _c56._combine_last = time.time(); _c56._combine_backoff = 900
 check("P2 combine 节流：刚调用后不重复", not _c56._combine_eligible())
 _c56._combine_last = time.time() - 901
@@ -4370,7 +4346,7 @@ check("J9d 同轮系统操作留痕统一由 ops records → engine O 行（clea
       "def _rec(" in _src47("core/ops.py") and "def _build_o" in _eng59
       and "_round_ops" not in _cl59 and '"O|" + "|".join' not in _cl59)
 check("J10 轻量轮默认值兜底（新建 cleaner 不再 AttributeError）",
-      "self._lite = False" in _cl59 and "self._trim_partial = False" in _cl59)
+      "self._trim_partial = False" in _cl59)
 # ── 兼容性：旧状态文件带已删字段仍可加载 ──
 _pold59 = Profile.from_dict({"name": "old59.exe", "cost_ewma_fast": 3.0, "cost_ewma_slow": 9.0,
                              "last_ok": False, "alpha": 4})
@@ -4642,7 +4618,7 @@ def _l2snap(pid, name, ws=10 << 20):
 def _l2env():
     _l64 = PareLearner(); _j64 = PareJudger(_l64, {"never": [], "efis_params": {}})
     _c64 = _PC60(_j64)
-    _c64._manual_run = False; _c64._lite = False
+    _c64._manual_run = False
     _j64.update_activity = lambda snaps: None
     _j64.update_anchors = lambda snaps: None
     _c64._is_user_game_running = lambda snaps: False
@@ -4931,7 +4907,7 @@ _t1cap61 = []
 _ow61 = _egm61._log_write
 _egm61._log_write = lambda cat, msg, raw=False: _t1cap61.append((cat, msg))
 try:
-    _E61._log_diag_round(game=False, pending="main,base", closed=False, mode="full",
+    _E61._log_diag_round(game=False, pending="main,base", mode="full",
                          ledger={"global_rounds": 2, "global_freed": 300 << 20, "combine_pages": 11})
     _E61._cycle_stats = {"mem_pct": 60, "avail": 8 << 30, "cycle_duration": 60.0, "trimmed_cnt": 0,
                          "failed_cnt": 0, "cycle_freed": 0.0, "agg": 0.0, "layer3_ran": 0,
@@ -4940,7 +4916,7 @@ try:
     _E61._fg_name = ""
     _E61._fg_since = 0.0
     _c61e._cycle_reasons = {}
-    _E61._log_diag_round(game=True, pending="-", closed=True, mode="normal", ledger={})
+    _E61._log_diag_round(game=True, pending="-", mode="normal", ledger={})
 finally:
     _egm61._log_write = _ow61
     _E61.shutdown()
@@ -5227,11 +5203,13 @@ check("K18c 连续低产退避：6→12→…→60s 上限；高产出重置",
 _p63b.reset_mode_state("full")
 check("K18d reset_mode_state 清空冷却与退避", _p63b.can_start("full", 2001.5) is True
       and _p63b.cooldown_for("full") == 6.0)
-check("K17 模式策略单一来源（上限/提前量/全局冷却/拖拽守卫）",
+check("K17 模式策略单一来源（上限/提前量/目标完成冷却/拖拽守卫）",
       effective_target("full", 35) == 30 and effective_target("extreme", 35) == 20
       and MODE_POLICIES["full"].trigger_margin == 2.0 and MODE_POLICIES["extreme"].trigger_margin == 2.0
-      and MODE_POLICIES["full"].global_cooldown_s == 6.0
-      and MODE_POLICIES["extreme"].global_cooldown_s == 3.0
+      and MODE_POLICIES["normal"].target_cooldown_s == 30.0
+      and MODE_POLICIES["deep"].target_cooldown_s == 3.0
+      and MODE_POLICIES["full"].target_cooldown_s == 6.0
+      and MODE_POLICIES["extreme"].target_cooldown_s == 3.0
       and all(MODE_POLICIES[m].drag_guard for m in ("normal", "deep", "full", "extreme")))
 # 无 engine / request_target 抛异常时控制器不崩（引擎边界）
 class _BadEng63:
@@ -5380,8 +5358,8 @@ check("全局回收通道（ops.run_global + winapi 原语 + 控制器请求配�
       "empty_all_working_sets" in _ops65s and "def run_global" in _ops65s
       and "empty_all_working_sets" in _w65s and "request_target" in _src47("core/pressure.py")
       and "def reclaim_global" not in _cl65s)
-check("extreme 强制全操作由 ops.auth_ops 单一来源 + 模式策略 global_ws",
-      "if mode == 'extreme':" in _ops65s and "return set(CLEAN_OPS_WHITELIST)" in _ops65s
+check("extreme 强制全操作由 ops.auth_ops 单一来源 + 模式策略 ignore_operations/global_ws",
+      "if get_policy(mode).ignore_operations:" in _ops65s and "return set(CLEAN_OPS_WHITELIST)" in _ops65s
       and "global_ws" in _src47("core/modes.py"))
 check("extreme 警告每次进入 + ack 持久化",
       "_confirm_extreme" in _g65 and "extreme_warning_ack" in _g65
@@ -6234,7 +6212,7 @@ try:
           and _co[16] == "0" and _co[17] == "-"
           and _E73r._chart_cycle_meta[-1] is True and _E73r._eff_data[-1] is None
           and _E73r._eff_factors[-1] == ["未闭合"]
-          and _E73r._cycle_eris_ok is False and _ef_tick73 == [],
+          and _ef_tick73 == [],
           "T1pend=%s C=%s" % (_t1o[25], _co))
     check("C2b 未闭合摘要明示待完成（不伪造 0 MB 完成）",
           any("待完成：deferred" in str(m) for t, m in _evt_open))
@@ -6255,7 +6233,7 @@ try:
           and _cc[14] == "-,-,-,-,-" and _cc[16] == ("%.0f" % float(_er73.get("k", 0)))
           and _cc[17] == "1"
           and _E73r._chart_cycle_meta[-1] is False and isinstance(_E73r._eff_data[-1], float)
-          and _E73r._cycle_eris_ok is True and len(_ef_tick73) == 1,
+          and len(_ef_tick73) == 1,
           "T1pend=%s C=%s k=%s" % (_t1c[25], _cc[12:18], _er73.get("k")))
     check("C3b 闭合窗口摘要与图表/upd_ui 事件齐备",
           any("本轮优化" in str(m) for t, m in _evt_cl)
@@ -6531,6 +6509,74 @@ check("G2 优先级：设置失败不写 _mem_pri_set/_mem_pri_orig（下次可�
       501 not in _c73pf._mem_pri_set and _c73pf._mem_pri_orig.get(501) is None,
       str((_c73pf._mem_pri_set, _c73pf._mem_pri_orig)))
 _c73p.shutdown(); _c73pf.shutdown()
+
+# ── FW-2.0 架构测试 H：启动闩锁/跨窗 IO/Combine 开关/游戏在途/低优先回退/恢复失败 ──
+class _BoomSniffer73:
+    def snapshot(self):
+        raise RuntimeError('snap boom73')
+_lr73h = PareLearner(); _j73h = PareJudger(_lr73h, {'never': [], 'efis_params': {}}); _c73h = PareCleaner(_j73h)
+_E73h = MemWiseEngine(_lr73h, _j73h, _c73h, EfisController(state_path=None), _BoomSniffer73(),
+                      os.path.join(tempfile.mkdtemp(), 'h73.json'))
+_E73h._lanes = None; _E73h._target_controller = None
+_latched73 = False
+try:
+    _E73h._start_window(time.monotonic(), time.time())
+except RuntimeError:
+    _latched73 = True
+check('H1 快照/启动异常后 main 预留闩锁不残留（手动/目标/重试不被永久卡死）',
+      _latched73 is True and _E73h._main_pending is False)
+_E73h.shutdown()
+class _LaneBusy73:
+    busy = True
+    def __init__(self): self.submits = []
+    def submit(self, *a, **k): self.submits.append(a)
+_lr73i = PareLearner(); _j73i = PareJudger(_lr73i, {'never': [], 'efis_params': {}}); _c73i = PareCleaner(_j73i)
+_E73i = MemWiseEngine(_lr73i, _j73i, _c73i, EfisController(state_path=None), _FakeSniffer(),
+                      os.path.join(tempfile.mkdtemp(), 'i73.json'))
+_lb73 = _LaneBusy73(); _lb73c = _LaneBusy73(); _E73i._lanes = {'io': _lb73, 'combine': _lb73c}
+_c73i._combine_eligible = lambda: True
+_keep73i = {k: _egm73.CFG.get(k) for k in ('clean_operations', 'combine_enabled')}
+_egm73.CFG['clean_operations'] = ['volume']; _egm73.CFG['combine_enabled'] = False
+try:
+    _E73i._io_done = False; _E73i._submit_io('full', ['volume'])
+    _E73i._combine_done = False; _E73i._submit_combine('full', ['ws'])
+    check('H2 旧窗 IO 在途时新窗不置永久未完成（done=true + lane busy 走 pending），combine_enabled=false 不提交',
+          _E73i._io_done is True and _E73i._combine_done is True
+          and _lb73.submits == [] and _lb73c.submits == [],
+          str((_E73i._io_done, _E73i._combine_done)))
+finally:
+    for _k73i, _v73i in _keep73i.items():
+        if _v73i is None: _egm73.CFG.pop(_k73i, None)
+        else: _egm73.CFG[_k73i] = _v73i
+_E73i._lanes = None; _E73i.shutdown()
+_c73h2 = PareCleaner(PareJudger(PareLearner(), {'never': [], 'efis_params': {}}))
+_c73h2.game_mode = True
+_r73g = _ops73m.reclaim_transaction(_c73h2, 'full', ['ws', 'modified'], game=False)
+check('H3 游戏在途复检：传入 game=False 但 cleaner.game_mode=True 时 global/modified/standby 均零动作',
+      _r73g.get('freed') == 0 and _r73g.get('global_rounds') == 0 and not _r73g.get('records'))
+_c73h2.game_mode = False
+_wa73._old_es73, _wa73._old_pl73, _wa73._old_ms73 = _wa73.empty_standby, _wa73.purge_low_priority_standby, _wa73.get_memory_status
+try:
+    _wa73.empty_standby = lambda: False
+    _wa73.purge_low_priority_standby = lambda: True
+    _wa73.get_memory_status = lambda: {'avail': 8 << 30, 'pct': 40}
+    _r73l = _ops73m.reclaim_base(_c73h2, 'full', ['standby'], game=False)
+    _ops_l73 = [x.get('op') for x in _r73l.get('records') or []]
+finally:
+    _wa73.empty_standby, _wa73.purge_low_priority_standby, _wa73.get_memory_status = _wa73._old_es73, _wa73._old_pl73, _wa73._old_ms73
+_c73h2.game_mode = False
+check('H4 full/extreme base 仅授权 standby 且全量失败 → 回退低优先 standby_low',
+      _ops_l73 == ['standby', 'standby_low'] and _r73l.get('freed', 0) >= 0, str(_ops_l73))
+_c73r = PareCleaner(PareJudger(PareLearner(), {'never': [], 'efis_params': {}}))
+_c73r._mem_pri_set = {777}; _c73r._mem_pri_orig = {777: 5}
+_os73r, _oe73r = _wa73.set_memory_priority, _wa73.set_eco_qos
+_wa73.set_memory_priority = lambda pid, lvl: False; _wa73.set_eco_qos = lambda pid, on: True
+try:
+    _c73r._restore_priority(777)
+finally:
+    _wa73.set_memory_priority, _wa73.set_eco_qos = _os73r, _oe73r
+check('H5 优先级恢复失败不清账（保留原值 5，下轮重试；不把当前 1 误记原值）',
+      777 in _c73r._mem_pri_set and _c73r._mem_pri_orig.get(777) == 5)
 
 cnt = len(re.findall(r'^\s*check\(', open(__file__, encoding='utf-8').read(), re.MULTILINE))
 print(f"\n{'='*40}")

@@ -138,7 +138,7 @@ The statistics cycle length is always the configured value (60 s by default; T1/
 | S | 启动设置快照（带 `[启动]` 前缀） |
 | R / L / P | 回涨状态、学习状态、试探统计 |
 
-拦截原因用短码：core 系统核心进程、dir 系统目录概率不足、small 工作集太小、fg 刚切走、fgw 前台窗口、cool 失败冷却、io 磁盘活跃、low 价值不足、rb 回涨不足、lite/liteL3 轻量轮、game 游戏保护、self 程序自身、black 用户黑名单、cap 已设硬上限、cpu CPU 活跃、act 活动确认中、anchor/rebound 锚点/回弹抑制、timeout/api/gone/err 异常类、ws 工作集基线未填满、pre_* 执行前复检。完整清单见 log-schema.md。
+拦截原因用短码：core 系统核心进程、dir 系统目录概率不足、small 工作集太小、fg 刚切走、fgw 前台窗口、cool 失败冷却、io 磁盘活跃、low 价值不足、rb 回涨不足、game 游戏保护、self 程序自身、black 用户黑名单、cap 已设硬上限、cpu CPU 活跃、act 活动确认中、anchor/rebound 锚点/回弹抑制、timeout/api/gone/err 异常类、ws 工作集基线未填满、pre_* 执行前复检。完整清单见 log-schema.md。
 
 ### Log fields
 
@@ -153,7 +153,7 @@ High-frequency lines are encoded, and the first field identifies the type (see t
 | S | Startup settings snapshot (with the `[启动]` prefix) |
 | R / L / P | Refill state, learning state, probe statistics |
 
-Block reasons use short codes: core for system-critical processes, dir for insufficient system-directory probability, small for a working set below the floor, fg for recently switched away, fgw for the foreground window, cool for failure cooldown, io for active disk I/O, low for insufficient value, rb for insufficient refill, lite/liteL3 for lite rounds, game for game protection, self for MemWise itself, black for the user exclusion list, cap for an active working-set cap, cpu for active CPU, act for activity confirmation, anchor/rebound for anchor/rebound suppression, timeout/api/gone/err for failures, ws for an unfilled working-set baseline, and pre_* for pre-execution rechecks. See the log schema for the full list.
+Block reasons use short codes: core for system-critical processes, dir for insufficient system-directory probability, small for a working set below the floor, fg for recently switched away, fgw for the foreground window, cool for failure cooldown, io for active disk I/O, low for insufficient value, rb for insufficient refill, game for game protection, self for MemWise itself, black for the user exclusion list, cap for an active working-set cap, cpu for active CPU, act for activity confirmation, anchor/rebound for anchor/rebound suppression, timeout/api/gone/err for failures, ws for an unfilled working-set baseline, and pre_* for pre-execution rechecks. See the log schema for the full list.
 
 ### 界面实现口径
 

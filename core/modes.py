@@ -8,24 +8,24 @@ MODE_ABBR = {"n": "normal", "d": "deep", "f": "full", "e": "extreme"}
 
 @dataclass(frozen=True)
 class ModePolicy:
-    """模式清理哲学的唯一权威表（cleaner/engine/pressure/UI 均读它）。"""
+    """模式清理哲学的唯一权威表（cleaner/engine/pressure/ops/UI 均读它）。"""
     name: str
     target_cap: float          # 控制器目标上限；实际目标 = min(EFIS target_usage, cap)
     trigger_margin: float      # 提前量：pct > target - margin 即触发（保住目标线以下）
-    global_ws: bool            # 是否允许系统级 MemoryEmptyWorkingSets
-    global_cooldown_s: float   # 两次全局清空的最小间隔
+    target_cooldown_s: float   # 目标事务完成后到下次可提交的最小冷却（秒）
+    global_ws: bool            # 是否允许系统级 MemoryEmptyWorkingSets（仍需 ws+modified 授权）
     system_shell: bool         # 是否允许逐进程清系统壳层（normal 否；full/extreme 由全局覆盖）
     foreground_protect: bool   # 是否保护前台 PID 树（normal/deep 是；full/extreme 否）
     shell_interval_s: float    # 壳层逐进程清理的最小间隔（仅 deep/回退）
-    drag_guard: bool           # 鼠标左键拖拽时跳过全局/壳层（不是 idle）
+    drag_guard: bool           # 鼠标左键拖拽时跳过目标提交（不是 idle）
     ignore_operations: bool = False  # extreme 忽略 clean_operations 勾选
 
 
 MODE_POLICIES = {
-    "normal": ModePolicy("normal", 50.0, 0.0, False, 0.0, False, True, 0.0, True, False),
-    "deep":   ModePolicy("deep",   40.0, 0.0, False, 0.0, True,  True, 5.0, True, False),
-    "full":   ModePolicy("full",   30.0, 2.0, True,  6.0, True,  False, 2.0, True, False),
-    "extreme": ModePolicy("extreme", 20.0, 2.0, True, 3.0, True, False, 1.0, True, True),
+    "normal":  ModePolicy("normal",  50.0, 0.0, 30.0, False, False, True,  0.0, True, False),
+    "deep":    ModePolicy("deep",    40.0, 0.0, 3.0,  False, True,  True,  5.0, True, False),
+    "full":    ModePolicy("full",    30.0, 2.0, 6.0,  True,  True,  False, 2.0, True, False),
+    "extreme": ModePolicy("extreme", 20.0, 2.0, 3.0,  True,  True,  False, 1.0, True, True),
 }
 
 
