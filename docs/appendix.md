@@ -13,13 +13,13 @@ This file holds the technical appendices for the README. Each part stands alone,
 
 ### 执行顺序
 
-一次完整优化按三层推进。系统层按你勾选的操作依次执行：卷缓存冲刷、脏页写回、待机页回收、文件缓存钳制、注册表缓存清理；full/extreme 的系统级全局回收由 1 秒压力控制器负责（不再绑定 60 秒周期）。进程层对通过判定的进程调用 EmptyWorkingSet，只回收它们当前用不到的物理页；deep 额外逐进程清系统壳层（dwm 除外）；normal 不做全局/壳层，但统计周期（默认 60 秒）仍按勾选做系统缓存操作。深度层对确认可清的进程做一轮系统回收。
+一次完整优化按三层推进。系统层按你勾选的操作依次执行：卷缓存冲刷、脏页写回、待机页回收、文件缓存钳制、注册表缓存清理；full 的逐进程系统级后台回收与 extreme 的全面全局回收由 1 秒压力控制器负责（不再绑定 60 秒周期）。进程层对通过判定的进程调用 EmptyWorkingSet，只回收它们当前用不到的物理页；deep 额外逐进程清系统壳层后台组件，保护桌面、任务栏、自身与前台；normal 不做全局/壳层，但统计周期（默认 60 秒）仍按勾选做系统缓存操作。深度层对确认可清的进程做一轮系统回收。
 
 ### 守护节奏
 
 | 阶段 | 内容 |
 |---|---|
-| 压力控制（1 秒） | 跨模式持续运行：full 目标 30%（28% 触发）且 6 秒冷却到期时执行全局工作集回收；extreme 目标 20%（18% 触发）且 3 秒冷却更短；deep 只清系统壳层；normal 不做系统级。鼠标拖拽/游戏/手动优化时让位。 |
+| 压力控制（1 秒） | 跨模式持续运行：full 目标 30%（28% 触发）且 6 秒冷却到期时逐进程回收系统级后台工作集，保护桌面、任务栏、自身与前台；extreme 目标 20%（18% 触发）且 3 秒冷却更短，仍做全面全局回收；deep 只清系统壳层后台组件；normal 不做系统级。鼠标拖拽/游戏/手动优化时让位。 |
 | gap 段（8 到 20 秒） | 只做周期内批量系统操作：默认注册表缓存，内存高压时追加待机页与脏页写回；不碰进程。游戏模式整体乘 1.5，最长约 30 秒。 |
 | 收割段 | 按当前模式跑完整流程：进程闲置页、系统操作、深度聚合，以及 normal/deep 的收尾。 |
 
@@ -52,13 +52,13 @@ This file holds the technical appendices for the README. Each part stands alone,
 
 ### Execution order
 
-One complete pass moves through three layers. The system layer runs the operations you enabled in order: volume cache flushing, dirty-page write-back, standby purging, file-cache clamping and registry cache clearing; full/extreme system-level global reclaim is driven by the 1-second pressure controller (no longer bound to the 60-second cycle). The process layer calls EmptyWorkingSet on processes that passed the checks; deep additionally trims the system shell per process (excluding dwm); normal does no global/shell pass, while its stats cycle (60 s by default) still runs the selected system-cache operations. The deep layer runs one more systematic pass over confirmed candidates.
+One complete pass moves through three layers. The system layer runs the operations you enabled in order: volume cache flushing, dirty-page write-back, standby purging, file-cache clamping and registry cache clearing; full's per-process system-level background reclaim and extreme's comprehensive global reclaim are driven by the 1-second pressure controller (no longer bound to the 60-second cycle). The process layer calls EmptyWorkingSet on processes that passed the checks; deep additionally trims background system-shell components per process while protecting the desktop, taskbar, itself and the foreground; normal does no global/shell pass, while its stats cycle (60 s by default) still runs the selected system-cache operations. The deep layer runs one more systematic pass over confirmed candidates.
 
 ### Guard rhythm
 
 | Phase | Content |
 |---|---|
-| Pressure control (1 s) | Runs continuously across modes: full runs global working-set reclaim above its 28% trigger (30% target) once the 6 s cooldown expires; extreme uses an 18% trigger (20% target) and a 3 s cooldown; deep trims the system shell only; normal does no system-level work. Yields during mouse drag, games and manual optimization. |
+| Pressure control (1 s) | Runs continuously across modes: full runs per-process system-level background working-set reclaim above its 28% trigger (30% target) once the 6 s cooldown expires, protecting the desktop, taskbar, itself and the foreground; extreme uses an 18% trigger (20% target), a 3 s cooldown and comprehensive global reclaim; deep trims background system-shell components only; normal does no system-level work. Yields during mouse drag, games and manual optimization. |
 | Gap (8 to 20 s) | Batched system work inside the cycle only: registry caches by default, plus standby and dirty pages under high pressure; no process work. Game Mode multiplies it by 1.5, up to about 30 s. |
 | Harvest | The full pipeline in the current mode: process pages, system operations, deep aggregation, and the normal/deep wrap-up. |
 

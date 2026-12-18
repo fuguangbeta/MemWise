@@ -7,8 +7,8 @@ Layer 3: 深度聚合 (高压力时重复执行)
 import time, concurrent.futures, threading, os, functools
 from collections import deque
 from . import winapi
-from .learner import (is_protected_system, is_system_shell,
-                      _is_self_process, _is_self_path)
+from .learner import (is_protected_system, is_system_shell, is_ui_shell,
+                      HARD_CRITICAL, _is_self_process, _is_self_path)
 from .rebound import _key as _norm_ws_path
 from .judger import MIN_WS_BYTES, FULL_AGG  # 工作集下限与 full agg 下限的单一来源
 from .config import CLEAN_MODES
@@ -1527,7 +1527,7 @@ class PareCleaner:
         else:
             ops_filter = set(operations) if operations is not None else None
         run_ws = ops_filter is None or "ws" in ops_filter
-        # 手动优化/CLI：控制器不运行（或 _manual_run 跳过），由手动路径自己补一次全局回收；
+        # 手动优化/CLI：控制器不运行（或 _manual_run 跳过），由手动路径自己补一次系统级回收；
         # 60s 守护整轮不再做全局（core.pressure 独占）。
         if mode in ("full", "extreme") and self._manual_run and run_ws and not self.game_mode:
             try:
@@ -1665,13 +1665,37 @@ class PareCleaner:
         if _fa > _fb:
             self._stats_inc("deep_final_freed", _fa - _fb)
 
-    def reclaim_global(self, include_standby=True, include_low=True):
-        """忙时系统级回收：全局 WS + standby/low。供 full/extreme 压力控制器/manual/CLI 调用。
-        返回 (ok, freed_bytes)；freed 用 used 差（与 T1 netMB 同口径）。
+    def reclaim_global(self, include_standby=True, include_low=True, protect=True):
+        """忙时系统级回收：逐进程 WS（保护界面/前台/自身/硬关键）+ standby/low。
+        不再使用无法排除的 MemoryEmptyWorkingSets，避免把 DWM/Explorer/前台/自身工作集一并清冷。
+        供 full/extreme 压力控制器/manual/CLI 调用；返回 (ok, freed_bytes)。
         """
         _b = int(winapi.get_memory_used_bytes() or 0)
         _t0 = time.perf_counter()
-        _ok = winapi.empty_all_working_sets()
+        if not protect:
+            # extreme：保持全面清理语义，允许清空前台/界面/自身；仅此模式使用全局 API。
+            _ok = winapi.empty_all_working_sets()
+        else:
+            _procs = list(winapi.enum_processes())
+            _self = set(getattr(self.judger, "_self_pids", set()) or set())
+            _self.add(os.getpid())
+            _fg = winapi.get_foreground_pid()
+            _fgtree = self._foreground_tree(_procs, _fg)
+            _never = set(self.judger.cfg.get("never", []) or [])
+            _ok = False
+            for pid, name, _ppid in _procs:
+                if pid in (0, 4) or pid in _self or pid in _fgtree:
+                    continue
+                _nl = str(name or "").lower()
+                if _nl.endswith(".exe"):
+                    _nl = _nl[:-4]
+                if is_ui_shell(name) or _nl in HARD_CRITICAL or _nl in _never:
+                    continue
+                try:
+                    if winapi.empty_ws(pid):
+                        _ok = True
+                except Exception:
+                    continue
         _g_el = (time.perf_counter() - _t0) * 1000.0
         _g_a = int(winapi.get_memory_used_bytes() or 0)
         _g_freed = max(0, _b - _g_a)
@@ -1689,7 +1713,7 @@ class PareCleaner:
             self._stats_inc("standby")
         return bool(_ok), _total
 
-    def reclaim_shell(self, protect_foreground=True, include_dwm=False):
+    def reclaim_shell(self, protect_foreground=True, include_dwm=False, protect_ui=True):
         """逐进程清系统壳层（deep 主通道 / full-extreme 全局失败回退）。
         protect_foreground=True 时跳过前台 PID；include_dwm=False 时不动 dwm（deep 不打扰）。
         """
@@ -1700,10 +1724,14 @@ class PareCleaner:
         game_pids = getattr(self.judger, "_game_pid_set", set()) or set()
         self_pids = set(getattr(self.judger, "_self_pids", set()) or set())
         self_pids.add(os.getpid())
+        _procs = list(winapi.enum_processes())
+        _fg_tree = self._foreground_tree(_procs, winapi.get_foreground_pid()) if protect_foreground else set()
         _b = int(winapi.get_memory_used_bytes() or 0)
         ok_n = 0; try_n = 0; skip_n = 0
-        for pid, name, _ppid in winapi.enum_processes():
+        for pid, name, _ppid in _procs:
             if pid in (0, 4) or pid in self_pids or pid in game_pids:
+                continue
+            if (protect_ui and is_ui_shell(name)) or pid in _fg_tree:
                 continue
             if not is_system_shell(name, include_dwm=include_dwm):
                 continue
@@ -1729,6 +1757,23 @@ class PareCleaner:
         if _freed:
             self._stats_inc("freed_bytes", _freed)
         return _freed
+
+    @staticmethod
+    def _foreground_tree(procs, fg_pid):
+        """前台进程树（防只保护根 PID，渲染/GPU/子进程仍被清）。"""
+        if not fg_pid:
+            return set()
+        children = {}
+        for pid, _name, ppid in procs:
+            children.setdefault(ppid, set()).add(pid)
+        out = set(); stack = [fg_pid]
+        while stack:
+            pid = stack.pop()
+            if pid in out:
+                continue
+            out.add(pid)
+            stack.extend(children.get(pid, ()))
+        return out
 
     def _run_deep(self, snaps, learner, ops_filter, agg, run_ws, allow_layer3, deadline, pipeline_ctx):
         """deep 模式主体：normal 基础 + 强制深度聚合；系统壳层由控制器逐进程清（不全局）。"""

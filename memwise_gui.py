@@ -1544,6 +1544,13 @@ class MemWiseGUI:
         self._refresh_mem()
         self._start_mem_bar()   # 内存条独立 300ms 实时刷新（2026-11-20）
         self._setup_hotkey_and_tray()
+        # 任务栏最小化→恢复：Tk 原生恢复不经过 _present_window；首次 Map 跳过，之后在空闲时补一次重绘。
+        self._root_map_count = 0
+        self._restore_repaint_id = None
+        try:
+            self.root.bind("<Map>", self._on_root_map, add="+")
+        except Exception:
+            pass
         adm = "✓" if winapi.is_elevated() else "✗"
         self._log(_APP_TITLE + tr(" 启动· ") + tr("当前是否管理员权限:") + adm, priority=True)
         if not winapi.is_elevated():
@@ -1858,7 +1865,7 @@ class MemWiseGUI:
             # 已可见：只置前，绝不重建（防二次进入造成"清空"闪）
             if self.root.state() == "normal" and not self._minimized_to_tray:
                 try:
-                    self.root.lift()
+                    self._activate_main()
                 except Exception:
                     pass
                 return
@@ -1870,6 +1877,67 @@ class MemWiseGUI:
             self._present_window()
         except Exception as e:
             import sys; print(f"[MemWise] _show_window 异常: {e}", file=_ERR)
+
+    def _on_root_map(self, _event=None):
+        """任务栏恢复补绘：跳过首次启动映射；托盘恢复由 _presenting 接管。"""
+        try:
+            self._root_map_count = int(getattr(self, "_root_map_count", 0)) + 1
+            if self._root_map_count <= 1:
+                return
+            if getattr(self, "_presenting", False) or getattr(self, "_minimized_to_tray", False):
+                return
+            if self.root.state() != "normal":
+                return
+            _old = getattr(self, "_restore_repaint_id", None)
+            if _old is not None:
+                try:
+                    self.root.after_cancel(_old)
+                except Exception:
+                    pass
+            self._restore_repaint_id = self.root.after_idle(self._repaint_after_restore)
+        except Exception:
+            pass
+
+    def _repaint_after_restore(self):
+        """原生恢复后补一次轻量刷新，避免缓存/工作集被清后的黑色空帧。"""
+        self._restore_repaint_id = None
+        try:
+            if getattr(self, "_presenting", False) or not self.root.winfo_exists():
+                return
+            if self.root.state() != "normal":
+                return
+            self.root.update_idletasks()
+            self._refresh_mem(animate=False)
+            self._upd_stats(animate=False)
+            self.root.update()
+        except Exception:
+            pass
+
+    def _activate_main(self):
+        """显式恢复：强制前台 + 短暂 topmost 兜底；不长期置顶。"""
+        try:
+            self.root.lift()
+        except Exception:
+            pass
+        try:
+            _hwnd = int(self.root.winfo_id())
+            _um = ctypes.windll.user32
+            _um.BringWindowToTop(_hwnd)
+            _um.SetForegroundWindow(_hwnd)
+        except Exception:
+            pass
+        try:
+            self.root.attributes("-topmost", True)
+            self.root.after(120, self._release_topmost)
+        except Exception:
+            pass
+
+    def _release_topmost(self):
+        try:
+            if self.root.winfo_exists():
+                self.root.attributes("-topmost", False)
+        except Exception:
+            pass
 
     def _present_window(self):
         """统一呈现管线：隐藏态完成全部内容 → 单次映射（alpha 0）→ 同一回调启动淡入与图表入场。
@@ -1968,7 +2036,7 @@ class MemWiseGUI:
                         pass
             self._set_main_window_icon()   # wrapper 已存在；必须在 alpha 抬升前
             try:
-                self.root.lift()
+                self._activate_main()
             except Exception:
                 pass
             if payload:
@@ -2226,7 +2294,7 @@ class MemWiseGUI:
             "4. 内置崩溃监测，程序因意外崩溃后会自动尝试恢复\n"
             "5. 日志与图表按统计周期输出（默认 60 秒，可在设置中调整）\n"
             "⚠ 缓存类清理需要管理员权限，否则无法生效\n"
-            "⚠ full 忙时强压缩会清理前台工作集；需要流畅请用 deep/normal")
+            "⚠ full 忙时强压缩按内存压力持续回收系统缓存与后台工作集")
         self.btn_stop = ttk.Button(bf, text=tr("▶ 停止"), command=self._stop_daemon, state="disabled")
         self.btn_stop.pack(side="left", padx=(0,6))
         self._add_tip(self.btn_stop,
@@ -2241,7 +2309,7 @@ class MemWiseGUI:
             "3. 添加后该进程将被完全跳过\n"
             "⚠ 若不清楚目标程序的程序名，可在进程排行列表中查找\n"
             "⚠ 排除太多程序会明显降低释放效果\n"
-            "⚠ 硬关键系统进程始终受自动保护；full/extreme 的全局回收除外")
+            "⚠ 硬关键系统进程始终受自动保护；extreme 的全局回收不跳过排除名单")
         self.btn_set = ttk.Button(bf, text=tr("☰ 设置"), command=self._open_settings)
         self.btn_set.pack(side="left")
         self._add_tip(self.btn_set,
@@ -2287,9 +2355,9 @@ class MemWiseGUI:
             "1. 四模式摘要：\n"
             "  · normal — 安全日常：清用户后台进程闲置页；按勾选清系统缓存（待机/脏页/文件/卷/注册表）\n"
             "                      适合：日常使用，兼顾效果与流畅\n"
-            "  · deep — 增强清理：清 normal 的全部内容 + 系统壳层\n"
+            "  · deep — 增强清理：清 normal 的全部内容 + 系统壳层后台组件\n"
             "                  适合：内存偏紧，希望前台流畅\n"
-            "  · full — 强压缩：按勾选清系统缓存；清系统级全局工作集（含系统与自身）与前台工作集\n"
+            "  · full — 强压缩：按勾选清系统缓存；清系统级后台工作集（含系统）\n"
             "              适合：内存紧张，需要更彻底回收\n"
             "  · extreme — 全面清理：全部清理项生效；清系统缓存与系统级全局工作集（含前台、系统、自身与游戏进程）\n"
             "                       适合：只在意内存数字，接受卡顿的专家用户")
@@ -2720,7 +2788,7 @@ class MemWiseGUI:
         self._add_tip(cb_ews, "「释放内存工作集」\n"
                       "1. normal/deep：清理闲置进程页；系统项另由保护/壳层策略控制\n"
                       "2. full/extreme：持续系统级压力回收（含系统工作集）\n"
-                      "⚠ 忙时强压缩可能清理前台工作集，首次访问短暂变慢\n"
+            "⚠ extreme 忙时强压缩可能清理前台工作集，首次访问短暂变慢\n"
                       "⚠ 系统会自动按需调回，程序可正常继续使用")
         cb_sb = ttk.Checkbutton(ops_frame, text=tr("待机缓存清理"), variable=sb_var,
                                 command=lambda: toggle_op("standby", sb_var))

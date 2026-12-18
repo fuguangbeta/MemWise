@@ -3,8 +3,9 @@
 
 设计：
 - 1s 级闭环：不依赖 idle；只看内存是否超过模式目标、冷却、鼠标拖拽/游戏守卫；
-- full/extreme：全局 MemoryEmptyWorkingSets + standby/low；全局失败回退系统壳层逐进程；
-- deep：系统壳层逐进程（不全局），保护前台；normal：不碰系统项；
+- full：逐进程系统级后台回收（保护桌面/任务栏/自身/前台/硬关键）+ standby/low；失败回退壳层；
+- extreme：保持全面，MemoryEmptyWorkingSets + standby/low；
+- deep：系统壳层后台组件逐进程（保护界面/前台，不全局）；normal：不碰系统项；
 - 统计按 60s 窗口由 engine 汇总，控制器不写日志、不刷 UI。
 """
 import threading
@@ -107,7 +108,8 @@ class MemoryPressureController:
                 if now - self._last_global >= policy.global_cooldown_s:
                     _ok = False
                     try:
-                        _ok, _freed = self.cleaner.reclaim_global(include_standby=_allow_sb, include_low=_allow_sb)
+                        _ok, _freed = self.cleaner.reclaim_global(include_standby=_allow_sb, include_low=_allow_sb,
+                                                                  protect=(mode != "extreme"))
                     except Exception:
                         _ok, _freed = False, 0
                     self._last_global = now
@@ -117,7 +119,8 @@ class MemoryPressureController:
                         if now - self._last_shell >= policy.shell_interval_s:
                             try:
                                 self.cleaner.reclaim_shell(protect_foreground=policy.foreground_protect,
-                                                           include_dwm=True)
+                                                           include_dwm=True,
+                                                           protect_ui=(mode != "extreme"))
                             except Exception:
                                 pass
                             self._last_shell = now
@@ -127,7 +130,8 @@ class MemoryPressureController:
                 if now - self._last_shell >= policy.shell_interval_s:
                     try:
                         self.cleaner.reclaim_shell(protect_foreground=policy.foreground_protect,
-                                                   include_dwm=False)
+                                                   include_dwm=False,
+                                                   protect_ui=(mode != "extreme"))
                     except Exception:
                         pass
                     self._last_shell = now

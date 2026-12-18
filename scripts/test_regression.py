@@ -645,8 +645,8 @@ check("A3 judger._lock 存在", hasattr(_jl, "_lock"))
 # ── B1/B8/B9 双语键完备 ──
 from core.i18n import _EN as _EN_A
 for _k in ("  · normal — 安全日常：清用户后台进程闲置页；按勾选清系统缓存（待机/脏页/文件/卷/注册表）\n",
-           "  · deep — 增强清理：清 normal 的全部内容 + 系统壳层\n",
-           "  · full — 强压缩：按勾选清系统缓存；清系统级全局工作集（含系统与自身）与前台工作集\n",
+           "  · deep — 增强清理：清 normal 的全部内容 + 系统壳层后台组件\n",
+           "  · full — 强压缩：按勾选清系统缓存；清系统级后台工作集（含系统）\n",
            "                      适合：日常使用，兼顾效果与流畅\n",
            "                  适合：内存偏紧，希望前台流畅\n",
            "  · extreme — 全面清理：全部清理项生效；清系统缓存与系统级全局工作集（含前台、系统、自身与游戏进程）\n",
@@ -656,7 +656,7 @@ check("B8 是/否键", "是" in _EN_A and "否" in _EN_A)
 check("B9 守护异常键", "守护异常，详见下方错误信息" in _EN_A)
 # ── B1 翻译实证：补键后 tooltip 行完整英文无中文 ──
 set_language("en")
-_line_d = tr("  · deep — 增强清理：清 normal 的全部内容 + 系统壳层\n")
+_line_d = tr("  · deep — 增强清理：清 normal 的全部内容 + 系统壳层后台组件\n")
 check("B1 deep 行完整翻译", "Deep" in _line_d and "增强清理" not in _line_d and "系统" not in _line_d, _line_d[:40])
 set_language("zh_CN")
 # ── B10 kalman_r 遍历更新逻辑 ──
@@ -2930,7 +2930,7 @@ _W4b_j._self_pids = set()
 _W4b_c = _PC_W4b(_W4b_j)
 import core.winapi as _waW4b
 _orig_w4b = (_waW4b.enum_processes, _waW4b.get_process_path, _waW4b.empty_ws, _waW4b.get_memory_used_bytes)
-_waW4b.enum_processes = lambda: [(9100, 'explorer.exe', 0), (9101, 'explorer.exe', 0)]
+_waW4b.enum_processes = lambda: [(9100, 'dllhost.exe', 0), (9101, 'dllhost.exe', 0)]
 _waW4b.get_process_path = lambda pid: (r'd:\\app\\plain.exe' if pid == 9100 else r'd:\\app\\capped.exe')
 _waW4b.empty_ws = lambda pid: (_W4b_called.append(pid), True)[1]
 _waW4b.get_memory_used_bytes = lambda: 0
@@ -4816,10 +4816,12 @@ class _C63:
     _manual_run = False
     def __init__(self):
         self.calls = []
+        self.last_global_kw = {}
     def reclaim_global(self, **kw):
+        self.last_global_kw = kw
         self.calls.append("global"); return True, 1 << 20
-    def reclaim_shell(self, protect_foreground=True, include_dwm=False):
-        self.calls.append(("shell", bool(protect_foreground), bool(include_dwm))); return 0
+    def reclaim_shell(self, protect_foreground=True, include_dwm=False, protect_ui=True):
+        self.calls.append(("shell", bool(protect_foreground), bool(include_dwm), bool(protect_ui))); return 0
 
 class _E63:
     def __init__(self, target=35):
@@ -4836,6 +4838,7 @@ def _mk63(mode="full", target=35, ops=("ws",)):
 _c63, _p63 = _mk63("full", 35)
 _p63.tick(now=100.0, mem={"pct": 40}, mode="full", efis_target=35, game=False, dragging=False, manual=False)
 check("K10 full 超 30 触发全局（EFIS 35 被上限 30 钳制）", _c63.calls == ["global"], str(_c63.calls))
+check("K10a full 全局走受保护通道", _c63.last_global_kw.get("protect") is True, str(_c63.last_global_kw))
 _p63.tick(now=104.0, mem={"pct": 40}, mode="full", efis_target=35, game=False, dragging=False, manual=False)
 check("K10b full 全局冷却 6s 内不重复", _c63.calls == ["global"], str(_c63.calls))
 _p63.tick(now=106.0, mem={"pct": 40}, mode="full", efis_target=35, game=False, dragging=False, manual=False)
@@ -4846,11 +4849,12 @@ check("K10d 低于目标不动作", _c63.calls == [], str(_c63.calls))
 _c63, _p63 = _mk63("extreme", 35)
 _p63.tick(now=200.0, mem={"pct": 30}, mode="extreme", efis_target=35, game=False, dragging=False, manual=False)
 check("K11 extreme 上限 20 触发全局", _c63.calls == ["global"], str(_c63.calls))
+check("K11a extreme 全局仍全面清理（绕过界面/前台保护）", _c63.last_global_kw.get("protect") is False, str(_c63.last_global_kw))
 # deep：不全局；逐进程壳层，保护前台，不碰 dwm
 _c63, _p63 = _mk63("deep", 40)
 _p63.tick(now=300.0, mem={"pct": 45}, mode="deep", efis_target=40, game=False, dragging=False, manual=False)
 check("K12 deep 不全局、壳层保护前台且跳过 dwm",
-      _c63.calls == [("shell", True, False)], str(_c63.calls))
+      _c63.calls == [("shell", True, False, True)], str(_c63.calls))
 # normal：不系统级；无调用
 _c63, _p63 = _mk63("normal", 50)
 _p63.tick(now=400.0, mem={"pct": 60}, mode="normal", efis_target=50, game=False, dragging=False, manual=False)
@@ -4870,7 +4874,15 @@ class _C63F(_C63):
 _c63f = _C63F(); _p63f = MemoryPressureController(_c63f, None, _E63(30), {"clean_mode": "full", "clean_operations": ["ws"]})
 _p63f.tick(now=600.0, mem={"pct": 40}, mode="full", efis_target=30, game=False, dragging=False, manual=False)
 check("K15 全局失败回退壳层（全模式含 dwm）",
-      _c63f.calls == ["global-fail", ("shell", False, True)], str(_c63f.calls))
+      _c63f.calls == ["global-fail", ("shell", True, True, True)], str(_c63f.calls))
+class _C63E(_C63):
+    def reclaim_global(self, **kw):
+        self.calls.append(("global", bool(kw.get("protect", True)))); return True, 1 << 20
+    def reclaim_shell(self, protect_foreground=True, include_dwm=False, protect_ui=True):
+        self.calls.append(("shell", bool(protect_foreground), bool(include_dwm), bool(protect_ui))); return 0
+_c63e = _C63E(); _p63e = MemoryPressureController(_c63e, None, _E63(30), {"clean_mode": "extreme", "clean_operations": ["ws"]})
+_p63e.tick(now=700.0, mem={"pct": 30}, mode="extreme", efis_target=30, game=False, dragging=False, manual=False)
+check("K15b extreme 走全面全局通道", _c63e.calls == [("global", False)], str(_c63e.calls))
 # 60s 窗口统计
 check("K16 窗口统计 avg/min/max/above（reset）",
       _p63.window_stats(reset=False)["ticks"] == 3
@@ -5487,19 +5499,33 @@ try:
     _wa73.empty_standby = lambda: True
     _wa73.purge_low_priority_standby = lambda: True
     _wa73.get_memory_used_bytes = lambda: next(_seq73)
-    _ok73, _fr73 = _c73.reclaim_global()
+    _ok73, _fr73 = _c73.reclaim_global(protect=False)
 finally:
     (_wa73.empty_all_working_sets, _wa73.empty_standby,
      _wa73.purge_low_priority_standby, _wa73.get_memory_used_bytes) = _old73
-check("R1 reclaim_global 一次调用：全局/standby/low 均执行并计释放",
+check("R1 extreme 全局路径：全局/standby/low 均执行并计释放",
       _ok73 and _fr73 == 50 << 20 and _c73.stats["ws_global_rounds"] == 1
       and _c73.stats["ws_global_freed"] == 40 << 20 and _c73.stats["freed_bytes"] == 50 << 20
       and _c73.stats["standby"] == 1, str((_fr73, _c73.stats)))
+# 保护路径：逐进程清，界面壳层/前台树/自身/硬关键全部跳过；其余正常进程仍清
+_called73g = []
+_old73g = (_wa73.enum_processes, _wa73.empty_ws, _wa73.get_memory_used_bytes, _wa73.get_foreground_pid)
+try:
+    _wa73.enum_processes = lambda: [(100, "explorer.exe", 0), (101, "dllhost.exe", 0),
+                                   (102, "dwm.exe", 0), (103, "lsass.exe", 0),
+                                   (104, "app.exe", 0), (105, "app-child.exe", 104)]
+    _wa73.get_foreground_pid = lambda: 104
+    _wa73.get_memory_used_bytes = lambda: 0
+    _wa73.empty_ws = lambda pid: (_called73g.append(pid), True)[1]
+    _c73.reclaim_global()
+finally:
+    (_wa73.enum_processes, _wa73.empty_ws, _wa73.get_memory_used_bytes, _wa73.get_foreground_pid) = _old73g
+check("R1b full 保护路径：只清非界面/非前台/非硬关键进程", _called73g == [101], repr(_called73g))
 # 前台保护：deep/壳层通道可跳过前台；关闭保护则清
 _called73 = []
 _old73b = (_wa73.enum_processes, _wa73.get_process_path, _wa73.empty_ws,
             _wa73.get_memory_used_bytes, _wa73.get_foreground_pid)
-_wa73.enum_processes = lambda: [(100, "explorer.exe", 0)]
+_wa73.enum_processes = lambda: [(100, "dllhost.exe", 0), (101, "explorer.exe", 0), (102, "dwm.exe", 0)]
 _wa73.get_process_path = lambda pid: r"d:\app\explorer.exe"
 _wa73.empty_ws = lambda pid: (_called73.append(pid), True)[1]
 _wa73.get_memory_used_bytes = lambda: 0
@@ -5510,11 +5536,15 @@ try:
     _c73._game_pid_set = getattr(_j73, "_game_pid_set", set())
     _c73.reclaim_shell(protect_foreground=False, include_dwm=False)
     _unprotected73 = list(_called73)
+    _called73.clear()
+    _c73.reclaim_shell(protect_foreground=False, include_dwm=True, protect_ui=False)
+    _extreme73 = list(_called73)
 finally:
     (_wa73.enum_processes, _wa73.get_process_path, _wa73.empty_ws,
      _wa73.get_memory_used_bytes, _wa73.get_foreground_pid) = _old73b
-check("R2 deep 壳层保护前台（受保护时不调用，关闭后清）",
+check("R2 deep 壳层保护前台与界面壳层（关闭前台保护也不清 Explorer/DWM）",
       _protected73 == [] and _unprotected73 == [100], str((_protected73, _unprotected73)))
+check("R2b extreme 回退壳层仍可全面清（UI 保护可关闭）", _extreme73 == [100, 101, 102], repr(_extreme73))
 # 源码一致性：旧接口/旧空闲门/旧 sweep 清零；60s 报表与 B 行保留
 _src73e = open(os.path.join(_ROOT72, "core", "engine.py"), encoding="utf-8").read()
 _src73c = open(os.path.join(_ROOT72, "core", "cleaner.py"), encoding="utf-8").read()
@@ -5528,6 +5558,15 @@ check("R4 控制器 1s 闭环、无日志/无 UI/无 idle",
       "def tick" in _src73p and "reclaim_global" in _src73p and "reclaim_shell" in _src73p
       and "log_write" not in _src73p and "events.put" not in _src73p
       and "get_idle_seconds" not in _src73p)
+_g73r = open(os.path.join(_ROOT72, "memwise_gui.py"), encoding="utf-8").read()
+check("R5 恢复路径：Map 补绘 + 显式置前/短暂 topmost", all(x in _g73r for x in (
+    "self.root.bind(\"<Map>\", self._on_root_map", "def _on_root_map", "def _repaint_after_restore",
+    "def _activate_main", "SetForegroundWindow", "BringWindowToTop",
+    "attributes(\"-topmost\", True)", "after_idle(self._repaint_after_restore)")))
+from core.modes import MODE_POLICIES as _MP73
+check("R6 模式保护边界：normal/deep/full 保护前台，extreme 保持全面",
+      all(_MP73[m].foreground_protect for m in ("normal", "deep", "full"))
+      and not _MP73["extreme"].foreground_protect)
 check("R5 保留 60s T1/C/T1P/图表与 B 成绩单",
       "T1" in _src73e and "C|%d|%.1f" in _src73e and "T1P" in _src73e
       and "events.put(('chart', None))" in _src73e

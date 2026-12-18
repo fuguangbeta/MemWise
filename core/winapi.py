@@ -392,7 +392,7 @@ def empty_ws(pid):
 
 
 def empty_all_working_sets():
-    """MemoryEmptyWorkingSets：系统级全进程 WS 清空（full/extreme 忙时控制器调用）。"""
+    """MemoryEmptyWorkingSets：系统级全进程 WS 清空（仅 extreme 全面清理调用）。"""
     try:
         _try_enable_privilege("SeIncreaseQuotaPrivilege")
         _try_enable_privilege("SeProfileSingleProcessPrivilege")

@@ -32,15 +32,20 @@ HARD_CRITICAL = {
     "system", "system idle process", "registry", "smss", "csrss", "wininit",
     "winlogon", "services", "lsass", "secure system",
 }
-# 系统壳层：用户界面/搜索/输入等，可在 full/extreme 全局清，deep 仅逐进程；dwm 单列（deep 不碰）。
+# 系统壳层：UI_SHELL 永久保护；其余壳层由 deep/回退逐进程，extreme 全局可清。
 SYSTEM_SHELL = {
     "explorer", "dwm", "searchhost", "textinputhost", "ctfmon", "sihost",
     "taskhostw", "startmenuexperiencehost", "shellexperiencehost",
     "runtimebroker", "backgroundtaskhost", "dllhost",
 }
+# 界面关键壳层：桌面/任务栏/搜索/输入/开始菜单等可见 UI；任何模式的全局/壳层清理都不得清空。
+UI_SHELL = {
+    "explorer", "dwm", "searchhost", "textinputhost", "ctfmon", "sihost",
+    "taskhostw", "startmenuexperiencehost", "shellexperiencehost",
+}
 SYSTEM_COMPOSITOR = {"dwm"}
 SERVICE_HOSTS = {"svchost"}
-# 安全/系统支持组件：不参与壳层清理，normal/deep 保护；全局由 full/extreme 承担。
+# 安全/系统支持组件：不参与壳层清理，normal/deep 保护；full 逐进程、extreme 全局仍可回收。
 SYSTEM_SUPPORT = {
     "fontdrvhost", "securityhealthservice", "securityhealthsystray", "defender",
     "msmpeng", "nissrv", "conhost", "wmiprvse", "wudfhost", "audiodg",
@@ -71,6 +76,10 @@ def is_system_shell(name, include_dwm=True):
     if not include_dwm and n in SYSTEM_COMPOSITOR:
         return False
     return n in SYSTEM_SHELL
+
+def is_ui_shell(name):
+    """界面关键壳层；跨模式永久保护，不参与全局/壳层清空。"""
+    return _norm_sys_name(name) in UI_SHELL
 
 
 def is_protected_system(name):
