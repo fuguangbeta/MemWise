@@ -186,9 +186,8 @@ def cmd_optimize(args):
     cleaner._manual_run = True  # 手动优化：跳过自动化保守门，保留实时安全门（CPU/IO 活跃）
     try:
         freed0 = cleaner.summary()['freed_mb']  # 释放量基线（标量总和口径）
-        from core.engine import _ops_with_combine   # combine 授权拼装与 GUI/引擎同源（防两处漂移）
-        _ops = _ops_with_combine(CFG.get("clean_operations"))
-        result = cleaner.optimize(snaps, learner, mode, operations=_ops)
+        result = cleaner.optimize(snaps, learner, mode, operations=CFG.get("clean_operations"),
+                                  combine_enabled=CFG.get("combine_enabled", True))
     finally:
         cleaner._manual_run = False
     stats = cleaner.summary()

@@ -13,81 +13,163 @@ This file holds the technical appendices for the README. Each part stands alone,
 
 ### 执行顺序
 
-一次完整优化按三层推进。系统层按你勾选的操作依次执行：卷缓存冲刷、脏页写回、待机页回收、文件缓存钳制、注册表缓存清理；full/extreme 的系统级全局回收由 1 秒压力控制器负责（不再绑定 60 秒周期）。进程层对通过判定的进程调用 EmptyWorkingSet，只回收它们当前用不到的物理页；deep 额外逐进程清系统壳层（dwm 除外）；normal 不做全局/壳层，但统计周期（默认 60 秒）仍按勾选做系统缓存操作。深度层对确认可清的进程做一轮系统回收。
+一次优化由进程主轮、基础覆盖与辅助 lane 组成；目标事务由独立的 1 秒压力控制器按条件提交。所有计入 `cycle_freed` 的内存操作由 Memory Gate（`cleaner._exec_lock`）串行；报告线程只读取窗口账本，不等待任何任务。
 
-### 守护节奏
-
-| 阶段 | 内容 |
-|---|---|
-| 压力控制（1 秒） | 跨模式持续运行：full 目标 30%（28% 触发）且 6 秒冷却到期时执行全局工作集回收；extreme 目标 20%（18% 触发）且 3 秒冷却更短；deep 只清系统壳层；normal 不做系统级。鼠标拖拽/游戏/手动优化时让位。 |
-| gap 段（8 到 20 秒） | 只做周期内批量系统操作：默认注册表缓存，内存高压时追加待机页与脏页写回；不碰进程。游戏模式整体乘 1.5，最长约 30 秒。 |
-| 收割段 | 按当前模式跑完整流程：进程闲置页、系统操作、深度聚合，以及 normal/deep 的收尾。 |
-
-**统计周期长度恒为设定值**（默认 60 秒，T1/C/T1P 与图表按此输出）；持续回收由 1 秒压力控制器独立运行，不受周期长度限制，也不再依赖用户空闲。回涨快时 full/extreme 模式在同一周期内追加一轮收割；normal/deep 尾段不再等空闲。紧急阈值触发时立即插入一次 full，不等下一轮。
-
-主进程意外退出后，看门狗会在数秒内重启并恢复崩溃前的守护状态；单实例互斥保证不会同时存在两个实例。
-
-### 日志字段
-
-高频行是编码行，首字段标识类型：
-
-| 首字段 | 含义 |
-|---|---|
-| T1 | 每周期一行：时间、模式、内存、可用、耗时、整理进程、失败、试探、优化量、压力值、深度聚合、采样、模式专属尾段（full/extreme 为 G 全局段）、拦截原因、前台进程与未变时长 |
-| C | 每周期一行：本轮清理汇总、系统操作分项、释放最多的进程、拦截原因、内存与可用、效率五维原始值 |
-| O | full 轮的系统操作明细：次数、合计释放、末次释放、耗时 |
-| S | 启动时的设置快照 |
-| B | 每周期忙时成绩单（默认 60 秒）：目标、均值/最小/最大占用、超目标 tick/总 tick、全局轮数、壳层轮数、守卫跳过、控制器 CPU |
-| R / L / P | 回涨状态、学习状态、试探统计 |
-
-拦截原因用短码：core 系统核心进程、dir 系统目录概率不足、small 工作集太小、fg 刚切走、cool 失败冷却、io 磁盘活跃、rb 回涨不足。
-
-### 界面实现口径
-
-日志区每条消息固定占一个图标位，图标统一使用程序自绘的默认图标，正文原样保留。面板按组写入：组内完整显示，组与组之间按 7 行判定，新组放不下就先清旧内容，这也是它只显示"最近一组"的原因。
-
-进程排行打开时即时采集一次，之后每 10 秒刷新；守护运行中直接复用守护线程的快照，不产生额外采样开销。图表与日志、统计栏同源，都用同一个释放累加器按轮次做差值，所以三处数字始终一致。
-
-工作集上限作用于物理占用而非提交内存，规则最多 32 条；系统目录下的进程不允许设置。
+- **窗口起点**：读取当前模式与操作、抓取快照、同步游戏状态并检查紧急条件；提交进程主轮；提交 IO lane（volume→filecache，已授权且非游戏）；提交 Combine lane（仅 full/extreme、非游戏且通过节流）。主轮完成后立即提交基础覆盖。
+- **进程主轮（process lane）**：L2 判定/试探/清理 → L3 深度聚合（normal 按 `layer3_agg_gate` 与压力触发；deep、full、extreme 每轮执行；`ws` 未授权时进程域零动作，extreme 恒授权）→ full/extreme 回弹二轮（最多 40 个候选）。只做进程，不做系统操作。
+- **基础覆盖（main 后）**：normal/deep 在 Memory lane 依次执行 self→modified→standby（全量失败回退低优先）→registry；full/extreme 先在 Memory lane 执行 self→registry，再在 reclaim lane 执行 modified→standby（失败回退低优先）。游戏模式下只做 self→低优先待机页→registry。
+- **目标事务（主轮与基础均无挂起后，由 1 秒控制器单飞提交）**：full/extreme 在 reclaim lane 执行 global（`ws` 与 `modified` 同时授权）→失败回退壳层→modified→standby；normal/deep 在 memory lane 执行 modified→standby，deep 可在 modified 前逐进程清壳层（`ws` 与 `modified` 同时授权、距上次壳层完成 ≥5 秒、保护前台、跳过 dwm）。normal/deep 不执行 global。提交时置 target 在途标记、回调结束后清除；完成后记录完成时点并计算冷却与低产退避；报告前静默期、游戏、手动优化与鼠标拖拽期间不提交。
+- **辅助 lane**：IO（volume→filecache）与 Combine 不持 Memory Gate、不计入 `cycle_freed`；Combine 仅 full/extreme（full 遵守 `combine_enabled`，extreme 强制），按模式最小间隔与无收益/慢调用退避；二者记录进入 O 行，并通过可用内存变化反映在 `netMB`。
+- **紧急清理**：见「游戏与紧急」。
+- **手动优化**：见「手动优化」。
 
 ### Execution order
 
-One complete pass moves through three layers. The system layer runs the operations you enabled in order: volume cache flushing, dirty-page write-back, standby purging, file-cache clamping and registry cache clearing; full/extreme system-level global reclaim is driven by the 1-second pressure controller (no longer bound to the 60-second cycle). The process layer calls EmptyWorkingSet on processes that passed the checks; deep additionally trims the system shell per process (excluding dwm); normal does no global/shell pass, while its stats cycle (60 s by default) still runs the selected system-cache operations. The deep layer runs one more systematic pass over confirmed candidates.
+One complete pass consists of the process main round, base coverage and auxiliary lanes; target transactions are submitted by a separate 1-second pressure controller when its conditions are met. Every memory operation counted in `cycle_freed` is serialized by the Memory Gate (`cleaner._exec_lock`); the reporting thread only reads the window ledger and waits for no task.
+
+- **Window start**: read the current mode and operations, take a snapshot, synchronize game state and check the emergency condition; submit the process main round, the IO lane (volume→filecache, when authorised and not in a game) and the Combine lane (full/extreme only, not in a game and when its throttle allows). Base coverage is submitted immediately after the main round completes.
+- **Process main round (process lane)**: L2 classification/probe/trim → L3 deep aggregation (normal triggers by `layer3_agg_gate` and pressure; deep, full and extreme run it every round; when `ws` is not authorised the process domain does nothing, and extreme always authorises it) → the full/extreme rebound second pass (up to 40 candidates). Process work only, with no system operations.
+- **Base coverage (after main)**: normal/deep run self→modified→standby (falling back to low-priority standby if full standby fails)→registry on the memory lane; full/extreme run self→registry on the memory lane and then modified→standby on the reclaim lane (falling back to low-priority standby). In Game Mode only self→low-priority standby→registry runs.
+- **Target transaction (submitted single-flight by the 1-second controller once main and base have nothing pending)**: full/extreme run global (`ws` and `modified` both authorised)→shell fallback on failure→modified→standby on the reclaim lane; normal/deep run modified→standby on the memory lane, and deep may trim the shell per process before modified (both `ws` and `modified` authorised, at least 5 s since the last shell round, protecting the foreground and skipping dwm). normal/deep never run global. A target-in-flight marker is set on submission and cleared after the completion callback; on completion the controller records the completion time and derives cooldown and low-yield backoff. It does not submit during the pre-report quiet period, in a game, during manual optimization or while the mouse is dragging.
+- **Auxiliary lanes**: IO (volume→filecache) and Combine hold no Memory Gate and do not count toward `cycle_freed`; Combine runs only in full/extreme (full honours `combine_enabled`, extreme forces it), with a per-mode minimum interval and no-gain/slow-call backoff. Both appear in the O line and affect `netMB` through the available-memory change.
+- **Emergency cleanup**: see Game Mode and emergency.
+- **Manual optimization**: see Manual optimization.
+
+### 守护节奏
+
+| 节拍 | 内容 |
+|---|---|
+| 压力控制（1 秒） | 采样占用、更新 B 窗口与触发线；full/extreme 超过目标减 2 个百分点、normal/deep 超过目标，且非游戏/手动/拖拽/报告前静默、冷却结束、目标合法、lane 空闲时提交目标事务。只做决策与提交，不直接调用内核清理。 |
+| 快照帧（full/extreme 2 秒；normal/deep 3 秒） | 抓取快照、检测游戏、处理紧急触发、执行快速重清（最多 5 个高回填进程，非阻塞获取 Memory Gate），并按 `gap_seconds` 的 8 到 20 秒自适应间隔提交 gap 进程轮（只做进程，不触发系统操作）。 |
+| 进程主轮 + 基础覆盖 | 窗口起点提交主轮；主轮完成后提交基础覆盖（normal/deep：self→modified→standby→registry；full/extreme：self→registry 后 modified→standby）。 |
+| 报告 tick（`interval`，默认 60 秒） | 固定节拍输出 T1/C/B/O 与图表并开启新窗口；不等待在途任务；未闭合窗口用 pending 标记，完成量计入后续窗口。 |
+| 手动优化 | 暂停守护调度与报告，等待 lane 收敛，独占 Memory Gate；进程 1/3 轮后执行一次系统事务；结束后开启新窗口。 |
+| 紧急清理 | 窗口起点或快照帧满足阈值且本窗口未触发、非手动时立即提交；full 进程参数加有限的系统操作；窗口标记后不学习。 |
+
+**统计周期长度恒为设定值**（默认 60 秒；T1/C/B/O 与图表按此输出）；周期长度不受内存波动影响。回涨快时不改写报告节拍，只收紧 gap 间隔并让目标事务在满足条件时更早提交。
+
+- 目标触发：有效目标 = `min(EFIS target_usage, 模式上限)`（normal 50 / deep 40 / full 30 / extreme 20）；full/extreme 在占用超过目标减 2 个百分点时触发，normal/deep 在超过目标时触发；鼠标拖拽、游戏、手动优化与报告前静默期间跳过。
+- 目标冷却从**完成时**开始：full 6 秒、extreme 3 秒、deep 3 秒、normal 30 秒；连续 2 次目标事务释放 <64MB 后按 ×2 退避，上限 60 秒；释放 ≥64MB 清零连续计数；切换模式时只重置目标模式的冷却与低产状态。目标是压力目标，不提供物理硬保证；实际占用可能因物理底面、系统回涨、冷却/静默/游戏跳过而高于目标。
+- gap 间隔：初始取 `gap_seconds`（8 到 20 秒）；回涨超过上轮进程释放的 35%（压力偏紧）或 60%（充裕）时减 4 秒；gap 轮每进程释放 >1.3× 上次时减 2 秒、<0.7× 时加 3 秒；始终钳在 8 到 20 秒。游戏不改变间隔。gap 轮只做进程清理（`internal_gap=True`，不改变 `_last_mode`，不做系统操作）。
+- 主进程意外退出后，看门狗会在数秒内重启并恢复崩溃前的守护状态；单实例互斥保证不会同时存在两个实例。
 
 ### Guard rhythm
 
 | Phase | Content |
 |---|---|
-| Pressure control (1 s) | Runs continuously across modes: full runs global working-set reclaim above its 28% trigger (30% target) once the 6 s cooldown expires; extreme uses an 18% trigger (20% target) and a 3 s cooldown; deep trims the system shell only; normal does no system-level work. Yields during mouse drag, games and manual optimization. |
-| Gap (8 to 20 s) | Batched system work inside the cycle only: registry caches by default, plus standby and dirty pages under high pressure; no process work. Game Mode multiplies it by 1.5, up to about 30 s. |
-| Harvest | The full pipeline in the current mode: process pages, system operations, deep aggregation, and the normal/deep wrap-up. |
+| Pressure control (1 s) | Samples usage, updates the B window and trigger line; submits a target transaction when full/extreme is above the target minus 2 points or normal/deep is above the target, and when not in a game, not manual, not dragging, outside the pre-report quiet period, after the cooldown, with target operations authorised and the lane idle. Decision and submission only; it calls no kernel cleanup directly. |
+| Snapshot frame (full/extreme 2 s; normal/deep 3 s) | Takes a snapshot, detects games, handles the emergency trigger and runs fast retrims (up to 5 high-refill processes, acquiring the Memory Gate non-blockingly); submits a gap process round at the adaptive `gap_seconds` interval of 8 to 20 seconds (process work only, no system operations). |
+| Main round + base coverage | Submits the main round at window start and base coverage after the main round (normal/deep: self→modified→standby→registry; full/extreme: self→registry, then modified→standby). |
+| Report tick (`interval`, 60 s default) | Emits T1/C/B/O and the chart on the fixed beat and starts a new window; waits for no in-flight task; an unclosed window is marked pending and its completed work counts in a later window. |
+| Manual optimization | Pauses guard scheduling and reporting, waits for lanes to drain and holds the Memory Gate exclusively; runs 1 or 3 process rounds followed by one system transaction; starts a new window afterwards. |
+| Emergency cleanup | Submitted immediately at window start or a snapshot frame when the threshold is met, the window has not triggered it and manual work is not running; full process parameters plus limited system work; the window is marked and excluded from learning. |
 
-The statistics cycle length is always the configured value (60 s by default; T1/C/T1P and the chart follow it). Continuous reclaim is driven by the 1-second pressure controller independently of the cycle and no longer depends on user idle. Fast refill still adds an in-cycle harvest; normal/deep wrap-ups no longer wait for idle. An emergency threshold inserts an immediate full pass instead of waiting.
+The statistics cycle length is always the configured value (60 s by default; T1/C/B/O and the chart follow it); the cycle length is unaffected by memory fluctuations. Fast refill does not rewrite the report beat: it only tightens the gap interval and lets target transactions submit earlier when their conditions are met.
 
-If the main process exits unexpectedly the watchdog restarts it within seconds and restores the previous Guard state; a single-instance mutex prevents duplicates.
+- Target trigger: effective target = `min(EFIS target_usage, mode cap)` (normal 50 / deep 40 / full 30 / extreme 20); full/extreme trigger above the target minus 2 points, normal/deep above the target; skipped during mouse drag, games, manual optimization and the pre-report quiet period.
+- The target cooldown starts at **completion**: full 6 s, extreme 3 s, deep 3 s, normal 30 s. After two consecutive target transactions each releasing <64MB, the cooldown backs off by ×2 up to 60 s; releasing ≥64MB resets the streak; switching modes resets only the new mode's cooldown and low-yield state. A target is a pressure goal, not a physical guarantee: the physical floor, system refill, cooldown/quiet periods and game skips can leave usage above it.
+- Gap interval: starts from `gap_seconds` (8 to 20 s); refill above 35% (tighter pressure) or 60% (ample) of the last process release subtracts 4 s; a gap round whose per-process release is >1.3× the previous one subtracts 2 s, and <0.7× adds 3 s; it always stays within 8 to 20 s. A game does not change the interval. A gap round does process work only (`internal_gap=True`, leaving `_last_mode` unchanged and running no system operations).
+- If the main process exits unexpectedly the watchdog restarts it within seconds and restores the previous Guard state; a single-instance mutex prevents duplicates.
+
+### 窗口、lane 与闭合
+
+- 六个单飞 lane：process（主轮/gap 轮/快速重清）、memory（Memory 基础/目标）、reclaim（Reclaim 目标/基础）、io（volume→filecache）、combine（页合并）、emergency（紧急）。提交不阻塞调用方；忙时调用方不排队；目标事务由控制器单飞请求，不排队堆积。
+- 窗口账本按完成时间归属：`proc`（进程主轮/gap 轮/快速重清）、`reclaim`（Reclaim 目标与基础）、`mem`（Memory 目标与基础）、`emergency` 计入 `cycle_freed`；`io` 与 `combine` 为辅助源，只进 O 与 `netMB`。手动优化结果独立返回，不进入账本与周期统计。
+- Memory Gate：`cleaner._exec_lock` 串行所有计入释放的内存操作（主轮/gap/快速重清、目标、基础、手动、紧急）；IO 与 Combine 不持锁；`TargetController` 只做采样、触发判断并请求引擎提交，不直接调用任何清理内核 API。
+- 报告窗口闭合条件：进程主轮与基础覆盖完成且无挂起；IO 与 Combine 完成；目标事务无在途（提交或回调未完成）；手动优化不在途；窗口内没有游戏、模式变更、操作变更、紧急清理、主轮截断（deferred）或故障；六个 lane 均空闲。T1 末列 `pending` 为 `-` 即闭合，否则列出未完成标记（main、base、game、mode_changed、ops_changed、emergency、deferred、fault、manual、target、io、comb、reclaim、mem、proc；`target` 覆盖目标事务提交/回调在途，`proc` 表示 process lane 仍在途，含主轮/gap 轮提交窗口）。
+- 学习只在闭合且非游戏的窗口进行：未闭合窗口与游戏窗口不计算效率分、不进入 ERIS/EFIS 学习，其完成量计入后续窗口。
+- 汇总行：pending 且本轮完成量为 0 时显示「本轮优化统计待定（清理仍在进行，完成量计入后续窗口） · 待完成：…」；闭合且真实完成量为 0 时显示 0.0MB、不计算百分比；pending 但完成量 >0 时照常显示本轮数值并追加待完成标记。
+- 图表：最新窗口 pending 且释放为 0 时标题为「本次优化 待定」，否则显示释放量；悬停对 pending 且释放为 0 的柱显示「释放 待定」并附「本轮清理尚未完成（完成量计入后续窗口）」；未闭合柱效率显示「未闭合，不计算效率」，游戏窗显示「游戏窗，不计算效率」。
+
+### Windows, lanes and closure
+
+- Six single-flight lanes: process (main/gap/fast retrim), memory (Memory base/target), reclaim (Reclaim target/base), io (volume→filecache), combine (page combining) and emergency. Submission never blocks the caller; callers do not queue when a lane is busy; the controller requests target transactions single-flight with no queue build-up.
+- The window ledger attributes work by completion time: `proc` (main/gap/fast retrim), `reclaim` (Reclaim target and base), `mem` (Memory target and base) and `emergency` count toward `cycle_freed`; `io` and `combine` are auxiliary and appear only in O and `netMB`. Manual results are returned separately and enter neither the ledger nor cycle statistics.
+- Memory Gate: `cleaner._exec_lock` serializes every memory operation counted toward release (main/gap/fast retrim, target, base, manual, emergency); IO and Combine hold no lock. `TargetController` only samples, decides and requests submission from the engine; it calls no cleanup kernel API directly.
+- A report window is closed when the process main round and base coverage are complete with nothing pending, IO and Combine are complete, no target transaction is in flight (submission or callback), manual work is not running, the window saw no game, mode change, operation change, emergency cleanup, main-round truncation (deferred) or fault, and all six lanes are idle. The final T1 field `pending` is `-` when closed; otherwise it lists the incomplete markers (main, base, game, mode_changed, ops_changed, emergency, deferred, fault, manual, target, io, comb, reclaim, mem, proc; `target` covers a target transaction in submission/callback, and `proc` means the process lane is in flight, including the main/gap submission window).
+- Learning happens only in closed, non-game windows: unclosed and game windows compute no efficiency score and do not feed ERIS/EFIS learning; their completed work counts in a later window.
+- Summary line: when pending and the window's completed volume is 0 it shows 「本轮优化统计待定（清理仍在进行，完成量计入后续窗口） · 待完成：…」; a closed window with a true zero shows 0.0MB and no percentage; a pending window with completed volume >0 shows the usual numbers plus the pending markers.
+- Chart: when the latest window is pending with zero release the title is 「本次优化 待定」, otherwise it shows the release; hovering a pending zero-release bar shows 「释放 待定」 plus 「本轮清理尚未完成（完成量计入后续窗口）」; an unclosed bar shows 「未闭合，不计算效率」 and a game window shows 「游戏窗，不计算效率」.
+
+### 游戏与紧急
+
+- 游戏模式：配置游戏进程名并检测到运行，或在主界面手动开启后启用；识别按进程名覆盖同名进程及进程树，启停实时生效；extreme 强制关闭且不检测游戏。启用期间：主轮与 gap 轮继续处理游戏之外的进程；目标事务不提交；IO、Combine 与 Reclaim/壳层事务跳过；Memory 基础只做 self（授权时）、低优先待机页（standby 授权时）与 registry（授权时）；gap 间隔不因游戏改变；守护运行中检测到游戏时，主界面手动优化跳过；游戏窗口不参与 ERIS/EFIS 学习。
+- 紧急清理：使用率 ≥ `emergency_threshold`（默认 80，50 到 99）或可用率 ≤ `emergency_abs_pct`（默认 0 关闭，上限 50）时触发；在窗口起点与快照帧检查，同一窗口只触发一次，手动优化期间不触发。进程按 full 参数与 full 参数组执行（`aggressiveness` 取当前压力，`deadline` 25 秒，允许 L3）；系统按 full 授权执行 self、modified→standby（全量失败回退低优先）、registry；游戏期间跳过 modified 与全量 standby，改做低优先待机页；不执行 global、IO、Combine。紧急窗口标记 `emergency`，不参与效率与调参学习；结果计入窗口账本（proc + emergency）。
+
+### Game Mode and emergency
+
+- Game Mode is enabled when a configured game process name is running, or when switched on manually in the main window; detection covers every process of the same name and the process tree, and takes effect in real time when a game starts or exits; extreme forces it off and never detects games. While enabled: the main round and gap rounds continue for processes outside the game; target transactions are not submitted; IO, Combine and Reclaim/shell transactions are skipped; the Memory base only runs self (when authorised), low-priority standby purge (when standby is authorised) and registry cache (when authorised); the gap interval is unchanged by a game; main-window manual optimization is skipped while Guard is running and a game is detected; game windows do not participate in ERIS/EFIS learning.
+- Emergency cleanup triggers when usage is ≥ `emergency_threshold` (80 by default, 50 to 99) or available memory is ≤ `emergency_abs_pct` (0 disables it, capped at 50); it is checked at window start and on snapshot frames, triggers at most once per window, and does not trigger during manual optimization. Processes run with full parameters and the full parameter group (`aggressiveness` from current pressure, a 25-second deadline, L3 allowed); system work follows full authorisation and runs self, modified→standby (falling back to low-priority standby) and registry; in a game, modified and full standby are skipped in favour of low-priority standby; global, IO and Combine are never run. An emergency window is marked `emergency`, is excluded from efficiency scoring and tuning, and its results count in the window ledger (proc + emergency).
+
+### 手动优化
+
+- 通道：未运行守护时，主界面「优化」与热键执行三轮进程清理（轮间 2 秒，每轮重新抓快照）后接一次系统事务；守护运行中执行一轮进程清理后接一次系统事务；CLI `optimize` 执行一轮进程清理后接一次系统事务。
+- 互斥与调度：手动开始即暂停守护调度、报告与目标提交，等待全部 lane 空闲后独占 Memory Gate；`_manual_run` 跳过保守门（前台冷却、连续确认、锚点、回弹）但保留实时安全门（CPU/IO、游戏、硬保护）；结束后守护开启新窗口。守护运行中检测到游戏时，GUI 跳过手动优化。
+- 系统事务（`ops.manual_round`，只执行一次）：normal/deep 为 Memory 基础（self→modified→standby→registry）加 IO（volume→filecache）；full/extreme 为 Memory 基础（self→registry）、Reclaim 事务（global→失败回退壳层→modified→standby）、IO 与 Combine（仅 full/extreme，遵守 `combine_enabled`/extreme 强制）。游戏期间跳过 Reclaim、IO、Combine 与 modified/全量 standby，Memory 基础只做 self、低优先待机页与 registry。
+- 结果独立：手动结果以 `opt_done` 事件返回（模式、释放、净下降、前后占用百分比、进程/试探列表），不写入周期账本，不计入 T1/C/B/O 的 `cycle_freed`；结束后重置 `_prev_stats`，若守护在运行则开启新窗口，避免把手动释放算进下一周期。
+
+### Manual optimization
+
+- Paths: with Guard off, Optimize and the global hotkey run three process rounds (2 seconds apart, re-snapshotting each round) followed by one system transaction; with Guard running they run one process round followed by one system transaction; the CLI `optimize` runs one process round followed by one system transaction.
+- Exclusion and scheduling: manual work immediately pauses guard scheduling, reporting and target submission, waits for all lanes to drain and then holds the Memory Gate exclusively; `_manual_run` bypasses conservative gates (foreground cooldown, consecutive confirmation, anchors, rebound) while keeping real-time safety gates (CPU/IO, games, hard protections); Guard, if running, starts a new window afterwards. The GUI skips manual optimization while Guard is running and a game is detected.
+- System transaction (`ops.manual_round`, executed once): normal/deep run the Memory base (self→modified→standby→registry) plus IO (volume→filecache); full/extreme run the Memory base (self→registry), a Reclaim transaction (global→shell fallback on failure→modified→standby), IO and Combine (full/extreme only, honouring `combine_enabled` and forced in extreme). During a game, Reclaim, IO, Combine, modified and full standby are skipped and the Memory base runs only self, low-priority standby purge and registry cache.
+- Independent results: manual results are returned through the `opt_done` event (mode, release, net drop, before/after usage, process/probe lists); they enter neither the cycle ledger nor the `cycle_freed` of T1/C/B/O, and `_prev_stats` is reset afterwards (with Guard running, a new window starts) so manual release is not counted in the next cycle.
+
+### 内存优先级
+
+- 每轮进程清理（L2）为符合条件且不在前台或保护名单中的进程设置内存提示：normal/deep 设置 `MemoryPriority=1`（VERY_LOW）并附加 EcoQoS；full/extreme 只设 `MemoryPriority=1`，同时撤销此前施加的 EcoQoS。条件：θ ≥ 0.3（full/extreme）或 0.5（normal/deep），且工作集 ≥ 50MB（full/extreme）或 100MB（normal/deep；均按内存规模缩放）。
+- 设置前读取当前 MemoryPriority 原值；条件不再满足、进入游戏/前台、纳入保护名单或进程退出时恢复读取到的原值（通常 5=NORMAL）；已退出 PID 只清簿记。`set_memory_priority` 只接受 1..5（1=VERY_LOW … 5=NORMAL），0 与 6 会被拒绝；设置后回读校验，失败不写缓存。K32 官方通道优先，失败回退 Nt 类 42（保留一次性语义）。
+
+### Memory priority
+
+- Each L2 process round sets memory hints for qualifying processes that are neither foreground nor protected: normal/deep set `MemoryPriority=1` (VERY_LOW) and add EcoQoS; full/extreme set `MemoryPriority=1` only and clear any EcoQoS previously applied. Qualification: θ ≥ 0.3 (full/extreme) or 0.5 (normal/deep), and working set ≥ 50MB (full/extreme) or 100MB (normal/deep; both scaled by machine memory).
+- The current MemoryPriority is read before lowering; the original value (normally 5=NORMAL) is restored when the condition no longer holds, on entering a game or the foreground, on entering a protection list or when the process exits; exited PIDs are dropped from bookkeeping. `set_memory_priority` accepts only 1..5 (1=VERY_LOW … 5=NORMAL) and rejects 0 and 6; it verifies the value by reading it back and does not cache a failure. The K32 channel is preferred, falling back to Nt class 42 (keeping its one-shot semantics).
+
+### 日志字段
+
+高频行是编码行，首字段标识类型（完整字段见 [日志规范](log-schema.md)）：
+
+| 首字段 | 含义 |
+|---|---|
+| T1 | 每报告窗口一行，26 列：时间、模式、游戏标记、内存/可用、耗时、清理/失败、试探、计入释放、压力、L3/深清、全局轮数、轮次/平均轮数、CPU 桶、快照、抑制、M 段、拦截原因、参数、前台、pending |
+| C | 每报告窗口一行，18 列：释放/净下降、系统操作计数、清理、试探、平均轮数、五类操作计数、top、原因、内存/可用、ERIS 总分/五维/原始值/有效维/K/校准样本 |
+| B | 每报告窗口一行，10 列：目标、均值/最小/最大、超目标/总 tick、目标事务的全局/壳层轮数、守卫跳过、控制器 CPU |
+| O | 系统操作一行：`source.op:次数,合计MB,末次MB,耗时S,成功[,前值MB][,页数,毫秒]`；无记录为 `O|-` |
+| S | 启动设置快照（带 `[启动]` 前缀） |
+| R / L / P | 回涨状态、学习状态、试探统计 |
+
+拦截原因用短码：core 系统核心进程、dir 系统目录概率不足、small 工作集太小、fg 刚切走、fgw 前台窗口、cool 失败冷却、io 磁盘活跃、low 价值不足、rb 回涨不足、lite/liteL3 轻量轮、game 游戏保护、self 程序自身、black 用户黑名单、cap 已设硬上限、cpu CPU 活跃、act 活动确认中、anchor/rebound 锚点/回弹抑制、timeout/api/gone/err 异常类、ws 工作集基线未填满、pre_* 执行前复检。完整清单见 log-schema.md。
 
 ### Log fields
 
-High-frequency lines are encoded, and the first field identifies the type:
+High-frequency lines are encoded, and the first field identifies the type (see the [log schema](log-schema.md) for full fields):
 
 | Field | Meaning |
 |---|---|
-| T1 | One line per cycle: time, mode, memory, availability, duration, trimmed processes, failures, probes, net release, pressure, deep aggregation, sampling, mode-specific tail (G global segment for full/extreme), block reasons, foreground process and how long it has been unchanged |
-| C | One line per cycle: cycle summary, per-operation system counts, top releasing processes, block reasons, memory and availability, five raw efficiency dimensions |
-| O | System operation detail for full rounds: call count, total release, last release, elapsed time |
-| S | Settings snapshot at startup |
-| B | Per-cycle busy report (60 s default): target, average/min/max usage, over-target ticks/total ticks, global rounds, shell rounds, guard skips, controller CPU |
+| T1 | One line per report window, 26 columns: time, mode, game tag, memory/availability, duration, trims/failures, probes, counted release, pressure, L3/deep work, global rounds, trim rounds/average, CPU buckets, snapshots, suppression, M segment, block reasons, parameters, foreground, pending |
+| C | One line per report window, 18 columns: release/net drop, system operation counts, trims, probes, average rounds, five operation counts, top processes, reasons, memory/availability, ERIS total/five dimensions/raw values/valid dimensions/K/calibration samples |
+| B | One line per report window, 10 columns: target, average/min/max, above-target/total ticks, global/shell rounds from target transactions, guard skips, controller CPU |
+| O | System operations: `source.op:count,total MB,last MB,seconds,success[,pre MB][,pages,ms]`; `O|-` when empty |
+| S | Startup settings snapshot (with the `[启动]` prefix) |
 | R / L / P | Refill state, learning state, probe statistics |
 
-Block reasons use short codes: core for system-critical processes, dir for insufficient system-directory probability, small for a working set below the floor, fg for recently switched away, cool for failure cooldown, io for active disk I/O, rb for insufficient refill.
+Block reasons use short codes: core for system-critical processes, dir for insufficient system-directory probability, small for a working set below the floor, fg for recently switched away, fgw for the foreground window, cool for failure cooldown, io for active disk I/O, low for insufficient value, rb for insufficient refill, lite/liteL3 for lite rounds, game for game protection, self for MemWise itself, black for the user exclusion list, cap for an active working-set cap, cpu for active CPU, act for activity confirmation, anchor/rebound for anchor/rebound suppression, timeout/api/gone/err for failures, ws for an unfilled working-set baseline, and pre_* for pre-execution rechecks. See the log schema for the full list.
+
+### 界面实现口径
+
+日志区每条消息固定占一个图标位，图标统一使用程序自绘的默认图标，正文原样保留。面板按组写入：组内完整显示，组与组之间按 7 行判定，新组放不下就先清旧内容，因此只显示最近一组。
+
+进程排行打开时即时采集一次，之后每 10 秒刷新；守护运行中直接复用守护线程的快照，不产生额外采样开销。图表、汇总与统计栏读取同一份窗口账本与 ERIS 结果：未闭合窗口按 pending 标记、不计算效率，游戏窗口不计算效率；效率只在闭合且非游戏的窗口产生。
+
+工作集上限作用于物理占用而非提交内存，规则最多 32 条；系统目录下的进程不允许设置；连续失败的规则降低重试频率。
 
 ### Interface internals
 
 Every log line reserves one icon slot; icons always use the program-drawn default icon and the text is kept as written. The panel writes in groups: a group appears in full, while the space between groups follows a seven-line rule, so a new group clears the old content first, which is why it shows only the most recent group.
 
-Process Ranking samples once on open and refreshes every 10 seconds; while Guard runs it reuses the daemon snapshots and adds no sampling cost. The chart shares the same release accumulator as the log and the statistics row, using per-cycle differences, so the three always agree.
+Process Ranking samples once on open and refreshes every 10 seconds; while Guard runs it reuses the daemon snapshots and adds no sampling cost. The chart, summary and statistics row read the same window ledger and ERIS results: unclosed windows are marked pending and compute no efficiency, game windows compute no efficiency, and efficiency exists only for closed, non-game windows.
 
-A working-set cap limits physical usage rather than commit memory, with up to 32 rules; processes under the system directory cannot be capped.
+A working-set cap limits physical usage rather than commit memory, with up to 32 rules; processes under the system directory cannot be capped; rules that keep failing retry less often.
 
 ---
 
@@ -98,67 +180,101 @@ A working-set cap limits physical usage rather than commit memory, with up to 32
 
 每个进程都有一份画像，记录它的释放历史、代价与稳定性。清理一个进程之前，程序会依次判断：先过硬保护，再看它最近是否活跃、是否刚被清理过、上次清理是否划算、这次大概能拿回多少。
 
-学习部分由三块组成。Thompson 采样给出「值得一试」的概率，随成功与失败更新；Kalman 滤波维护释放量的预测基线，用来判断结果是否符合预期；分层先验让新进程不必从零起步。是否清理由硬保护、价值底线与压力梯度共同决定——原先的「三棵策略树投票」已于 2026-12-10 删除：该层得分恒不否决（穷举与真实日志均 100% 通过），删除前后判定一致。
+学习部分由三块组成。Thompson 采样给出「值得一试」的概率，随成功与失败更新；Kalman 滤波维护释放量的预测基线，用来判断结果是否符合预期；分层先验让新进程不必从零起步。是否清理由硬保护、活动/IO/CPU、价值底线与压力共同决定；试探策略只在 `core/policy.py` 的 `ProbePolicy.should_probe` 中按信息价值、记忆空缺、资源约束与因果好奇计分。
 
-还有两个防抖机制。稳态锚点记录进程"清完又长回来"的自然基线，避免反复无效清理；回弹学习记录清理后的回填速度，回填快的进程被推迟。这两个机制在 deep 与 full 下不参与，因为这两个模式并不打算"省着清"。
+还有两个防抖机制。稳态锚点记录进程「清完又长回来」的自然基线，避免反复无效清理；回弹学习记录清理后的回填速度，回填快的进程被推迟。这两个机制在 deep、full 与 extreme 下不参与，因为这几个模式并不打算「省着清」；手动优化与高压让路时也跳过它们。
 
-EFIS 是参数自适应层，按本轮结果微调十二个阈值类参数，并受上下限约束：
+EFIS 是参数自适应层，维护十二个参数，受上下限约束，并按清理模式分组（状态文件 schema v5）：
 
 | 参数 | 默认 | 范围 | 作用 |
 |---|---|---|---|
-| deepen_theta | 0.60 | 0.30 到 0.80 | 进程深清档位的价值门槛 |
+| deepen_theta | 0.60 | 0.30 到 0.80 | 进程深清档位的价值门槛；超过门槛或大工作集进程执行满轮深清 |
 | layer3_agg_gate | 0.60 | 0.30 到 0.70 | normal 触发深度聚合的压力门槛 |
 | pid_kp / pid_kd | 0.60 / 0.10 | 0.45 到 2.00 / 0.05 到 0.35 | 压力调节器的比例与微分系数 |
-| target_usage | 60 | 30 到 65 | 调节器目标；模式默认 normal 50 / deep 40 / full 30 / extreme 20，full 下限 20 / extreme 15 |
+| target_usage | 60 | 30 到 65（full 下限 20、extreme 下限 15） | 调节器目标；模式默认 normal 50 / deep 40 / full 30 / extreme 20，实际目标按模式上限钳制 |
 | cooloff_base | 360 | 60 到 360 | 失败冷却基准秒数 |
 | learning_rate | 0.50 | 0.10 到 0.90 | 反馈学习率 |
 | composite_kalman_w | 0.30 | 0.10 到 0.50 | 预测与实测的合成权重 |
-| kalman_r | 5.0 | 1 到 20 | 观测噪声 |
+| kalman_r | 5.0 | 1 到 20 | 观测噪声；按模式初值下发并同步给学习器 |
 | anchor_margin | 0.15 | 0.05 到 0.30 | 稳态锚点抑制余量 |
 | cpu_gate / io_gate | 8.0 / 4.0 | 3 到 25 / 1 到 16 | 活跃门：CPU 占比与磁盘 MB/s |
 
+模式初始值（其余取默认）：normal 目标 50；deep 目标 40、cooloff 240、kalman_r 4.0、learning_rate 0.60、pid_kp 0.80、deepen_theta 0.50；full 目标 30、cooloff 180、kalman_r 3.0、learning_rate 0.70；extreme 目标 20、cooloff 60、kalman_r 2.0、learning_rate 0.85、pid_kp 0.90、pid_kd 0.15、cpu_gate 4.0、io_gate 2.0。每模式只调整有消费方的参数：normal 全部；deep 排除 `layer3_agg_gate` 与 `anchor_margin`；full/extreme 再排除 `deepen_theta`。游戏窗口清空评估窗口且不调参；评估每 5 轮一次、窗口满 5 轮才诊断；同一参数同向症状连续 2 次才走一步，最近 30 轮内不重复调整同一参数，反向症状按步长冻结较小者（`anchor_margin`、`cpu_gate`、`io_gate` 不参与冻结）；落盘后写回运行配置，并同步 PID 增益与 `kalman_r`。
+
+调参依据（诊断信号）：
+
+- `deepen_theta`：深清额外释放均值 <10MB×规模系数时上调（更少深清）；θ>0.6 的画像占比 <15% 且内存高于目标时下调（更多深清）。
+- `layer3_agg_gate`（仅 normal）：L3 触发率 <10% 且内存高于目标时下调（更易触发）；触发率 ≥90% 且 `deepen_extra / layer3_ran < 50MB×规模系数`（深度聚合收益不足，以 `deepen_extra` 衡量）时上调（更难触发）。
+- `pid_kp`：内存振幅 >10%，或压力强度波动 >0.2 且缺页/秒 >80 时下调；高于目标 5 个百分点以上且有成功清理时上调。`pid_kd`：振幅 >8% 时上调；振幅 <3% 且低于目标时下调。
+- `target_usage`：低于目标 10 个百分点以上时下调；高于目标 10 个百分点以上且有成功清理时上调。
+- `cooloff_base`：冷却计数 > 清理数×20% 时下调；重复失败 >max(清理数×5%, 2) 时上调。
+- `learning_rate`：振幅 >10%，或压力波动 >0.2 且缺页/秒 >80 时下调；振幅 <4%、低于目标、有清理且每进程释放 <60MB 时上调。
+- `composite_kalman_w`：每进程释放 <20MB 时下调；>100MB 时上调。
+- `anchor_margin`：有抑制且高于目标时下调（抑制更严）；无抑制且低于目标 5 个百分点以上时上调（抑制更宽）。
+- `cpu_gate` / `io_gate`：高于目标且清理进程数不足轮数时上调（放宽准入）；重复失败偏多时下调（收紧门槛）。
+- `kalman_r`：由模式初值与参数边界管理，并同步到学习器；诊断不直接改它。
+
 Each process carries a profile recording its release history, cost and stability. Before trimming a process, MemWise asks a series of questions. The hard protections come first, then whether the process has been active recently, whether it was trimmed moments ago, whether the last trim was worthwhile, and roughly how much this one would return.
 
-Learning has three parts. Thompson sampling yields the probability that a process is worth trying, updated by success and failure; a Kalman filter keeps a predicted baseline for release volume so results can be judged against expectation; and a hierarchical prior keeps new processes from starting at zero. Whether to clean is decided by hard protections, the value floor and pressure; the former three-tree vote was removed in December 2026 because its score could never reject a candidate (100% pass in both enumeration and the real log), so behaviour is unchanged.
+Learning has three parts. Thompson sampling yields the probability that a process is worth trying, updated by success and failure; a Kalman filter keeps a predicted baseline for release volume so results can be judged against expectation; and a hierarchical prior keeps new processes from starting at zero. Whether to clean is decided by hard protections, activity/IO/CPU, the value floor and pressure; the probe policy lives only in `ProbePolicy.should_probe` in `core/policy.py`, scoring information value, memory gaps, resource constraints and causal curiosity.
 
-Two damping mechanisms sit on top. A stable-state anchor records the natural baseline a process returns to after trimming, avoiding futile repetition; rebound learning records how quickly memory refills, deferring fast refillers. Neither participates in deep, full or extreme, since those modes are not trying to clean sparingly.
+Two damping mechanisms sit on top. A stable-state anchor records the natural baseline a process returns to after trimming, avoiding futile repetition; rebound learning records how quickly memory refills, deferring fast refillers. Neither participates in deep, full or extreme, since those modes are not trying to clean sparingly; manual optimization and high-pressure yielding skip them too.
 
-EFIS adjusts twelve threshold-type parameters from each cycle's outcome, within fixed bounds:
+EFIS is the parameter adaptation layer and maintains twelve threshold-type parameters within fixed bounds, grouped per cleaning mode (state schema v5):
 
 | Parameter | Default | Range | Purpose |
 |---|---|---|---|
-| deepen_theta | 0.60 | 0.30 to 0.80 | Value floor for deep per-process passes |
+| deepen_theta | 0.60 | 0.30 to 0.80 | Value floor for deep per-process passes; a process above it or with a large working set gets the full multi-pass deep trim |
 | layer3_agg_gate | 0.60 | 0.30 to 0.70 | Pressure gate for deep aggregation in normal |
 | pid_kp / pid_kd | 0.60 / 0.10 | 0.45 to 2.00 / 0.05 to 0.35 | Proportional and derivative gains |
-| target_usage | 60 | 30 to 65 | Controller target; mode defaults normal 50 / deep 40 / full 30 / extreme 20, with full floor 20 / extreme 15 |
+| target_usage | 60 | 30 to 65 (full floor 20, extreme floor 15) | Controller target; mode defaults normal 50 / deep 40 / full 30 / extreme 20, clamped to the mode cap at runtime |
 | cooloff_base | 360 | 60 to 360 | Base failure cooldown, seconds |
 | learning_rate | 0.50 | 0.10 to 0.90 | Feedback learning rate |
 | composite_kalman_w | 0.30 | 0.10 to 0.50 | Blend of prediction and measurement |
-| kalman_r | 5.0 | 1 to 20 | Observation noise |
+| kalman_r | 5.0 | 1 to 20 | Observation noise; initialised per mode and synchronised to the learner |
 | anchor_margin | 0.15 | 0.05 to 0.30 | Margin for stable-state suppression |
 | cpu_gate / io_gate | 8.0 / 4.0 | 3 to 25 / 1 to 16 | Activity gates: CPU share and disk MB/s |
+
+Mode initial values (the rest use defaults): normal target 50; deep target 40, cooloff 240, kalman_r 4.0, learning_rate 0.60, pid_kp 0.80, deepen_theta 0.50; full target 30, cooloff 180, kalman_r 3.0, learning_rate 0.70; extreme target 20, cooloff 60, kalman_r 2.0, learning_rate 0.85, pid_kp 0.90, pid_kd 0.15, cpu_gate 4.0, io_gate 2.0. Each mode tunes only parameters with a consumer: normal tunes all; deep excludes `layer3_agg_gate` and `anchor_margin`; full/extreme also exclude `deepen_theta`. Game windows clear the evaluation window and tune nothing; evaluation runs every 5 rounds and diagnoses once the window has 5 rounds; a parameter changes one step only after the same symptom appears twice in the same direction, does not change again within 30 rounds, and reverse conflicts freeze the smaller step (`anchor_margin`, `cpu_gate` and `io_gate` are exempt). After saving, the running configuration is updated and PID gains plus `kalman_r` are synchronised.
+
+Diagnosis evidence:
+
+- `deepen_theta`: raise (less deep trimming) when average deep extra release is <10MB × scale; lower (more deep trimming) when the share of profiles with θ>0.6 is <15% and memory is above target.
+- `layer3_agg_gate` (normal only): lower (easier to trigger) when L3 trigger rate is <10% and memory is above target; raise (harder to trigger) when the trigger rate is ≥90% and `deepen_extra / layer3_ran < 50MB × scale` (insufficient deep aggregation gain, measured by `deepen_extra`).
+- `pid_kp`: lower when memory amplitude is >10%, or pressure variation is >0.2 with page faults/second >80; raise when more than 5 points above target with successful trims. `pid_kd`: raise when amplitude is >8%; lower when amplitude is <3% and memory is below target.
+- `target_usage`: lower when memory is more than 10 points below target; raise when more than 10 points above target with successful trims.
+- `cooloff_base`: shorten when the cooldown count exceeds 20% of trims; lengthen when repeat failures exceed max(5% of trims, 2).
+- `learning_rate`: lower when amplitude >10% or variation >0.2 with page faults/second >80; raise when amplitude <4%, below target, with trims and <60MB released per process.
+- `composite_kalman_w`: lower when release per process is <20MB; raise when >100MB.
+- `anchor_margin`: lower (tighter suppression) when suppression occurs and memory is above target; raise (looser suppression) when suppression is zero and memory is more than 5 points below target.
+- `cpu_gate` / `io_gate`: raise (relax admission) when above target with fewer trims than rounds; lower (tighten the gate) when repeat failures are high.
+- `kalman_r`: managed by mode initial values and parameter bounds and synchronised to the learner; diagnosis does not change it directly.
 
 ---
 
 ### 效率评分 · *Efficiency Scoring*
 
-效率评分取五个维度、各维 0–140 分：**净优化量**（本轮内存净下降 ÷ 本轮总释放，衡量释放量里净留存下来的比例）、**优化代价**（进程清理释放量 ÷ 缺页代价，衡量划不划算）、**优化通畅**（整理成功 ÷ 尝试总数）、**试探命中**（试探合格 ÷ 试探总数）、**优化量**（本轮释放 ÷ 本机基线释放量）。各维原始值先取最近三轮的中位数平滑，再按**本机自标定后冻结的基线**换算：本机该维的 5%/25%/50%/75%/90% 分位分别对应 **20/35/50/65/80 分**，两端按斜率线性外推、上下限 0–140。因此 **50 分 = 本机该维常态中位**、**80 分 = 本机该维九成位**；效率值 = 有效维均分折算值 ÷ K × 100%，K 取自标定窗口自身的高分位——**100% 恒等于「本机典型高位」**，与机器型号、使用时段无关；某一维偏低时只要其他维更高，合计仍可过 100%。
+效率评分取五个维度、各维 0–140 分：**净优化量**（本轮内存净下降 ÷ 本轮总释放，衡量释放量里净留存下来的比例）、**优化代价**（进程清理释放量 ÷ 缺页代价，衡量划不划算）、**优化通畅**（整理成功 ÷ 尝试总数）、**试探命中**（试探合格 ÷ 试探总数）、**优化量**（本轮释放 ÷ 本机基线释放量）。各维原始值先取最近三轮的中位数平滑，再按**本机自标定后冻结的基线**换算：本机该维的 5%/25%/50%/75%/90% 分位分别对应 **20/35/50/65/80 分**，两端按斜率线性外推、上下限 0–140。因此 **50 分 = 本机该维常态中位**、**80 分 = 本机该维九成位**；效率值 = 有效维均分折算值 ÷ K × 100%，K 取标定窗口总分的高分位（p92）——**100% 恒等于「本机典型高位」**，与机器型号、使用时段无关；某一维偏低时只要其他维更高，合计仍可过 100%。无数据维记中性 50；只剩一维有效时改用该模式的声明维作为池（缺数据维按 50），单维不会独自决定总分。
 
 每种清理模式各有一套标尺与自校准数据（同一维度在各模式间的口径与量级差异很大，例如「优化代价」与「优化量」在四种模式里并不在同一水平），校准数据按模式分别积累、互不污染。
 
-**自标定基线（冻结后不再漂移）**：每台机器、每种清理模式在用满一段（跳过预热期约 200 轮、再积累约 300 轮）后，用**自己的分位**建立基线并**冻结**——因此同一个表现**永远得到同一个分数**，读数不随使用时段或当天做什么而变；标定期间先以出厂基准起步、随本机实测逐步收敛（不会出现极端读数），冻结后即稳定在本机水平。基线存放在 `memwise_eris_calib.json`：不随配置包导出（机器相关）、恢复默认时清除；删除该文件即重新自标定。**长期偏离自检**：若近 200 轮的读数中位与冻结时的期望值相差超过 15 个百分点（说明基线不再描述这台机器），自动重标一次并在日志诊断行留痕。**四种清理模式彼此独立**：各自持有刻度锚点、参与合成的维度、平滑窗口与冻结基线数据——切换模式不会把上一模式的数值带进新模式，也不会破坏另一个模式已积累的窗口（切换后的第一轮只提示"分析中"，从下一轮起用新模式自己的数据比较）。
+**自标定基线（冻结后不再漂移）**：每台机器、每种清理模式在跳过前 200 轮预热后，再积累 300 轮标定窗口，用**自己的分位**建立基线并**冻结**——因此同一个表现**永远得到同一个分数**，读数不随使用时段或当天做什么而变。标定期间基线先以出厂种子起步，随窗口实测逐步混合收敛（标定窗口前 30 轮仍用种子，30 到 150 轮线性掺入实测分位，150 轮后完全使用窗口实测），冻结瞬间不跳变。基线存放在 `memwise_eris_calib.json`（schema v6）：不随配置包导出（机器相关）、恢复默认时清除；删除该文件即重新自标定；旧版校准文件会先备份为 `.bak` 后忽略并重建。**长期偏离自检**：冻结时记录窗口总分中位对应的期望读数，之后近 200 轮总分中位与期望值相差超过 15 个百分点（说明基线不再描述这台机器）时，自动重标一次并在日志诊断行留痕。**四种清理模式彼此独立**：各自持有冻结基线、参与合成的维度、平滑窗口与上一轮判定基线——切换模式不会把上一模式的数值带进新模式，也不会破坏另一个模式已积累的窗口（切换后的第一轮只提示「分析中」，从下一轮起用新模式自己的数据比较）。平滑窗口文件为 `memwise_eris_ewma.json`（schema v9）；旧版文件先备份为 `.vN.bak` 后忽略重建。
 
-影响因素（词条）判定：效率上升时，在"本轮分数也上升"的维度中取分数最高者报正面词条；效率下降时，在"本轮分数也下降"的维度中取分数最低者报负面词条；两轮变化不足 1 个百分点显示"相对平稳"；同一维度的正反两面不会在相邻两轮接连出现，避免同一信息正着说反着说来回复读。连续三轮同向时追加"🔥持续改善"/"⚠持续下滑"标签（仅在 50–100% 区间内）。前 3 轮为收敛期，显示"影响因素分析中…"；效率 ≥100% 折点显示金色并标注"🚀效率超常"，≤50% 显示珊瑚红并标注"⚠效率较低"。鼠标悬浮可查看真实数值及当轮主导因素；图表区域下方标注平均效率与关键统计指标。
+未闭合窗口与游戏窗口不计算效率，也不进入标定或平滑；它们的完成量计入后续窗口。闭合窗口的 ERIS 结果同时写入 C 行与图表；C 行在未闭合时把效率总分与 K 记为 0、五维分/原始值/有效维/校准样本记为 `-`。
 
-A single unified freed-bytes accumulator feeds all displays. Per-cycle deltas are computed via cumulative differencing, keeping logs, the status bar, and the chart in lockstep. The X axis shows recent cycles (one bar per daemon cycle; the covered time span follows the adjustable cycle length).
+影响因素（词条）判定：效率上升时，在本轮分数也上升的维度中取分数最高者报正面词条；效率下降时，在本轮分数也下降的维度中取分数最低者报负面词条；两轮变化不足 1 个百分点显示「相对平稳」；同一维度的正反两面不会在相邻两轮接连出现，避免同一信息正着说反着说来回复读。连续三轮同向时追加「🔥持续改善」/「⚠持续下滑」标签（仅在 50–100% 区间内）。前 3 轮为收敛期，显示「影响因素分析中…」；效率 ≥100% 折点显示金色并标注「🚀效率超常」，≤50% 显示珊瑚红并标注「⚠效率较低」。鼠标悬浮可查看真实数值及当轮主导因素；图表区域下方标注平均效率与关键统计指标。
 
-The efficiency score spans five dimensions, each scored 0–140: **net optimization** (net memory drop ÷ total released this cycle — how much of what was freed stayed freed), **optimization cost** (process release ÷ page-fault cost — whether the round was worth it), **unobstructedness** (successful trims ÷ attempts), **probe hit rate** (qualified probes ÷ probes), and **optimization volume** (this cycle's release relative to this machine's baseline). Each raw value is first smoothed by a three-cycle median, then mapped against **this machine's own frozen baseline**, measured during self-calibration: the machine's 5th/25th/50th/75th/90th percentiles map to **20/35/50/65/80 points**, with linear tails clamped to 0–140. So **50 = this machine's normal median** and **80 = its 90th percentile**; the final score = the effective-dimension average ÷ K × 100%, where K is a high percentile of the calibration window itself — **100% always means this machine's typical high level**, independent of machine model or time of day. A weak dimension can be compensated by stronger ones; when only one dimension has data, the missing ones count as neutral 50 (a single dimension never decides the whole score alone).
+A single window ledger records counted and auxiliary sources by completion time: per-window release comes from counted sources (proc/reclaim/mem/emergency), while the net drop is measured from available memory at window start and end. The chart, summary and statistics row read the same ledger and ERIS results, keeping release numbers aligned; IO and Combine appear in O and the net drop but not in the release bars. The X axis shows recent report cycles (one bar per window; the covered time span follows the adjustable cycle length).
+
+The efficiency score spans five dimensions, each scored 0–140: **net optimization** (net memory drop ÷ total released this cycle — how much of what was freed stayed freed), **optimization cost** (process release ÷ page-fault cost — whether the round was worth it), **unobstructedness** (successful trims ÷ attempts), **probe hit rate** (qualified probes ÷ probes), and **optimization volume** (this cycle's release relative to this machine's baseline). Each raw value is first smoothed by a three-cycle median, then mapped against **this machine's own frozen baseline**, measured during self-calibration: the machine's 5th/25th/50th/75th/90th percentiles map to **20/35/50/65/80 points**, with linear tails clamped to 0–140. So **50 = this machine's normal median** and **80 = its 90th percentile**; the final score = the effective-dimension average ÷ K × 100%, where K is a high percentile of the calibration window itself (p92) — **100% always means this machine's typical high level**, independent of machine model or time of day. A weak dimension can be compensated by stronger ones; when only one dimension has data, the missing ones count as neutral 50 (a single dimension never decides the whole score alone).
 
 Each cleaning mode has its own baseline and calibration data (the same dimension's scale differs markedly between modes — optimization cost and optimization volume are not on the same level across the four modes), so calibration accumulates per mode without cross-contamination.
 
-Self-calibrated baseline (frozen, no drift) — after a mode has run enough cycles (skipping the about 200-cycle warm-up, then accumulating about 300 cycles), the program builds that mode's baseline from **this machine's own measured quantiles** and freezes it: the same behaviour **always** scores the same, unaffected by time of day or by what else you were doing. During calibration readings start from the factory baseline and converge to this machine's own measurements; no extreme readings appear, and the scale settles once frozen. The baseline lives in `memwise_eris_calib.json`: excluded from config packages (machine-specific) and cleared by factory reset — deleting that file triggers a fresh self-calibration. **Drift check**: if the median of the last 200 cycles deviates from the value recorded at freeze time by more than 15 points (the baseline no longer describes this machine), the program re-calibrates once and records it in the diagnostic log line. **The four cleaning modes are independent**: each keeps its own baseline, participating dimensions and smoothing windows. Switching modes never pulls one mode's values into another, and never discards what another mode has accumulated (the first cycle after a switch only reports "analysing", and comparisons resume from the next cycle).
+Self-calibrated baseline (frozen, no drift) — after skipping the first 200 warm-up rounds, each mode accumulates a 300-round calibration window and builds its baseline from **this machine's own measured quantiles**, then freezes it: the same behaviour **always** scores the same, unaffected by time of day or by what else you were doing. During calibration the baseline starts from factory seeds and blends in the window's measured quantiles (seeds only for the calibration window's first 30 rounds, linear blending from 30 to 150 rounds, and pure window measurements after 150), so there is no jump at freeze time. The baseline lives in `memwise_eris_calib.json` (schema v6): excluded from config packages (machine-specific) and cleared by factory reset — deleting that file triggers a fresh self-calibration; an old calibration file is backed up as `.bak` and ignored for a rebuild. **Drift check**: at freeze time the program records the expected reading for the window's median total score; if the median of the last 200 rounds deviates from that value by more than 15 points (the baseline no longer describes this machine), it re-calibrates once and records it in the diagnostic log line. **The four cleaning modes are independent**: each keeps its own frozen baseline, participating dimensions, smoothing window and previous-round baseline; switching modes never pulls one mode's values into another, and never discards what another mode has accumulated (the first cycle after a switch only reports 'analysing', and comparisons resume from the next cycle). The smoothing window file is `memwise_eris_ewma.json` (schema v9); an old file is backed up as `.vN.bak` and ignored for a rebuild.
 
-Factor wording: when efficiency rises, the highest-scoring dimension among those that also rose this round reports its positive word; when it falls, the lowest-scoring dimension among those that also fell reports its negative word; a change under 1 point shows "relatively steady"; the two sides of the same dimension never appear on adjacent rounds, so the same fact is not restated in reverse right after being reported. Three consecutive same-direction rounds append a 🔥 sustained-improvement / ⚠ sustained-decline tag (within the 50–100% band only). The first 3 rounds show "analysing factors…"; ≥100% marks gold dots with 🚀 exceptional efficiency, ≤50% coral-red dots with ⚠ lower efficiency. Hover tooltips reveal true values and the dominant factors; below the chart: average efficiency and key statistics.
+Unclosed windows and game windows compute no efficiency and feed neither calibration nor smoothing; their completed work counts in a later window. Closed windows write their ERIS result to the C line and the chart; on an unclosed window the C line records efficiency total and K as 0 and the five scores/raws/valid dimensions/calibration samples as `-`.
+
+Factor wording: when efficiency rises, the highest-scoring dimension among those that also rose this round reports its positive word; when it falls, the lowest-scoring dimension among those that also fell reports its negative word; a change under 1 point shows 'relatively steady'; the two sides of the same dimension never appear on adjacent rounds, so the same fact is not restated in reverse right after being reported. Three consecutive same-direction rounds append a 🔥 sustained-improvement / ⚠ sustained-decline tag (within the 50–100% band only). The first 3 rounds show 'analysing factors…'; ≥100% marks gold dots with 🚀 exceptional efficiency, ≤50% coral-red dots with ⚠ lower efficiency. Hover tooltips reveal true values and the dominant factors; below the chart: average efficiency and key statistics.
 
 ---
 
@@ -178,10 +294,17 @@ MemWise/
 │  ├─ memwise.log         运行日志（可轮转）
 │  ├─ memwise_crash.log   崩溃现场
 │  ├─ memwise_state.json  学习数据
+│  ├─ memwise_efis_state.json  调参参数组
+│  ├─ memwise_eris_ewma.json   效率平滑窗
+│  ├─ memwise_eris_calib.json  效率冻结基线（不随配置包）
 │  └─ import_export/      配置包导出、自动备份与待导入
 ├─ core/                  引擎实现
-│  ├─ engine.py           守护循环、轮次数据、日志
-│  ├─ cleaner.py          三层清理与模式分派
+│  ├─ engine.py           守护循环、固定报告 tick、窗口账本、ERIS 状态
+│  ├─ lanes.py            异步单飞 lane 与窗口账本
+│  ├─ ops.py              系统操作执行器（唯一系统原语入口）
+│  ├─ pressure.py         1 秒目标控制器（只决策与提交）
+│  ├─ modes.py            模式策略与目标上限
+│  ├─ cleaner.py          进程清理、Memory Gate 与组合判定
 │  ├─ judger.py           候选判定与安全门
 │  ├─ learner.py          画像、先验与学习
 │  ├─ policy.py           试探策略（ProbePolicy）

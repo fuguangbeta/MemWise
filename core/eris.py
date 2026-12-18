@@ -32,8 +32,8 @@ import math
 SMOOTH_N = 3          # 每维原始值的滚动中位窗口（压测量噪声）
 SCORE_FLOOR = 0.0     # 维度分下限
 SCORE_CAP = 140.0     # 维度分上限（超常溢出区）
-ERIS_STATE_V = 8      # 平滑窗文件 schema：8 = 按清理模式分桶（8 起结构未变，v9 沿用）
-CALIB_STATE_V = 5     # 校准文件 schema：5 = 冻结基线（每模式每维五点 + K）+ 标定窗口 + 漂移看护
+ERIS_STATE_V = 9      # 平滑窗 schema：9 = FW-2.0 固定报告窗/源账本口径（v8 旧口径不混用）
+CALIB_STATE_V = 6     # 校准文件 schema：6 = FW-2.0 冻结基线口径（v5 旧口径备份后重标）
                       # ≤4 = 旧"滚动分位/冻结表"语义（已废弃，加载时丢弃重建为种子）
 
 # ── 标定与映射参数 ──

@@ -308,7 +308,7 @@ class EfisController:
         if stats.get("mode") in MODE_TUNE_WHITELIST:
             self.set_mode(stats["mode"])
         # 游戏态冻结（2026-08-30）：游戏周期的统计被设计性抑制主导（系统级操作跳过/
-        # gap×1.5/试探禁用/仅非游戏进程可清），释放口径不具备调参归因意义——不进入
+        # 游戏期磁盘类/目标跳过、试探禁用、仅非游戏进程可清），释放口径不具备调参归因意义——不进入
         # 任何参数组的评估窗口，防止学习器与保护意图对抗（如锚点自平衡在游戏期收紧
         # 余量=游戏期清更狠）。翻转周期整周期隔离：清空窗口，游戏退出后从干净起点
         # 重新累积；进程画像/树权重等全局面照常学习（与隔离规格哲学一致）
@@ -351,7 +351,6 @@ class EfisController:
         deepen_extra = sum(s.get("deepen_extra", 0) for s in w)
         deepen_waste = (deepen_cnt > 0 and deepen_extra / max(deepen_cnt, 1) < DEEPEN_WASTE_BYTES * _scale())
         layer3_ran = sum(1 for s in w if s.get("layer3_ran"))
-        layer3_extra = sum(s.get("layer3_extra", 0) for s in w)
         cool_cnt = sum(s.get("cooldown_cnt", 0) for s in w)
         repeat_fail = sum(s.get("repeat_fail", 0) for s in w)
         theta_mean = sum(s.get("theta_mean", 0.3) for s in w) / n
@@ -370,7 +369,7 @@ class EfisController:
             # 仅 normal 模式寻优（deep/full 无条件执行 Layer3，调 gate 无消费方会空转）
             if layer3_ran < n * 0.1 and mem_avg > target:
                 results["layer3_agg_gate"] = -1
-            elif layer3_ran >= n * 0.9 and layer3_extra / max(layer3_ran, 1) < L3_GAIN_BYTES * _scale():
+            elif layer3_ran >= n * 0.9 and deepen_extra / max(layer3_ran, 1) < L3_GAIN_BYTES * _scale():
                 results["layer3_agg_gate"] = +1
         if mem_amp > 0.10 or (agg_change > 0.2 and pf_total / max(cycles_sec, 1) > 80):
             results["pid_kp"] = -1

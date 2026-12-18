@@ -7,6 +7,7 @@ Layer 3: 深度聚合 (高压力时重复执行)
 import time, concurrent.futures, threading, os, functools
 from collections import deque
 from . import winapi
+from . import ops as system_ops
 from .learner import (is_protected_system, is_system_shell,
                       _is_self_process, _is_self_path)
 from .rebound import _key as _norm_ws_path
@@ -71,7 +72,9 @@ class PareCleaner:
         self._manual_run = False  # 手动优化标志（_opt_worker 设置）：跳过自动化保守门，保留实时安全门
         self._low_pri_pids = set()
         self._mem_pri_set = set()  # 已设 MemoryPriority 的 PID（Nt 42 一次性特性：防重复无效调用）
-        self._pri_refresh_counter = 0
+        self._mem_pri_orig = {}    # {pid: 降低前读回的真实原值}（恢复用；通常 5=NORMAL）
+        self._fc_fail_streak = 0
+        self._fc_backoff_until = 0.0
         self._fast_track = {}  # {pid: create} 高回填率进程，gap-fill 期间快速重清（create 供身份复检）
         self._game_tree_mem = {}  # {pid: (create, miss)} 游戏树两轮记忆（2026-11-08）
         self._lock = threading.Lock()
@@ -80,29 +83,20 @@ class PareCleaner:
         self._probe_executor = concurrent.futures.ThreadPoolExecutor(max_workers=self._max_workers, thread_name_prefix="memwise-probe")
         self._trim_executor = concurrent.futures.ThreadPoolExecutor(max_workers=self._max_workers, thread_name_prefix="memwise-trim")
         self.stats = {
-            "standby": 0, "modified": 0, "filecache": 0,
+            "standby": 0, "modified": 0, "filecache": 0, "volume": 0, "registry": 0,
             "ws_trim": 0, "probe": 0,
             "skipped": 0, "failed_feedback": 0,
             "freed_bytes": 0,  # 新实例从 0 起（旧 prev_freed 依赖 hasattr(self,'stats') 恒 False，等价 0）
-            "shell_reclaim_rounds": 0, "shell_reclaim_ok": 0,
-            "shell_reclaim_skipped": 0, "shell_reclaim_failed": 0,
-            "ws_global_rounds": 0, "ws_global_ms": 0.0, "ws_global_freed": 0,
             "deepen_cnt": 0, "deepen_extra": 0,
             "trim_rounds": 0,   # 进程实际执行轮数累加（5.2：区分"名义趟数"与"实际趟数"）
-            "layer3_ran": 0, "layer3_extra": 0,
-            # 仅 full 收尾：不进入 UI 播报，供诊断/后续基准使用
-            "extra_harvests": 0, "final_sweep": 0, "full_rebound_cand": 0, "full_rebound_hits": 0, "combine_calls": 0, "combine_pages": 0, "combine_ms": 0,
-            "deep_final_freed": 0, "deep_final_sweep": 0,
-            "normal_final_sweep": 0, "normal_l3_extra": 0,
+            "layer3_ran": 0,
+            "full_rebound_cand": 0, "full_rebound_hits": 0,
         }
         self._info_msgs = []
         self._last_mode = None   # 最近一次 optimize 的**真实模式**（ERIS 按模式分桶取真值）；None ⇒
                                  # 尚未清理，ERIS 回退取配置模式（固定 "normal" 会把实际模式错记成
                                  # 模式标签与对应有效维规则都会失真——日志实测）
-        self._round_ops = {}        # 本轮各系统操作累计调用次数/释放量（P1-8 去重决策的数据来源）
-        self._round_time = {}       # 本轮各系统操作累计耗时（秒，2026-11-10 卡顿排查埋点）
-        self._lite = False          # F1 轻量轮（仅 _optimize_locked 内按本轮赋真；默认值兜底，
-                                    # 防 _combine_eligible/_final_consolidation 在首轮前被调用时 AttributeError）
+        self._lite = False          # 仅 MEMWISE_FULL_LITE 对照路径使用（默认 False）
         self._trim_partial = False  # P25 预算截断标记（同上，默认值兜底）
         self._last_partial_drop = 0  # 本轮因预算/卡死未提交的候选数（诊断，5.1）
         self._cycle_reasons = {}   # 本轮 can_trim 拦截原因计数（日志诊断用）
@@ -174,27 +168,6 @@ class PareCleaner:
         self._probe_executor.shutdown(wait=False)
         self._trim_executor.shutdown(wait=False)
 
-    # ── Layer 1: 系统级清理 ──
-
-    def clean_modified_pages(self):
-        ok = winapi.flush_modified_pages()
-        if ok:
-            self._stats_inc("modified")
-        return ok
-
-    def _flush_volume_cache(self):
-        ok = winapi.flush_volume_cache()
-        if ok:
-            self._stats_inc("volume")
-        return ok
-
-    def clean_deep_standby(self):
-        """深度多轮 Standby 清理 — 比单次释放更多"""
-        ok = winapi.empty_standby_deep()
-        if ok:
-            self._stats_inc("standby", 2)  # 多轮，计数加2
-        return ok
-
     def fast_retrim(self, pid, create=None, snap=None):
         """Fast trim for gap-fill; tracks release into freed_bytes.
         执行前复检（与 _trim_process 同款）：gap 期间用户可能切到该进程——低压前台拦截。
@@ -247,47 +220,15 @@ class PareCleaner:
             self._stats_inc("freed_bytes", freed)
         return 1
 
-    @staticmethod
-    def _layer1_ops(ops_filter):
-        """用户清理操作开关 → Layer1 内核操作集（键映射；None=全量）。
-        开关优先：用户取消勾选的操作绝不执行；ws 开关仍由控制器/进程清理读取，
-        此处只映射系统级操作；ws 开关由控制器/进程清理读取。"""
-        if ops_filter is None:
-            return None
-        use = set()
-        if "standby" in ops_filter:
-            use.add("standby"); use.add("standby_low")
-        if "modified" in ops_filter:
-            use.add("modified")
-        if "filecache" in ops_filter:
-            use.add("filecache"); use.add("filecache_ex")
-        if "volume" in ops_filter:
-            use.add("volume")
-        if "registry" in ops_filter:
-            use.add("registry")
-        return use
-
-    @staticmethod
-    def _final_ops(ops_filter):
-        """full 收尾的系统操作子集：只补低优先待机页。
-
-        收尾只补进程动作结束后新产生的低优先待机页（standby_low）。
-        """
-        m = PareCleaner._layer1_ops(ops_filter)
-        if m is None:
-            return {"standby_low"}
-        return {"standby_low"} if "standby_low" in m else set()
-
     def begin_cycle(self, mode):
         """守护周期开头：只重置周期标记/模式；重操作不再按 idle 择时。"""
         self._cycle_any_trim = False
         _mode = mode if mode in CLEAN_MODES else "normal"
         self._last_mode = _mode
-        self._cur_mode = _mode
-        self._in_cycle = True
 
     def end_cycle(self):
-        self._in_cycle = False
+        """守护停止时调用；当前无额外状态需清（保留钩子供生命周期显式结束）。"""
+        return None
 
     def _combine_base_interval(self):
         """该模式的 combine 基准间隔（秒）：extreme 45 / full 90 / 其他 900（常量见文件头）。
@@ -346,96 +287,6 @@ class PareCleaner:
             # 单次过慢（磁盘/系统繁忙）同样退避——原口径保留，起退点改为 NOGAIN_BACKOFF
             self._combine_backoff = min(_COMBINE_MAX_BACKOFF,
                                         max(_COMBINE_NOGAIN_BACKOFF, int(self._combine_backoff) * 2))
-
-    def _final_consolidation(self, ops_filter):
-        """full 的最后压实：按勾选清掉进程回填的 WS/待机，再合并页。
-
-        只在 full 分支、process 动作全部完成之后调用；normal/deep/gap/游戏不进入。
-        combine 与六项开关解耦，默认五项（filecache 关闭）同样执行。
-        不新增 UI/播报；仅累加内部统计。
-        """
-        if (self.game_mode and getattr(self, "_last_mode", None) != "extreme") or self._lite:
-            return
-        # combine 与六项开关解耦：full 即可；final 本身只执行用户授权的操作。
-        use = self._final_ops(ops_filter)
-        if use:
-            self._layer1_memreduct(full=True, ops=use, clean_self=False)
-            self._stats_inc("final_sweep")
-        if (ops_filter is None or "combine" in ops_filter) and self._combine_eligible():
-            ok, pages, ms, _status = winapi.combine_physical_memory()
-            self._stats_inc("combine_calls")
-            if pages > 0:
-                self._stats_inc("combine_pages", pages)
-            self._stats_inc("combine_ms", ms)
-            self._note_combine_result(ok, pages, ms)
-
-    def _layer1_memreduct(self, full=True, game_mode=False, ops=None, clean_self=True):
-        """系统级内核清理 — 无固定 sleep（filecache 驻留轮询 ≤0.8s 除外）
-        
-        ops        : 启用的操作集合，None=全部。内核键: filecache_ex, modified,
-                     standby, standby_low, volume, registry（"filecache" 是用户键，
-                     由 _layer1_ops 映射为 filecache_ex，本函数不直接消费）
-        game_mode  : 游戏模式时跳过文件缓存/卷冲刷/全量待机/脏页写回
-        full       : 兼容保留参数；忙时/全量语义由控制器与调用方决定
-        """
-        use = ops if ops is not None else {"filecache_ex","modified","standby","standby_low","volume","registry"}
-        # 逐操作测量释放量：每个系统操作前后各读一次，标量累加（>0 计入）——
-        # filecache 用 SystemCache 字节差（直接反映文件缓存缩减，不受其他进程分配干扰）；
-        # 其余操作无分项公开 API，沿用 avail 差（物理可用提升口径）
-        freed_total = 0
-        def _capture(fn, kind=None):
-            nonlocal freed_total
-            _ok, _f = self._capture_sys_op(fn, kind)
-            if _ok:
-                freed_total += _f
-            else:
-                # 失败必须留痕（2026-11-20 审查 4.2）：权限不足/接口不支持时开关看似有效
-                self._op_fail_note(kind or getattr(fn, "__name__", "?"))
-            return _ok
-        try:
-            if not game_mode and "filecache_ex" in use:
-                # filecache 统计口径（2026-08-14 审查）：有效实现 clear_system_file_cache_ex
-                # （查询→PeakSize 强制→恢复；MAXSIZE 版 SetSystemFileCacheSize 返回 0xC000009A
-                # 从未生效——原"filecache"分支调它导致开关有效但统计恒 0），统一在此带统计执行
-                if _capture(winapi.clear_system_file_cache_ex, "filecache"):
-                    if getattr(winapi, "LAST_FILE_CACHE_NOOP", False):
-                        # 缓存本就 ≤32MB：未执行清理，不计成功（2026-11-20 审查 4.1）
-                        self._op_fail_note("filecache（缓存≤32MB，无需清理）")
-                    else:
-                        self._stats_inc("filecache")
-            # 统计按 API 真实成功计数（权限不足时不再虚增）
-            # 游戏模式：只跳"会写盘/迫使重读盘"的操作（全量待机/脏页写回/文件缓存/卷冲刷/WS 全清），
-            # 保留低优先待机（standby_low）与注册表——实测 standby_low 属低感知操作，
-            # 游戏时清它只回收后台进程的低优先页，不会让游戏重新读盘（2026-11-09 复核）。
-            # 顺序：先卷冲刷，再清 modified/standby——避免 FlushFileBuffers 产生的
-            # 新脏页/待机页落在清扫之后（与 Mem Reduct 的系统级顺序对齐）。
-            if not game_mode and "volume" in use:
-                if _capture(winapi.flush_volume_cache):
-                    self._stats_inc("volume")
-                else:
-                    self._op_fail_note("volume")
-            if not game_mode and "modified" in use and _capture(winapi.flush_modified_pages):
-                self._stats_inc("modified")
-            if not game_mode and "standby" in use and _capture(winapi.empty_standby):
-                self._stats_inc("standby")
-            if "standby_low" in use and _capture(winapi.purge_low_priority_standby):
-                self._stats_inc("standby")
-            # registry：零磁盘的内核态操作；不再按 idle 门控。
-            if "registry" in use:
-                if _capture(winapi.clear_registry_cache):
-                    self._stats_inc("registry")
-                else:
-                    self._op_fail_note("registry")
-            # 清自身工作集（~0.2s，释放 MemWise 自身占用的几十 MB；高频路径可传 clean_self=False 关闭）
-            # P08：ops 为空（用户全部取消）时不得再做自清——“全部取消=什么都不做”是硬契约
-            if clean_self and (use or ops is None):
-                try: winapi.empty_ws(os.getpid())
-                except Exception: pass
-            if freed_total > 0:
-                self._stats_inc("freed_bytes", freed_total)
-            return True
-        except Exception:
-            return False
 
     # ── Layer 2: 进程级清理 ──
 
@@ -796,7 +647,7 @@ class PareCleaner:
         last_progress = time.time()
         while idx < n or inflight:
             # P25：总预算到点后停止提交新项（已提交任务自然跑完，结果丢弃）；
-            # 正常负载不会触达，只防大机器上的 harvest 链式超时。
+            # 正常负载不会触达，只防大机器上的长链清理拖住进程 lane。
             if deadline is not None and idx < n and time.time() >= deadline:
                 # 未提交项**不产出结果**（2026-11-11）。旧实现把它们标 None，调用方把 None
                 # 当"执行超时"⇒ timeout_count+1 + mark_failed，一次没跑过的进程白吃冷却。
@@ -857,9 +708,14 @@ class PareCleaner:
         self._cycle_reasons = {}
         self.judger.update_activity(snaps)
         self.judger.update_anchors(snaps)
+        self.sync_game_mode(snaps, getattr(self, "_last_mode", None) or "normal")
+
+    def sync_game_mode(self, snaps, mode=None):
+        """游戏模式实时启停与 PID 保护集刷新（engine 0.5s gap 快照与 L2 共用；单点规则）。"""
         # ── 检测游戏模式 ──
         # Extreme 模式哲学：不避让游戏，也不允许游戏模式；此处强制归零。
-        if getattr(self, "_last_mode", None) == "extreme":
+        _mode = mode if mode in CLEAN_MODES else (getattr(self, "_last_mode", None) or "normal")
+        if _mode == "extreme":
             self.game_mode = False
             self.judger.game_mode = False
             self.judger._game_pid_set.clear()
@@ -989,85 +845,81 @@ class PareCleaner:
             self._diag_supp = {}
         return out
 
+    def _restore_priority(self, pid, eco=True, mem=True):
+        """恢复该 PID 被本程序设置过的优先级/EcoQoS；memory 恢复真实原值（非固定 4）。"""
+        try:
+            if eco and pid in self._low_pri_pids:
+                if winapi.set_eco_qos(pid, False):
+                    self._low_pri_pids.discard(pid)
+        except Exception:
+            pass
+        try:
+            if mem and pid in self._mem_pri_set:
+                _orig = self._mem_pri_orig.get(pid, 5)
+                if winapi.set_memory_priority(pid, _orig if _orig in (1, 2, 3, 4, 5) else 5):
+                    self._mem_pri_set.discard(pid)
+                    self._mem_pri_orig.pop(pid, None)
+        except Exception:
+            pass
+
     def _l2_priority(self, snaps, learner):
-        """全局内存优先级 + EcoQoS（含游戏/前台恢复、30 tick 重评、退出 PID 清理）。"""
-        # ── 全局内存优先级 + EcoQoS ──
-        # 对高价值大进程（θ≥0.5 且 WS≥100MB）设 VERY_LOW 内存优先级 + EcoQoS——
-        # 只是提示 Windows 优先回收其页面，比 EmptyWorkingSet 更温和。
-        # 两类标记均"每进程仅设置一次不可恢复"（Nt 直通特性）：30 tick 重评清空
-        # 集合后重设，已设进程返回 ALREADY（幂等视为成功重建集合），新进程/新转
-        # 后台的进程借此获得首次设置机会
-        self._pri_refresh_counter += 1
-        if self._pri_refresh_counter >= 30:
-            self._low_pri_pids.clear()
-            self._mem_pri_set.clear()
-            self._pri_refresh_counter = 0
-        _all_games = self._get_user_game_procs()  # 循环外取一次（并集构建开销）
+        """全局内存优先级 + EcoQoS（含游戏/前台恢复与退出 PID 清理）。
+
+        2026-12-18 实验修正：MemoryPriority 只有 1..5 有效（0=ERROR_INVALID_PARAMETER，4=BELOW_NORMAL）；
+        降低用 1，恢复用 get_memory_priority 读到的真实原值（通常 5=NORMAL）；设置失败不记集合。
+        """
+        _all_games = self._get_user_game_procs()
+        never = self.judger.cfg.get("never", []) or []
+        game_pids = getattr(self.judger, "_game_pid_set", set()) or set()
+        _mode = getattr(self.judger, "_mode_guard", "normal")
+        _is_full = (_mode == "full")
+        # full 不设 EcoQoS；切到 full 时把历史 EcoQoS 撤销（K32 可撤；Nt 一次性机器无害）。
+        if _is_full:
+            for _pid in list(self._low_pri_pids):
+                try:
+                    winapi.set_eco_qos(_pid, False)
+                except Exception:
+                    pass
+                self._low_pri_pids.discard(_pid)
         for s in snaps:
-            # 游戏进程（含此前被降级的）：恢复默认优先级/EcoQoS，确保不被 OS 优先回收
-            # （双通道语义：K32 可用机器上恢复真实生效；K32 失效机器上 Nt 通道一次性，
-            # 对已设进程无效无害，对未设进程（名单跳过者）首次设 4 = 锁定默认——同为恢复意图）
-            if self.game_mode and hasattr(self.judger, '_game_pid_set') and s.pid in self.judger._game_pid_set:
-                if s.pid in self._low_pri_pids:
-                    try:
-                        winapi.set_eco_qos(s.pid, False)
-                        winapi.set_memory_priority(s.pid, 4)
-                    except Exception as _e:
-                        from core.engine import _swallow
-                        _swallow("l2_priority.game_restore", _e)
-                    self._low_pri_pids.discard(s.pid)
-                    # 2026-12-15（D6-L4.1）：恢复后同步清理“已设优先级”集合，
-                    # 否则游戏退出后该 PID 仍被视为已降级，后续恢复/重评延迟。
-                    self._mem_pri_set.discard(s.pid)
-                continue
-            if s.pid in self._low_pri_pids:
-                # full 模式：恢复已设置的 EcoQoS（K32 可撤销；Nt 一次性机器无效无害）——
-                # 存量压缩池解压释放，"使用中"进一步回落；恢复后不 continue，继续本轮回评
-                if getattr(self.judger, "_mode_guard", "normal") == "full":
-                    try:
-                        winapi.set_eco_qos(s.pid, False)
-                    except Exception as _e:
-                        from core.engine import _swallow
-                        _swallow("l2_priority.full_restore", _e)
-                    self._low_pri_pids.discard(s.pid)
-                else:
-                    continue
+            pid = s.pid
             name = s.name.lower()
-            if is_protected_system(name) or name in self.judger.cfg.get("never", []) or _is_self_process(s):
+            if pid in game_pids:
+                self._restore_priority(pid)
                 continue
-            # 游戏名单进程跳过 EcoQoS 降级：Nt PowerThrottling 实测每进程一经设置即不可撤销
-            # （二次设置恒 ALREADY_COMPLETE）——游戏运行时需保持默认节能状态，从源头避免被降级
-            if name in _all_games:
-                continue
-            # 前台进程: 保持默认节能状态（K32 可用机器上对"后台曾降级、现转前台"的进程立即
-            # 恢复，不等 30 tick 重评；K32 失效机器上对未设置进程无效果、对已设进程返回
-            # ALREADY 视为成功——跨机器语义均正确）；不入 _low_pri_pids——
-            # 入集合会被误判"已降级"而跳过后续重评，转后台后降级滞后数分钟
             if getattr(s, "fg", False):
-                winapi.set_eco_qos(s.pid, False)
+                self._restore_priority(pid)
+                continue
+            if is_protected_system(name) or name in never or _is_self_process(s) or name in _all_games:
+                self._restore_priority(pid)
                 continue
             theta = learner.thompson_score(name)
-            # EcoQoS + MemoryPriority 门槛梯度（A 方案，2026-08-14）：
-            # normal/deep：θ≥0.5 且 WS≥100MB 才设（压缩池效应 + Nt 一次性权衡）
-            # full：MemoryPriority 放宽到 θ≥0.3 且 WS≥50MB——低优先级页在系统压力下
-            #    自动先回收，回填页被动压制（零 PF 代价，比主动高频重清更优）；
-            #    EcoQoS 仍跳过（压缩池占"使用中"）且存量恢复见 _low_pri_pids 分支
-            _is_full = getattr(self.judger, "_mode_guard", "normal") == "full"
             _mp_thr = 0.3 if _is_full else 0.5
             _mp_ws = MP_WS_FULL if _is_full else MP_WS_NORMAL
-            if theta >= _mp_thr and s.ws >= _mp_ws:
-                if not _is_full:
-                    if winapi.set_eco_qos(s.pid, True):
-                        self._low_pri_pids.add(s.pid)
-                # 防重集合接线（2026-08-30 审查）：集合此前只写不读，full 模式每轮重复
-                # 调用一次性/幂等 API；30 tick 重评清集合后仍可再评（新进程/转后台照常）
-                if s.pid not in self._mem_pri_set and winapi.set_memory_priority(s.pid, 0):
-                    self._mem_pri_set.add(s.pid)
-        # 清除已退出的 PID
+            _qual = (theta >= _mp_thr and s.ws >= _mp_ws)
+            if not _qual:
+                self._restore_priority(pid)
+                continue
+            if not _is_full and pid not in self._low_pri_pids:
+                if winapi.set_eco_qos(pid, True):
+                    self._low_pri_pids.add(pid)
+            if pid not in self._mem_pri_set:
+                _orig = winapi.get_memory_priority(pid)
+                if _orig not in (1, 2, 3, 4, 5):
+                    _orig = 5
+                if winapi.set_memory_priority(pid, 1):
+                    self._mem_pri_set.add(pid)
+                    self._mem_pri_orig[pid] = int(_orig)
+        # 已退出 PID 清簿记（不尝试恢复不存在的进程）
         alive = {s.pid for s in snaps}
         self._low_pri_pids &= alive
-        self._mem_pri_set &= alive
-
+        dead = [pid for pid in list(self._mem_pri_set) if pid not in alive]
+        for pid in dead:
+            self._mem_pri_set.discard(pid)
+            self._mem_pri_orig.pop(pid, None)
+        for pid in list(self._mem_pri_orig):
+            if pid not in alive:
+                self._mem_pri_orig.pop(pid, None)
 
     def _l2_probe(self, probe_list, learner, deadline):
         """滑动窗口试探；超时记 probe_incomplete/skipped，返回 (snap, ok, freed)。"""
@@ -1200,19 +1052,14 @@ class PareCleaner:
     # ── Layer 3: 深度聚合 ──
 
     def _layer3_deep(self, snaps, learner, ops_filter=None, deadline=None):
-        # 入口判据必须覆盖 L3 实际会执行的全部系统操作（volume/filecache 在阶段 C 也会执行），
-        # 否则"只勾文件缓存/卷缓存"的用户在 L3 的额外一次被静默取消（2026-11-08 复核）。
-        # registry 不进 L3（L3 不实现 registry，由 L1/gap 负责）。
-        if ops_filter is not None and not ({"ws", "standby", "modified", "volume", "filecache"} & set(ops_filter)):
+        # FW-2.0：L3 只做进程深度聚合（阶段 D），系统操作已全部移交 core.ops 的独立 owner。
+        if ops_filter is not None and "ws" not in set(ops_filter):
             return
-        
-        mem_before_layer3 = winapi.get_memory_status()
         # 收益闸下限：内存充裕时用常量下限，占用达到阈值（高压/紧急/深度需求）时为 0 ⇒ 行为与旧版一致
         _mem_pct = int(getattr(self.judger, "_last_mem_pct", 50) or 50)
         _l3_floor = (2 << 20) if getattr(self.judger, "_mode_guard", "normal") == "full" else L3_RETRIM_GROWTH_FLOOR
         _l3_growth_floor = 0 if _mem_pct >= L3_RETRIM_PRESSURE_PCT else _l3_floor
         self._stats_inc("layer3_ran")
-        self._l3_system_ops(ops_filter, mem_before_layer3)
         # 开关优先：用户取消 ws 勾选时阶段 D 不得清理进程（阶段 A-C 系统操作仍按开关执行）
         if ops_filter is not None and "ws" not in ops_filter:
             return
@@ -1220,57 +1067,6 @@ class PareCleaner:
         _cands = self._l3_collect(snaps, learner, _l3_growth_floor)
         if _cands:
             self._l3_submit(_cands, learner, deadline)
-
-    def _l3_system_ops(self, ops_filter, mem_before_layer3):
-        """预处理 + 阶段 C 系统操作 + 释放/诊断统计（游戏模式整段跳过）。"""
-        # 逐操作测量释放量（与 Layer1 同口径）：阶段 C 系统操作的释放量此前只进 layer3_extra，
-        # 图表/统计栏的 freed_bytes 一直缺失这部分（每轮可能漏几百 MB）
-        freed_l3 = 0
-        def _capture(fn, kind=None):
-            nonlocal freed_l3
-            _ok, _f = self._capture_sys_op(fn, kind)
-            if _ok:
-                freed_l3 += _f
-            return _ok
-        # 预处理（游戏模式跳过：flush/purge 会打断游戏读盘）
-        # 开关语义（2026-09-11 审查 F2）：融合函数 deep_compress / empty_standby_deep 会把多个内核
-        # 操作一并执行，使"只勾 modified"也清待机列表、"只勾 standby"也写回脏页 —— 开关契约被穿透。
-        # 现按 ops_filter 逐项调用（底层单一入口均已存在），仅在内部全量调用（None）时保留融合快路径。
-        if not self.game_mode:
-            if ops_filter is None:
-                _capture(winapi.deep_compress)
-                _capture(self.clean_modified_pages)
-            else:
-                if "modified" in ops_filter:
-                    _capture(self.clean_modified_pages)
-                if "standby" in ops_filter:
-                    _capture(winapi.empty_standby)
-        # 内核操作已同步完成，无需等待
-
-        # 阶段 C: 收前（游戏模式跳过——standby/压缩/文件缓存会打断游戏读盘）
-        if not self.game_mode:
-            if ops_filter is None:
-                # 单次深度清空（低优先+全量+脏页写回一次完成），保留内部全量快路径
-                _capture(self.clean_deep_standby)
-            elif "standby" in ops_filter:
-                # 低优先回收（阶段 C 特有部分）；全量回收已在预处理按同一开关执行过一次
-                # ——不再重复调用（原融合函数 deep_compress + empty_standby_deep 会把同一操作
-                # 执行 2-3 次，见 2026-09-11 审查 F2/S3 说明）
-                _capture(winapi.purge_low_priority_standby)
-            if ops_filter is None or "volume" in ops_filter:
-                _capture(self._flush_volume_cache)
-            if ops_filter is None or "filecache" in ops_filter:
-                _capture(winapi.clear_system_file_cache_ex, "filecache")
-        if freed_l3 > 0:
-            self._stats_inc("freed_bytes", freed_l3)
-        # Track Layer3 standby release（EFIS 诊断专用：Layer3 整体净增量）
-        mem_after_standby = winapi.get_memory_status()
-        if mem_before_layer3 and mem_after_standby:
-            extra_mem = mem_after_standby["avail"] - mem_before_layer3["avail"]
-            if extra_mem > 0:
-                self._stats_inc("layer3_extra", extra_mem)  # bytes, consistent with deepen_extra
-
-        # 阶段 D: WS 回弹率选进程 (skip already trimmed in Layer2)
 
     def _l3_collect(self, snaps, learner, growth_floor):
         """阶段 D 候选筛选：安全门/活动/IO/锚点回弹/收益闸/θ 门槛；返回候选列表。"""
@@ -1392,96 +1188,27 @@ class PareCleaner:
 
     # ── 统一入口 ──
 
-    def _capture_sys_op(self, fn, kind=None):
-        """执行一次系统操作并记录释放量与诊断，返回 (成功, 释放字节)。
+    # ── 进程执行（FW-2.0：只做进程，不做任何系统操作；系统操作由 core.ops 独占）──
 
-        Layer1 与 Layer3 原先各有一份逐字相同的闭包（2026-11-06 收敛）：
-        - 文件缓存按 SystemCache 字节差计量，并额外记录成功次数与前值（是否已 ≤32MB 早退）；
-        - 其余操作按可用内存差计量，_round_ops 记次数/合计/末次（P1-8 去重决策数据）。
+    def _normal_tail_ok(self, deadline=None):
+        # 不再按 idle 判定；只保留游戏/轻量轮豁免。
+        if self.game_mode or getattr(self, "_lite", False):
+            return False
+        return True
+
+    def run_process(self, snaps, learner, mode="normal", operations=None, aggressiveness=None,
+                    allow_layer3=True, lite=False, deadline=None, internal_gap=False, set_mode=True):
+        """执行一个纯进程主轮/gap 轮（L2→L3→回弹）；不执行 modified/standby/global/IO/Combine。
+
+        守护路径由 engine 的 Process lane 调用；manual/CLI 由 optimize 或引擎手动编排调用。
+        持有 Memory Gate（_exec_lock）；报告线程不等待本方法。
         """
-        if kind == "filecache":
-            _t0 = time.perf_counter()
-            pre = winapi.get_performance_info()
-            ok = bool(fn())
-            post = winapi.get_performance_info()
-            _el = time.perf_counter() - _t0
-            self._round_time["filecache"] = self._round_time.get("filecache", 0.0) + _el
-            f = max(0, pre["system_cache"] - post["system_cache"]) if (pre and post) else 0
-            rec = self._round_ops.setdefault("filecache", [0, 0, 0, 0, 0])
-            rec[0] += 1
-            rec[1] += f
-            rec[2] = f
-            rec[3] += 1 if ok else 0
-            if pre:
-                rec[4] = round(pre["system_cache"] / (1 << 20), 1)
-            return ok, f
-        _nm = getattr(fn, "__name__", "?")
-        _t0 = time.perf_counter()
-        pre = winapi.get_memory_status()
-        if not fn():
-            return False, 0
-        post = winapi.get_memory_status()
-        _el = time.perf_counter() - _t0
-        self._round_time[_nm] = self._round_time.get(_nm, 0.0) + _el
-        f = 0
-        if pre and post:
-            f = max(0, post["avail"] - pre["avail"])
-            rec = self._round_ops.setdefault(_nm, [0, 0, 0])
-            rec[0] += 1; rec[1] += f; rec[2] = f
-        return True, f
-
-    def optimize(self, snaps, learner, mode="normal", operations=None, aggressiveness=None, allow_layer3=True, lite=False, deadline=None, internal_gap=False):
-        """
-        统一优化入口 —— 四模式行为矩阵与参数契约（2026-09-11 审查 F40 重写为与实现一致）
-
-        mode 行为（各层按 operations 逐项授权执行；安全门全模式生效）：
-            normal = 进程清理 + 按勾选映射的系统级清理（不含全量 WS 清扫）
-            normal = 系统级（按勾选映射，无全量清扫）+ 进程清理 + 深度聚合（agg ≥ EFIS 门控）
-            deep   = 同上 + 系统壳层逐进程快速通道（不全局）+ 深度聚合恒触发
-            full   = 同上 + 无条件受保护全量清扫 + agg 强制 ≥0.8 + 进程回弹二轮
-                     （2026-10-20 起默认永不轻量降级；仅 MEMWISE_FULL_LITE=1 保留旧
-                      LITE_TOP_K/is_lite_round 对比路径）
-
-        operations: 用户清理操作集合（clean_operations 白名单键）
-            None = 内部全量调用（保留融合快路径，供内部/测试使用）
-            []   = 六项与 combine 全部关闭 ⇒ 不执行任何系统操作、不做进程清理（勾选即授权）
-        aggressiveness: 预计算的 PID 攻性（daemon 传入避免 PID 双重更新）
-        allow_layer3: 高频路径（gap-fill）传 False —— 深度操作只在 harvest 执行
-        lite: F1 轻量轮（仅 MEMWISE_FULL_LITE=1 对比路径会传入 True；默认/手动/紧急恒 False）
-        注: standby 开关同时覆盖低优先与全量两级待机页回收（与 _layer1_ops 映射同口径）
-        """
-        # 整轮互斥（RLock 可重入）：手动优化（_opt_worker 持锁期间设 _manual_run）与守护周期
-        # 串行执行——守护的 optimize 等待手动完成，杜绝 _manual_run 被守护轮误读/双份 trim 叠加
         with self._exec_lock:
             try:
-                return self._optimize_locked(snaps, learner, mode, operations, aggressiveness, allow_layer3, lite, deadline, internal_gap)
+                return self._run_process_locked(snaps, learner, mode, operations, aggressiveness,
+                                                allow_layer3, lite, deadline, internal_gap, set_mode)
             finally:
-                # P1-8：full 轮留痕同轮重复系统操作的“末次释放量”，供后续判定是否去重
-                try:
-                    if mode in ("full", "extreme") and self._round_ops:
-                        from core.engine import _log_write as _lw
-                        _parts = []
-                        _code = {"_flush_volume_cache": "fv", "flush_volume_cache": "fv2",
-                                 "clean_modified_pages": "cmp", "clear_registry_cache": "crc",
-                                 "empty_standby": "sb",
-                                 "filecache": "fc", "flush_modified_pages": "fmp",
-                                 "purge_low_priority_standby": "pls", "combine_physical_memory": "cb"}
-                        for k, v in sorted(self._round_ops.items()):
-                            _s = "%s:%d,%.1f,%.1f,%.2f" % (
-                                _code.get(k, k[:4]), v[0], v[1] / (1 << 20),
-                                v[2] / (1 << 20), self._round_time.get(k, 0.0))
-                            if len(v) >= 5:
-                                _s += ",%d,%.1f" % (v[3], v[4] / (1 << 20))
-                            _parts.append(_s)
-                        _lw("诊断", "O|" + "|".join(_parts), raw=True)
-                except Exception:
-                    pass
-                # 防手动口径泄漏（2026-10-25 原理审查）：_layer2_process 开头把 judger._manual_mode
-                # 同步为 _manual_run，但手动轮结束后无人复位——守护 fast_retrim/紧急检测在下一轮
-                # optimize 之前会以手动口径（跳过活动确认/锚点/回弹）放行。收尾统一归位 False。
                 self.judger._manual_mode = False
-                # 2026-12-15（D4-L4.1）：_mode_guard 同样会残留手动 full/extreme 严格度，
-                # 令 gap fast_retrim 跳过 CPU/IO/活跃等实时安全门。收尾恢复到当前配置模式。
                 try:
                     _cfg_mode = (self.judger.cfg or {}).get("clean_mode", "normal")
                     self.judger._mode_guard = ("full" if _cfg_mode == "extreme"
@@ -1490,349 +1217,151 @@ class PareCleaner:
                 except Exception:
                     pass
 
-    def _optimize_locked(self, snaps, learner, mode="normal", operations=None, aggressiveness=None, allow_layer3=True, lite=False, deadline=None, internal_gap=False):
-        """optimize 加锁后的主体：准备轮次上下文 → 按模式分派到 _run_*（C12，2026-11-06）。
-
-        拆分只移动代码、不改语义；四模式调用顺序由回归 J24a–d 表征锁定。
-        """
-        # F1 轻量轮（每轮显式赋值，不做残留：手动/紧急/gap-fill 路径默认 False）
+    def _run_process_locked(self, snaps, learner, mode="normal", operations=None, aggressiveness=None,
+                            allow_layer3=True, lite=False, deadline=None, internal_gap=False, set_mode=True):
         self._lite = bool(lite)
-        self._trim_partial = False   # P25：预算截断标记（结果 _partial 供引擎诊断断档判断）
-        self._last_partial_drop = 0  # 本轮未提交候选数（D7 诊断）
-        self._round_ops = {}         # P1-8：本轮系统操作次数/释放量（供“同轮去重”决策采集数据）
-        self._round_time = {}        # 本轮各系统操作耗时（卡顿排查，2026-11-10）
-        self._cycle_reasons = {}     # 本轮拦截原因（轮次入口重置，与模式无关；2026-11-20 审查 2.3）
-        # 模式严格度同步：normal 标准 / deep 减半 / full 跳过时间等待守卫（极限=不等、立即清）
-        self.judger._mode_guard = "full" if mode == "extreme" else (mode if mode in ("normal", "deep", "full") else "normal")
-        # ERIS 按模式分桶取真值（2026-09-11）：必须是用户实际选择的模式——
-        # 旧写法取 _mode_guard 会把模式折成 normal（严格度归一是给判定用的，不该污染模式标签）
-        _prev_mode = getattr(self, "_last_mode", None)
-        # 2026-11-25 审查 D5-L4.3：gap 段（高频轻量）不得改写"用户当前模式"——原实现恒传 normal
-        # 覆盖 _last_mode，导致随后 harvest 以真实模式进入时重判重操作门并二次累加 defer。
-        self._cur_mode = mode if mode in CLEAN_MODES else "normal"
-        if not internal_gap:
-            self._last_mode = self._cur_mode
+        self._trim_partial = False
+        self._last_partial_drop = 0
+        self._cycle_reasons = {}
+        _mode = mode if mode in CLEAN_MODES else "normal"
+        self.judger._mode_guard = "full" if _mode == "extreme" else _mode
+        if set_mode and not internal_gap:
+            self._last_mode = _mode
         mem_before_opt = winapi.get_memory_used_bytes()
         if aggressiveness is None:
             mem = winapi.get_memory_status()
             agg = self.judger.update_pressure(mem["pct"]) if mem else 0.5
         else:
             agg = aggressiveness
-        # 开关语义（2026-09-11 审查 F1）：None = 内部调用（全量）；[] = 六项与 combine 全部关闭（什么都不做）。
-        # combine 独立授权（2026-11-06 决策 A）：_ops_with_combine 在六项之外追加它，故"六项全空"不等于 []。
-        # 旧实现用真值判断，使"全部取消"被折叠成"全量 8 项 + 进程清理照跑"——语义完全反转。
-        # Extreme：强制全操作，忽略用户勾选（UI 全灰）；其余模式保持原开关语义
-        if mode == "extreme":
-            ops_filter = None
-        else:
-            ops_filter = set(operations) if operations is not None else None
+        ops_filter = None if _mode == "extreme" else (set(operations) if operations is not None else None)
         run_ws = ops_filter is None or "ws" in ops_filter
-        # 手动优化/CLI：控制器不运行（或 _manual_run 跳过），由手动路径自己补一次全局回收；
-        # 60s 守护整轮不再做全局（core.pressure 独占）。
-        if mode in ("full", "extreme") and self._manual_run and run_ws and not self.game_mode:
-            try:
-                _allow_sb = (mode == "extreme" or ops_filter is None or "standby" in ops_filter)
-                self.reclaim_global(include_standby=_allow_sb, include_low=_allow_sb)
-            except Exception:
-                pass
-        # 每轮入口状态归零（2026-09-11 审查 F11）：未走 _layer2_process 的模式（ws 未勾选）
-        # 会让 _fast_track 与 _last_layer2_results 保留上一轮数据 ⇒ gap 重清陈旧 PID、
-        # Layer3 误过滤本轮该清的进程。
         self._fast_track = {}
         self._last_layer2_results = []
-        # 管线上下文：层间传递执行状态（局部变量；self._pipeline_ctx 只写不读已删，2026-08-30）
+        _freed0 = int(self.stats.get("freed_bytes", 0) or 0)
         pipeline_ctx = {"layer2_trimmed": set()}
-        # Helper to build result with net_freed tracking
         def _mk_result(l2, probe):
-            r = {"mode": mode, "aggressiveness": agg, "layer2": l2, "probe": probe}
             mem_after = winapi.get_memory_used_bytes()
-            r["net_freed"] = max(0, mem_before_opt - mem_after)
-            r["_partial"] = bool(getattr(self, "_trim_partial", False))
-            return r
-        # P08：六项与 combine 全关 ⇒ 零动作（连自身 WS 也不清）；必须在 _mk_result 定义之后
+            return {"mode": _mode, "aggressiveness": agg, "layer2": l2, "probe": probe,
+                    "net_freed": max(0, mem_before_opt - mem_after),
+                    "freed_bytes": max(0, int(self.stats.get("freed_bytes", 0) or 0) - _freed0),
+                    "trim_deferred": bool(getattr(self, "_trim_partial", False))}
+        # P08：六项全关（且非 extreme）⇒ 进程域零动作。combine 独立，由系统层决定。
         if ops_filter is not None and not ops_filter:
             return _mk_result([], [])
-        # full：agg 强制 ≥0.8 并同步 judger（提前到分派前；结果与回弹二轮同口径）
-        if mode in ("full", "extreme"):
-            agg = max(agg, 0.8)
+        if _mode in ("full", "extreme"):
+            agg = max(agg, FULL_AGG)
             self.judger.aggressiveness = max(self.judger.aggressiveness, agg)
-        if mode == "normal":
-            l2_results, probe_results = self._run_normal(snaps, learner, ops_filter, agg, run_ws, allow_layer3, deadline, pipeline_ctx)
-        elif mode == "deep":
-            l2_results, probe_results = self._run_deep(snaps, learner, ops_filter, agg, run_ws, allow_layer3, deadline, pipeline_ctx)
-        elif mode == "full":
-            l2_results, probe_results = self._run_full(snaps, learner, ops_filter, agg, run_ws, allow_layer3, deadline, pipeline_ctx)
-        elif mode == "extreme":
-            l2_results, probe_results = self._run_full(snaps, learner, ops_filter, agg, run_ws, allow_layer3, deadline, pipeline_ctx, extreme=True)
-        else:
-            l2_results, probe_results = self._run_fallback(snaps, learner, ops_filter, agg, run_ws, allow_layer3, deadline, pipeline_ctx)
+        l2_results, probe_results = self._run_process_phases(snaps, learner, _mode, ops_filter, agg, run_ws,
+                                                             allow_layer3, deadline, pipeline_ctx, internal_gap)
         return _mk_result(l2_results, probe_results)
 
-    def _run_normal(self, snaps, learner, ops_filter, agg, run_ws, allow_layer3, deadline, pipeline_ctx):
-        """normal 模式主体：进程 trim + 按开关映射的系统级清理 + EFIS 门控深度聚合。"""
-        # 完整进程 trim + 系统级清理（按用户开关映射；无文件缓存），游戏横扫
-        l2_results, probe_results = self._layer2_process(snaps, learner, deadline=deadline) if run_ws else ([], [])
-        pipeline_ctx["layer2_trimmed"] = {r[0].pid for r in l2_results if r[1]}
-        if pipeline_ctx["layer2_trimmed"]:
-            self._cycle_any_trim = True
-        l1_ops = self._layer1_ops(ops_filter)
-        if l1_ops is not None and not allow_layer3:
-            # P06：gap-fill 默认只 registry；仅高压（紧急阈值/agg≥0.8）才追加 standby/modified。
-            # 理由与 filecache/volume 相同——standby 也是文件缓存主体，
-            # 每 8-20s 清一次会让缓存永远建不起来；高压时仍保留持续压制能力。
-            _gap_ops = {"registry"}
-            try:
-                if self.judger._high_pressure():
-                    _gap_ops |= {"standby", "standby_low", "modified"}
-            except Exception:
-                pass
-            l1_ops = l1_ops & _gap_ops
-        self._layer1_memreduct(full=False, game_mode=self.game_mode,
-                               ops=l1_ops, clean_self=allow_layer3)
-        # Layer3 门槛由 EFIS layer3_agg_gate 自适应控制（0.3 兜底仅测试/旧状态用；
-        # 正常路径 judger.cfg["efis_params"] 恒由 efis.get_params() 提供，含 0.6）；
-        # 高频 gap-fill 路径传 allow_layer3=False，深度操作只在 harvest 执行
-        _l3_done = False
-        if allow_layer3:
-            _l3_gate = self.judger.cfg.get("efis_params", {}).get("layer3_agg_gate", 0.3)
-            _em_l3 = self.judger.cfg.get("emergency_threshold", 80)
-            try:
-                _em_l3 = float(_em_l3)
-            except (TypeError, ValueError):
-                _em_l3 = 80.0
-            _mp_l3 = winapi.get_memory_status()
-            _l3_usage = bool(_mp_l3 and _mp_l3["pct"] >= _em_l3 * 0.85)
-            if agg >= _l3_gate or _l3_usage:
-                self._layer3_deep(snaps, learner, ops_filter, deadline=deadline)
-                _l3_done = True
-            # N2 与 N1 同源：判定用周期级裁剪标记（gap 已消化裁剪时 harvest 的 L2 常为空集，
-            # 以 pipeline_ctx 判定会让 N2 只在收割真裁到进程时才触发——实测 14 个合格窗口仅 6 次）
-            if (not _l3_done and getattr(self, "_cycle_any_trim", False)
-                    and self._normal_tail_ok(deadline)):
+    def _run_process_phases(self, snaps, learner, mode, ops_filter, agg, run_ws, allow_layer3,
+                            deadline, pipeline_ctx, internal_gap):
+        l2_results, probe_results = ([], [])
+        if run_ws:
+            l2_results, probe_results = self._layer2_process(snaps, learner, deadline=deadline)
+            pipeline_ctx["layer2_trimmed"] = {r[0].pid for r in l2_results if r[1]}
+            if pipeline_ctx["layer2_trimmed"]:
+                self._cycle_any_trim = True
+        if mode == "normal":
+            if allow_layer3:
+                _l3_done = False
+                _l3_gate = self.judger.cfg.get("efis_params", {}).get("layer3_agg_gate", 0.3)
+                _em_l3 = self.judger.cfg.get("emergency_threshold", 80)
                 try:
-                    _target = float(self.judger.cfg.get("efis_params", {}).get("target_usage", 60))
-                except Exception:
-                    _target = 45.0
-                if _mp_l3 and (_target + 8.0) <= _mp_l3["pct"] < _em_l3 * 0.85:
+                    _em_l3 = float(_em_l3)
+                except (TypeError, ValueError):
+                    _em_l3 = 80.0
+                _mp_l3 = winapi.get_memory_status()
+                _l3_usage = bool(_mp_l3 and _mp_l3["pct"] >= _em_l3 * 0.85)
+                if agg >= _l3_gate or _l3_usage:
                     self._layer3_deep(snaps, learner, ops_filter, deadline=deadline)
                     _l3_done = True
-                    self._stats_inc("normal_l3_extra")
-        if allow_layer3 and getattr(self, "_cycle_any_trim", False) and self._normal_tail_ok(deadline):
-            self._normal_final_consolidation(ops_filter)
-        return l2_results, probe_results
-
-    def _normal_tail_ok(self, deadline=None):
-        # 2026-12-17 忙时重构：不再按 idle 判定；只保留游戏/轻量轮豁免。
-        if self.game_mode or getattr(self, "_lite", False):
-            return False
-        return True
-
-    def _normal_final_consolidation(self, ops_filter):
-        """normal 轻收尾：停手期做一次 standby/modified 压实。
-
-        两处关键点（2026-11-22 实测后定稿）：
-        1) 收尾跑在收割末段，deadline 早已耗尽——不再以 deadline 降级或早退，
-           否则合格窗口被系统性浪费（修复前 35 个合格窗口仅触发 11 次）；
-        2) 周期门控是「周期开头」的判定，结尾可能已停手：此处按当前状态补判一次，
-           尾段不再按 idle 判定。
-        """
-        ops = self._layer1_ops(ops_filter)
-        use = set(ops or set()) & {"standby", "standby_low", "modified"}
-        if not use:
-            return
-        self._layer1_memreduct(full=False, game_mode=False, ops=use, clean_self=False)
-        self._stats_inc("normal_final_sweep")
-
-    def _deep_tail_gate(self):
-        """deep 尾段闸门：非游戏 + 非轻量轮；2026-12-17 起不再依赖 idle。"""
-        if self.game_mode or getattr(self, "_lite", False):
-            return False
-        return True
-
-    def _deep_final_consolidation(self, ops_filter):
-        """deep 有界收尾：停手期按勾选做一次系统级压实。
-
-        与 normal 同理：deadline 在收尾时通常已耗尽，不再据此降级；
-        2026-12-17 起不再按 idle 判定，忙时也执行。"""
-        ops = self._layer1_ops(ops_filter)
-        use = set(ops or set()) & {"standby", "standby_low", "modified"}
-        if not use:
-            return
-        _fb = int(self.stats.get("freed_bytes", 0) or 0)
-        self._layer1_memreduct(full=False, game_mode=False, ops=use, clean_self=False)
-        _fa = int(self.stats.get("freed_bytes", 0) or 0)
-        self._stats_inc("deep_final_sweep")
-        if _fa > _fb:
-            self._stats_inc("deep_final_freed", _fa - _fb)
-
-    def reclaim_global(self, include_standby=True, include_low=True):
-        """忙时系统级回收：全局 WS + standby/low。供 full/extreme 压力控制器/manual/CLI 调用。
-        返回 (ok, freed_bytes)；freed 用 used 差（与 T1 netMB 同口径）。
-        """
-        _b = int(winapi.get_memory_used_bytes() or 0)
-        _t0 = time.perf_counter()
-        _ok = winapi.empty_all_working_sets()
-        _g_el = (time.perf_counter() - _t0) * 1000.0
-        _g_a = int(winapi.get_memory_used_bytes() or 0)
-        _g_freed = max(0, _b - _g_a)
-        _sb_ok = winapi.empty_standby() if include_standby else False
-        _low_ok = winapi.purge_low_priority_standby() if include_low else False
-        _a = int(winapi.get_memory_used_bytes() or 0)
-        _total = max(0, _b - _a)
-        self._stats_inc("ws_global_rounds")
-        self._stats_inc("ws_global_ms", _g_el)
-        if _ok and _g_freed:
-            self._stats_inc("ws_global_freed", _g_freed)
-        if _total:
-            self._stats_inc("freed_bytes", _total)
-        if _sb_ok:
-            self._stats_inc("standby")
-        return bool(_ok), _total
-
-    def reclaim_shell(self, protect_foreground=True, include_dwm=False):
-        """逐进程清系统壳层（deep 主通道 / full-extreme 全局失败回退）。
-        protect_foreground=True 时跳过前台 PID；include_dwm=False 时不动 dwm（deep 不打扰）。
-        """
-        if self.game_mode:
-            return 0
-        never = set(self.judger.cfg.get("never", []) or [])
-        _fg = winapi.get_foreground_pid() if protect_foreground else 0
-        game_pids = getattr(self.judger, "_game_pid_set", set()) or set()
-        self_pids = set(getattr(self.judger, "_self_pids", set()) or set())
-        self_pids.add(os.getpid())
-        _b = int(winapi.get_memory_used_bytes() or 0)
-        ok_n = 0; try_n = 0; skip_n = 0
-        for pid, name, _ppid in winapi.enum_processes():
-            if pid in (0, 4) or pid in self_pids or pid in game_pids:
-                continue
-            if not is_system_shell(name, include_dwm=include_dwm):
-                continue
-            _nl = str(name or "").lower()
-            if _nl in never or (protect_foreground and pid == _fg):
-                skip_n += 1; continue
-            try:
-                path = winapi.get_process_path(pid)
-                if path and (self.judger.ws_cap_blocked(path) or _is_self_path(path)):
-                    skip_n += 1; continue
-                try_n += 1
-                if winapi.empty_ws(pid):
-                    ok_n += 1
-            except Exception:
-                continue
-        _a = int(winapi.get_memory_used_bytes() or 0)
-        _freed = max(0, _b - _a)
-        self._stats_inc("shell_reclaim_rounds")
-        self._stats_inc("shell_reclaim_ok", ok_n)
-        self._stats_inc("shell_reclaim_skipped", skip_n)
-        if try_n > ok_n:
-            self._stats_inc("shell_reclaim_failed", try_n - ok_n)
-        if _freed:
-            self._stats_inc("freed_bytes", _freed)
-        return _freed
-
-    def _run_deep(self, snaps, learner, ops_filter, agg, run_ws, allow_layer3, deadline, pipeline_ctx):
-        """deep 模式主体：normal 基础 + 强制深度聚合；系统壳层由控制器逐进程清（不全局）。"""
-        # 进程 trim + 强制 Layer3；系统壳层快速通道由 core.pressure 负责。
-        l2_results, probe_results = self._layer2_process(snaps, learner, deadline=deadline) if run_ws else ([], [])
-        pipeline_ctx["layer2_trimmed"] = {r[0].pid for r in l2_results if r[1]}
-        if pipeline_ctx["layer2_trimmed"]:
-            self._cycle_any_trim = True
-        l1_ops = self._layer1_ops(ops_filter)
-        self._layer1_memreduct(full=True, game_mode=self.game_mode,
-                               ops=l1_ops)
-        self._layer3_deep(snaps, learner, ops_filter, deadline=deadline)
-        # deep 专项（2026-11-22 定稿）：停手期系统收尾。
-        # 回弹通道已删除——实测 18 轮仅 47MB、与 L2 重复且受同一系统目录 θ 守卫，
-        # 收益是噪音级；价值全部来自这里的 standby 压实（每轮 200~300MB）。
-        if self._deep_tail_gate():
-            self._deep_final_consolidation(ops_filter)
-        return l2_results, probe_results
-
-    def _run_full(self, snaps, learner, ops_filter, agg, run_ws, allow_layer3, deadline, pipeline_ctx, extreme=False):
-        """full/extreme 主体：deep 基础 + 回弹二轮 + 强制深度聚合 + 系统压实/combine 收尾。
-
-        全局 WS 已由 core.pressure 1s 控制器独占；本函数不再做全局/受保护全量 sweep。
-        """
-        # deep 基础 + 进程回弹二轮 + 强制高 agg Layer3（各操作按用户开关）
-        # full 极限模式：agg 强制 ≥0.8 并同步 judger——自动闭环前台门/活动确认/稳态豁免
-        # （PID 默认参数高压峰值仅 0.38，达不到豁免阈值 0.8，稳态锁曾全局锁死压缩能力）
-        agg = max(agg, FULL_AGG)
-        self.judger.aggressiveness = max(self.judger.aggressiveness, agg)
-        l2_results, probe_results = self._layer2_process(snaps, learner, deadline=deadline) if run_ws else ([], [])
-        pipeline_ctx["layer2_trimmed"] = {r[0].pid for r in l2_results if r[1]}
-        if pipeline_ctx["layer2_trimmed"]:
-            self._cycle_any_trim = True
-        l1_ops = self._layer1_ops(ops_filter)
-        self._layer1_memreduct(full=True, game_mode=(self.game_mode and not extreme),
-                               ops=l1_ops)
-        if self._lite:
-            # F1 轻量轮：跳过 Layer3 深度整理（实测 churn 主源之一），原因计入日志
-            self._cycle_reasons["轻量轮(跳过深度整理)"] = 1
-        else:
-            self._layer3_deep(snaps, learner, ops_filter, deadline=deadline)
-        # 回弹二轮：对已修剪进程追加 WS 清空（与 Layer3 阶段 D 同款硬守卫——
-        # 游戏 PID 树/系统核心/黑名单/自身/前台(低压力) 一律跳过：防御纵深，
-        # 不依赖 Layer2 过滤的时序正确性，防未来逻辑变化致保护界限被破解）
-        if pipeline_ctx["layer2_trimmed"] and not self._lite:
-            _rb_hits = 0
-            never = self.judger.cfg.get("never", []) or []
-            game_pids = getattr(self.judger, '_game_pid_set', set()) if self.game_mode else set()
-            _agg = agg  # 局部 agg（daemon 传参模式下 judger.aggressiveness 是上一轮旧值）
-            _rb_list = []
-            for s in snaps:
-                if s.pid == os.getpid() or _is_self_process(s) or s.pid in game_pids:
-                    continue
-                name_l = s.name.lower()
-                if is_protected_system(name_l) or name_l in never:
-                    continue
-                # 第八道门（绕行通道补齐 v2.2）：硬上限生效中的进程不做回弹二轮（2026-10-15 统一判定）
-                if self.judger.ws_cap_blocked(getattr(s, "path", None)):
-                    continue
-                if getattr(s, 'fg', False) and _agg < 0.35:
-                    continue  # 前台进程低压力不碰（与 can_trim 同规则）
-                if s.pid in pipeline_ctx["layer2_trimmed"] and s.ws >= (10 << 20):
-                    # 9.1（2026-11-24）：回弹二轮也是执行通道，必须走统一执行复检——
-                    # full 下 execution_allowed 只查失败冷却后放行，仍保留"刚失败别急着重试"。
-                    if not self.judger.execution_allowed(
-                            s, check_io=False, check_anchor=False, check_rebound=False)[0]:
+                if (not _l3_done and getattr(self, "_cycle_any_trim", False)
+                        and self._normal_tail_ok(deadline)):
+                    try:
+                        _target = float(self.judger.cfg.get("efis_params", {}).get("target_usage", 60))
+                    except Exception:
+                        _target = 45.0
+                    if _mp_l3 and (_target + 8.0) <= _mp_l3["pct"] < _em_l3 * 0.85:
+                        self._layer3_deep(snaps, learner, ops_filter, deadline=deadline)
+        elif mode == "deep":
+            if allow_layer3:
+                self._layer3_deep(snaps, learner, ops_filter, deadline=deadline)
+        elif mode in ("full", "extreme"):
+            if allow_layer3:
+                if self._lite:
+                    self._cycle_reasons["轻量轮(跳过深度整理)"] = 1
+                else:
+                    self._layer3_deep(snaps, learner, ops_filter, deadline=deadline)
+            # 回弹二轮：只做进程；与旧 full 同守卫（不依赖 L2 过滤时序）
+            if pipeline_ctx["layer2_trimmed"] and not self._lite:
+                _rb_hits = 0
+                never = self.judger.cfg.get("never", []) or []
+                game_pids = getattr(self.judger, "_game_pid_set", set()) if self.game_mode else set()
+                _agg = agg
+                _rb_list = []
+                for s in snaps:
+                    if s.pid == os.getpid() or _is_self_process(s) or s.pid in game_pids:
                         continue
-                    _rb_list.append(s)
-            # 5.1（2026-11-24）：预算固定时按 WS 降序（收益最大优先），
-            # 避免快照顺序把高价值进程截断在 40 之外。
-            _rb_list.sort(key=lambda x: x.ws, reverse=True)
-            _rb_cand = min(len(_rb_list), 40)
-            for s in _rb_list[:40]:
-                try:
-                    # 二轮释放量计入统计（2026-08-14 审查：原裸清不计，full 模式"释放"低估）
-                    _pre = winapi.get_process_memory(s.pid)
-                    if _pre and winapi.empty_ws(s.pid):
-                        _post = winapi.get_process_memory(s.pid)
-                        if _post:
-                            _f = max(0, _pre["ws"] - _post["ws"])
-                            with self._lock:
-                                self.stats["freed_bytes"] += _f
-                            _rb_hits += 1
-                except Exception:
-                    pass
-            self._stats_inc("full_rebound_cand", _rb_cand)
-            self._stats_inc("full_rebound_hits", _rb_hits)
-        # full + 六区全开：所有 process 动作结束后再系统压实 + 可选 combine
-        if allow_layer3:
-            try:
-                self._final_consolidation(ops_filter)
-            except Exception:
-                pass  # 收尾失败不得中断已完成的清理/统计
+                    name_l = s.name.lower()
+                    if is_protected_system(name_l) or name_l in never:
+                        continue
+                    if self.judger.ws_cap_blocked(getattr(s, "path", None)):
+                        continue
+                    if getattr(s, "fg", False) and _agg < 0.35:
+                        continue
+                    if s.pid in pipeline_ctx["layer2_trimmed"] and s.ws >= (10 << 20):
+                        if not self.judger.execution_allowed(
+                                s, check_io=False, check_anchor=False, check_rebound=False)[0]:
+                            continue
+                        _rb_list.append(s)
+                _rb_list.sort(key=lambda x: x.ws, reverse=True)
+                _rb_cand = min(len(_rb_list), 40)
+                for s in _rb_list[:40]:
+                    try:
+                        _pre = winapi.get_process_memory(s.pid)
+                        if _pre and winapi.empty_ws(s.pid):
+                            _post = winapi.get_process_memory(s.pid)
+                            if _post:
+                                _f = max(0, _pre["ws"] - _post["ws"])
+                                if _f:
+                                    self._stats_inc("freed_bytes", _f)
+                                _rb_hits += 1
+                    except Exception:
+                        pass
+                self._stats_inc("full_rebound_cand", _rb_cand)
+                self._stats_inc("full_rebound_hits", _rb_hits)
         return l2_results, probe_results
 
-    def _run_fallback(self, snaps, learner, ops_filter, agg, run_ws, allow_layer3, deadline, pipeline_ctx):
-        """未知模式防御：回退 normal 语义（保持历史行为，不做全量 layer1）。"""
-        # 未知模式防御：回退 normal 语义（原 else 无参全量 layer1 过激且名不副实）
-        l2_results, probe_results = self._layer2_process(snaps, learner, deadline=deadline) if run_ws else ([], [])
-        self._layer1_memreduct(full=False, game_mode=self.game_mode,
-                               ops=self._layer1_ops(ops_filter))
-        return l2_results, probe_results
+    def optimize(self, snaps, learner, mode="normal", operations=None, aggressiveness=None,
+                 allow_layer3=True, lite=False, deadline=None, internal_gap=False,
+                 combine_enabled=True, return_system=False):
+        """CLI/测试/单次手动同步入口：进程 + 系统事务一次；不是守护路径（守护走 lane）。
 
-
+        - operations=[] 且非 extreme：六项零动作；combine 仍按 full/extreme 独立策略决定；
+        - 进程只做 L2/L3/回弹；系统经 core.ops.manual_round 执行一次；
+        - 返回的 trim_deferred 供调用方标记 pending；不生成假数据。
+        """
+        with self._exec_lock:
+            _mode = mode if mode in CLEAN_MODES else "normal"
+            self._last_mode = _mode
+            r = self.run_process(snaps, learner, _mode, operations=operations, aggressiveness=aggressiveness,
+                                 allow_layer3=allow_layer3, lite=lite, deadline=deadline,
+                                 internal_gap=internal_gap, set_mode=True)
+            sysr = system_ops.manual_round(self, _mode, operations, game=self.game_mode,
+                                           combine_enabled=combine_enabled)
+            r["system"] = sysr
+            r["freed_bytes"] = int(r.get("freed_bytes") or 0) + int(sysr.get("freed") or 0)
+            r["aux_freed"] = int(sysr.get("aux_freed") or 0)
+            r["records"] = sysr.get("records") or []
+            r["global_rounds"] = int(sysr.get("global_rounds") or 0)
+            r["global_freed"] = int(sysr.get("global_freed") or 0)
+            r["shell_rounds"] = int(sysr.get("shell_rounds") or 0)
+            r["shell_freed"] = int(sysr.get("shell_freed") or 0)
+            r["combine_pages"] = int(sysr.get("combine_pages") or 0)
+            r["combine_ms"] = float(sysr.get("combine_ms") or 0.0)
+            return r
 
     # ── 统计 ──
 

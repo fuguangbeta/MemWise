@@ -8,7 +8,9 @@ ERIS 计算时机从"图表渲染时"改为"轮次数据产生时"（消除渲�
 import os, sys, time, threading, queue, concurrent.futures, datetime, atexit, ctypes, subprocess
 from collections import deque
 from core.config import CLEAN_MODES
-from core.pressure import MemoryPressureController
+from core.pressure import TargetController
+from core.lanes import Lane, WindowLedger
+from core import ops as system_ops
 
 # ── 数据/资源路径（与原 GUI 同规则：exe 旁；dist 目录特判上移）──
 # 进程级副作用（DPI 感知 + 目录预建）改为显式调用 init_runtime()（2026-09-11 审查 F38）：
@@ -957,16 +959,6 @@ _CFG_SNAPSHOT = dict(CFG)  # 配置变更日志基线（_save_cfg 输出 旧→�
 # 谨慎：这些键的"值"可能含凭据/隐私，日志只写"已更新"不写旧→新（2026-11-20 审查 10.1）
 _SENSITIVE_CFG_KEYS = frozenset({"update_proxy"})
 
-def _ops_with_combine(ops):
-    """把独立的 combine 授权并入 operations（combine 不是系统级六项之一）。
-
-    六项全空但 combine 开关仍开时，full 收尾仍会执行页合并——这是独立开关的授权语义
-    （2026-11-06 决策 A）；只有六项与 combine 全关才得到真正的 []（零动作）。"""
-    out = list(ops or [])
-    if CFG.get("combine_enabled", True) and "combine" not in out:
-        out.append("combine")
-    return out
-
 RUNTIME_CFG_KEYS = ("never", "game_processes", "clean_passes", "emergency_threshold", "clean_mode")
 
 
@@ -1089,16 +1081,12 @@ class MemWiseEngine:
         self._running = False
         self._thread = None
         self._dae_error = None
-        self._pending_harvest = None
-        self._pressure = None
+        self._target_controller = None
+        self._lanes = None
         # 守护互斥 mutex 句柄（Global\MemWise_Daemon，守护运行期间持有；
         # _daemon_busy_cli 供展示层区分"CLI 占用"与"旧线程收尾中"两种启动失败）
         self._daemon_mutex = None
         self._daemon_busy_cli = False
-        # harvest 专用独立线程池（与 trim 池彻底隔离——防池内嵌套死锁，见 _dae_worker）
-        self._harvest_executor = concurrent.futures.ThreadPoolExecutor(
-            max_workers=1, thread_name_prefix="memwise-harvest")
-
         # 柱图状态
         self._chart_data = deque(maxlen=60)
         # ── D1–D6 只读诊断（2026-11-08）：仅统计与日志，不参与任何判定 ──
@@ -1108,14 +1096,12 @@ class MemWiseEngine:
         self._fg_name = ""
         self._last_snap_t = 0.0
         self._snap_n = 0
-        self._chart_last_freed = 0.0
         self._chart_rev = 0  # 图表快照修订号：每次轮次/清空递增，供 UI 判断“新柱”
-        self._prev_trim_count = 0
-        self._prev_fail_count = 0
         self._eff_data = deque(maxlen=60)          # 效率折线数据
         self._eff_factors = deque(maxlen=60)       # 效率主导因子
         self._chart_lock = threading.Lock()
-        self._chart_cycle_meta = deque(maxlen=60)  # 每轮收割是否未完成（与柱一一对应，供悬浮提示）
+        # 每轮窗口是否未闭合/仍有清理在途（与柱一一对应，供悬浮提示）
+        self._chart_cycle_meta = deque(maxlen=60)
 
         # ERIS 状态（分位数窗/平滑/趋势/防振荡）
         self._eris_lock = threading.Lock()
@@ -1135,30 +1121,86 @@ class MemWiseEngine:
         self._eris_trend = []            # 方向序列（含 <2 的轮次，±1/0；极性轮 99/-99 打断）
         self._cycle_pf = 0               # 本周期 PF 增量（副作用维）
         self._cycle_probe = (0, 0)       # 本周期 试探(成功, 总数)（试探维）
-        self._last_eris_game_mode = None
         self._load_eris_state()  # 在 daemon 首次调用 _compute_eris 前完成加载
 
         # 周期基线/去重状态
         self._cycle_trimmed = 0
         self._cycle_failed = 0
-        self._last_sys_ops = 0
-        self._last_l3_ran = 0
-        self._last_l3_extra = 0
-        self._prev_deepen_cnt = 0    # deepen 计数上一周期值（周期增量基准，2026-09-28 审查）
-        self._prev_deepen_extra = 0
         self._cfg_mtime = 0
         self._last_agg_peak = None
         self._last_pressure_mem = ''
         self._last_pressure_chg = ''
         self._last_deep_triggered = False
         self._emergency_done_cycle = False
-        # 回弹驱动（C 方案，2026-08-14）：harvest 后 WS 基线 + 释放量，供 full 模式 gap 回填率判断
-        self._last_harvest_ws = None
-        self._last_harvest_freed = 0
         # 共享最近快照（2026-08-15 审查）：进程排行窗口在守护运行中零额外采集直接读取
         self._last_snaps = []
         self._self_pids = {os.getpid()}   # 自身实例 PID 集（主进程 + 看门狗；9.2）
-        self._gap_cheap_ts = 0.0           # gap 段廉价压缩上次执行时间（6s 节拍）
+        # ── FW-2.0 固定报告窗口 / 异步 lane / 源账本 ──
+        self._win_lock = threading.RLock()
+        self._ledger = WindowLedger()
+        self._window_id = 0
+        self._window_start_mono = 0.0
+        self._next_tick_mono = 0.0
+        self._target_quiet_s = 9.0
+        self._window_avail_start = 0.0
+        self._window_mode = "normal"
+        self._window_ops_key = None
+        self._window_ops = []
+        self._window_start_wall = 0.0
+        self._window_game_seen = False
+        self._window_mode_changed = False
+        self._window_ops_changed = False
+        self._window_emergency_seen = False
+        self._window_trim_deferred = False
+        self._window_fault = None
+        self._main_future = None
+        self._main_pending = False
+        self._main_done = False
+        self._main_window = 0
+        self._base_pending = False
+        self._base_done = False
+        self._base_window = 0
+        self._base_mem_future = None
+        self._io_future = None
+        self._io_done = True
+        self._io_window = 0
+        self._combine_future = None
+        self._combine_done = True
+        self._combine_window = 0
+        self._emergency_future = None
+        self._emergency_pending = False
+        self._target_pending = False
+        self._emergency_done_cycle = False
+        self._manual_active = False
+        self._manual_restart = False
+        self._prev_stats = {}
+        self._last_process_freed = 0
+        self._last_process_ws = None
+        self._last_shell_end = 0.0
+        self._gap_next_mono = 0.0
+        self._gap_seconds_eff = 12.0
+        self._gap_prev_per_proc = 0.0
+        self._snap_skip = 0
+        self._config_checked = 0.0
+        self._last_save_t = 0.0
+        self._last_l_line_t = 0.0
+        self._cycle_window_snapshot = {}
+        self._cycle_l2 = []
+        self._cycle_log_groups = []
+        self._cycle_summary_extra = []
+        self._cycle_eris_result = {}
+        self._interval = 60.0
+        self._last_eris_result = {}
+        self._window_agg_max = 0.0
+        self._cycle_eris_ok = False
+        self._cycle_proc_mb = 0.0
+        self._cycle_trimmed = 0
+        self._cycle_failed = 0
+        self._cycle_probe = (0, 0)
+        self._cycle_pf = 0.0
+        self._cycle_freed_mb = 0.0
+        self._cycle_net_drop_mb = 0.0
+        self._cycle_theta_mean, self._cycle_theta_above = 0.3, 0.0
         # 净留存反馈（2026-11-23）：按压后记录 gross，5 秒后回采净留存，防 churn
         self._refill_hot = False   # 跨周期：是否处于回涨快状态（状态翻转去重，2026-08-14）
         self._refill_cycle = False # 本周期是否触发过回涨快（周期末判定）
@@ -1199,11 +1241,7 @@ class MemWiseEngine:
                 return False
         self._daemon_busy_cli = False
         s = self.cleaner.summary()
-        self._chart_last_freed = float(s['freed_mb'])
-        self._prev_trim_count = s['ws_trim']
-        self._prev_fail_count = s.get('failed_feedback', 0)
-        self._prev_trim_rounds = s.get('trim_rounds', 0)
-        self._prev_sys_detail = None      # 新守护=新基线（2026-11-20 审查 2.4）
+        self._prev_stats = dict(s)
         with self._chart_lock:
             self._chart_data.clear()
             self._eff_data.clear()
@@ -1211,19 +1249,12 @@ class MemWiseEngine:
             self._chart_cycle_meta.clear()
             self._chart_rev += 1
         self._load_eris_state()  # 恢复 ERIS 状态
-        # 系统操作计数基线：与 trim/fail 两行同口径（2026-10-15 订正）——原先置 0，使启动守护后的
-        # 首个周期把「进程启动以来（含此前手动优化）」的累计系统操作全算进本轮，播报虚高。
-        self._last_sys_ops = (s.get("standby", 0) + s.get("modified", 0) + s.get("filecache", 0)
-                              + s.get("registry", 0) + s.get("volume", 0))
-        self._prev_deepen_cnt = 0
-        self._prev_deepen_extra = 0
         self._cycle_trimmed = 0
         self._cycle_failed = 0
-        self._cycle_freed_mb = 0.0       # 本周期净释放（MB；系统级释放由此扣掉进程部分）
-        self._cycle_avail_start = 0.0    # 本周期起点可用内存（净留存率维的分子基准）
-        self._cycle_net_drop_mb = 0.0    # 本周期净下降（收割后定稿，v9「净优化量」维读取）
-        self._last_harvest_ws = None
-        self._last_harvest_freed = 0
+        self._cycle_freed_mb = 0.0
+        self._cycle_net_drop_mb = 0.0
+        self._last_process_ws = None
+        self._last_process_freed = 0
         # 回弹状态机跨周期字段一并重置（2026-08-14 审查：仅重置 harvest 两字段时，
         # _refill_hot 残留会致新守护首周期误报"↻ 内存回涨已放缓"）
         self._refill_hot = False
@@ -1236,8 +1267,22 @@ class MemWiseEngine:
         self._refill_total = 0
         self._last_snaps = []  # 新守护周期从空开始（排行窗口按 daemon_running 切换数据源）
         self._running = True
-        self._pressure = MemoryPressureController(self.cleaner, self.judger, self.efis, CFG)
-        self._pressure.start()
+        self._main_pending = False
+        self._base_pending = False
+        self._emergency_pending = False
+        self._target_pending = False
+        if self._lanes is None:
+            self._lanes = {
+                'process': Lane('memwise-process'),
+                'memory': Lane('memwise-memory'),
+                'reclaim': Lane('memwise-reclaim'),
+                'io': Lane('memwise-io'),
+                'combine': Lane('memwise-combine'),
+                'emergency': Lane('memwise-emergency'),
+            }
+        self._target_controller = TargetController(self.cleaner, self.judger, self.efis, CFG,
+                                                   engine=self)
+        self._target_controller.start()
         self._thread = threading.Thread(target=self._dae_supervised, daemon=True)
         self._thread.start()
         return True
@@ -1245,13 +1290,13 @@ class MemWiseEngine:
     def stop_daemon(self):
         """请求停止（分段睡眠使守护即时生效）"""
         self._running = False
-        if self._pressure is not None:
-            self._pressure.stop()
+        if self._target_controller is not None:
+            self._target_controller.stop()
 
     def join_daemon(self, timeout=2.0):
-        if self._pressure is not None:
-            self._pressure.stop()
-            self._pressure.join(timeout=min(1.0, timeout))
+        if self._target_controller is not None:
+            self._target_controller.stop()
+            self._target_controller.join(timeout=min(1.0, timeout))
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=timeout)
 
@@ -1406,11 +1451,16 @@ class MemWiseEngine:
         self._running = False
         self.join_daemon(timeout=2)
         try:
-            self.cleaner.shutdown()
+            if self._lanes:
+                for _ln in self._lanes.values():
+                    _ln.stop()
+                for _ln in self._lanes.values():
+                    _ln.join(timeout=0.5)
+                self._lanes = None
         except Exception:
             pass
         try:
-            self._harvest_executor.shutdown(wait=False)
+            self.cleaner.shutdown()
         except Exception:
             pass
 
@@ -1435,1025 +1485,1237 @@ class MemWiseEngine:
         守护周期 optimize 等待锁后 _manual_run 已复位，互不污染）"""
         self._start_opt_thread(self._opt_worker_once, mode, ops)
 
+    def _manual_lanes_idle(self):
+        if self._lanes:
+            for _ln in self._lanes.values():
+                if _ln.busy:
+                    return False
+        return not (self._main_pending or self._base_pending or self._emergency_pending
+                    or self._target_pending)
+
     def _opt_worker(self, mode, ops):
-        with self.cleaner._exec_lock:
-            try:
-                ops = _ops_with_combine(ops)
-                _push_runtime_cfg(self.judger)   # 手动路径没有 5s 热加载：入口必推（never/深度/紧急阈值）
-                # 按调用时模式取参（2026-08-16 模式参数组）：手动优化用该模式自己的参数，
-                # 不受守护周期末同步的"当前模式"影响（审查 P6）
-                self.judger.cfg["efis_params"] = self.efis.get_params(mode)
-                self.judger.sync_pid_from_cfg()  # 手动优化按本次模式参数驱动 PID
-            except Exception:
-                # 2026-12-17（第5段 D5-L5.1）：try 前异常也必须发 opt_done，防 GUI 永久卡“优化中”。
-                import traceback; traceback.print_exc(file=_ERR)
-                self.events.put(('log', "手动优化异常，已自动恢复"))
-                self.events.put(('opt_done', {"mode": mode, "layer2": [], "probe": [],
-                                              "released": 0.0, "net": 0, "pct0": None, "pct1": None}))
-                return
-            try:
-                # 2026-11-25 审查 D5-L1.1：标志置真必须在 try 内（原在 try 外，前几步抛错则永不复位）
-                self.cleaner._manual_run = True  # 手动优化：跳过自动化保守门（前台冷却/连续确认/锚点抑制），保留实时安全门（CPU/IO 活跃）
-                snaps = []
-                for i in range(3):
-                    snaps = self._snap()
-                    if i < 2: time.sleep(2)
-                # 启动信息打包（2026-08-30 分组语义）：观察到+候选预览同批原子输出
-                start_lines = [f"观察到 {len(snaps)} 个进程"]
-                try:
-                    # 候选预览按手动优化口径评估（manual + 本次模式）：与随后实际执行同口径，
-                    # 否则会沿用守护周期遗留的保守门（刚切走/活动确认/稳态抑制/回弹后退 + 旧模式门），
-                    # 出现"有清理却没有候选行"或候选与实际名单对不上的混乱（2026-09-11 F53）
-                    preview = [s.name for s in snaps if self.judger.can_trim(s, manual=True, guard=mode)[0]]
-                    if preview:
-                        shown = '、'.join(preview[:5]) + ('…' if len(preview) > 5 else '')
-                        start_lines.append(f"本次将评估 {len(preview)} 个进程：{shown}")
-                except Exception:
-                    pass
-                self.events.put(('log_batch', start_lines))
-                m0 = winapi.get_memory_status()
-                all_l2 = []; all_probe = []
-                total_net = 0
-                freed0 = self.cleaner.summary()['freed_mb']  # 释放量基线（标量总和口径）
-                for round_idx in range(3):
-                    if round_idx == 0:
-                        r = self.cleaner.optimize(snaps, self.learner, mode, operations=ops, deadline=time.time() + 30)
-                    else:
-                        snaps = self._snap()
-                        r = self.cleaner.optimize(snaps, self.learner, mode, operations=ops, deadline=time.time() + 30)
-                    all_l2.extend(r.get("layer2", []))
-                    all_probe.extend(r.get("probe", []))
-                    total_net += r.get("net_freed", 0)
-                    # 过程节拍（2026-08-30）：长清理拆为可见节拍，消灭轮间静默
-                    self.events.put(('log', f"第 {round_idx + 1}/3 轮完成 · 本轮释放 {r.get('net_freed', 0) / (1 << 20):.0f} MB"))
-                    if round_idx < 2:
-                        time.sleep(2)
-                self._save_learner()
-                m1 = winapi.get_memory_status()
-                freed1 = self.cleaner.summary()['freed_mb']
-                released = max(0.0, freed1 - freed0)  # 三轮释放量标量总和
-                # 结果卡由展示层 _opt_done 单批次整卡输出（唯一摘要源，面板/文件零重复）
-                self.events.put(('opt_done', {
-                    "mode": mode, "layer2": all_l2, "probe": all_probe,
-                    "released": released, "net": total_net,
-                    "pct0": m0['pct'] if m0 else None, "pct1": m1['pct'] if m1 else None}))
-            except Exception:
-                import traceback; traceback.print_exc(file=_ERR)
-                self.events.put(('log', "手动优化异常，已自动恢复"))
-                self.events.put(('opt_done', {
-                    "mode": mode, "layer2": [], "probe": [],
-                    "released": 0.0, "net": 0, "pct0": None, "pct1": None}))
-            finally:
-                self.cleaner._manual_run = False
+        self._manual_run(mode, ops, rounds=3)
 
     def _opt_worker_once(self, mode, ops):
-        """守护运行中即时优化的执行体：单轮快照+单轮 optimize（守护周期互斥见调用方注释）"""
-        with self.cleaner._exec_lock:
+        self._manual_run(mode, ops, rounds=1)
+
+    def _manual_run(self, mode, ops, rounds=3):
+        """手动即时优化：暂停守护调度与报告；独占 Memory Gate；进程 1/3 轮 + 系统事务一次。
+        """
+        mode = mode if mode in CLEAN_MODES else "normal"
+        try:
+            self._manual_active = True
             try:
-                ops = _ops_with_combine(ops)
-                _push_runtime_cfg(self.judger)   # 手动路径没有 5s 热加载：入口必推（never/深度/紧急阈值）
-                self.judger.cfg["efis_params"] = self.efis.get_params(mode)  # 按调用时模式取参
-                self.judger.sync_pid_from_cfg()  # 手动优化按本次模式参数驱动 PID
+                ops = list(ops) if ops is not None else None
             except Exception:
                 import traceback; traceback.print_exc(file=_ERR)
                 self.events.put(('log', "手动优化异常，已自动恢复"))
                 self.events.put(('opt_done', {"mode": mode, "layer2": [], "probe": [],
                                               "released": 0.0, "net": 0, "pct0": None, "pct1": None}))
                 return
-            try:
-                # 2026-11-25 审查 D5-L1.1：同 _opt_worker（标志置真移入 try）
-                self.cleaner._manual_run = True
-                snaps = self._snap()
-                # 候选预览（2026-08-30 与三轮版对齐）：点击后告知将清理范围
+            # 等调度器/在途 lane 收敛，manual 才独占 Gate（不取消内核调用、无超时）。
+            while self._lanes is not None and not self._manual_lanes_idle():
+                time.sleep(0.1)
+            with self.cleaner._exec_lock:
                 try:
-                    # 候选预览按手动优化口径评估（manual + 本次模式）：与随后实际执行同口径，
-                    # 否则会沿用守护周期遗留的保守门（刚切走/活动确认/稳态抑制/回弹后退 + 旧模式门），
-                    # 出现"有清理却没有候选行"或候选与实际名单对不上的混乱（2026-09-11 F53）
-                    preview = [s.name for s in snaps if self.judger.can_trim(s, manual=True, guard=mode)[0]]
-                    if preview:
-                        shown = '、'.join(preview[:5]) + ('…' if len(preview) > 5 else '')
-                        self.events.put(('log', f"本次将评估 {len(preview)} 个进程：{shown}"))
-                except Exception:
-                    pass
-                m0 = winapi.get_memory_status()
-                freed0 = self.cleaner.summary()['freed_mb']
-                r = self.cleaner.optimize(snaps, self.learner, mode, operations=ops, deadline=time.time() + 30)
-                self._save_learner()
-                m1 = winapi.get_memory_status()
-                freed1 = self.cleaner.summary()['freed_mb']
-                released = max(0.0, freed1 - freed0)
-                # 结果卡由展示层 _opt_done 单批次整卡输出（唯一摘要源，面板/文件零重复）
-                self.events.put(('opt_done', {
-                    "mode": mode, "layer2": r.get("layer2", []), "probe": r.get("probe", []),
-                    "released": released, "net": r.get("net_freed", 0),
-                    "pct0": m0['pct'] if m0 else None, "pct1": m1['pct'] if m1 else None}))
-            except Exception:
-                import traceback; traceback.print_exc(file=_ERR)
-                self.events.put(('log', "即时优化异常，已自动恢复"))
-                self.events.put(('opt_done', {
-                    "mode": mode, "layer2": [], "probe": [],
-                    "released": 0.0, "net": 0, "pct0": None, "pct1": None}))
-            finally:
-                self.cleaner._manual_run = False
-
-    # ── 守护线程（逐行搬移自原 GUI，行为不变）──
-    def _dae_worker(self):
-        h_low = None
-        try:
-            # 创建内存通知对象（事件驱动取代轮询；HIGH 通知无消费方——只 wait LOW，不创建浪费句柄）
-            h_low = winapi.create_memory_resource_notification(
-                winapi.MEMORY_RESOURCE_NOTIFICATION_TYPE_LOW)
-            use_event_driver = h_low is not None
-            if not use_event_driver:
-                # 机器级永久特征（通知对象不可用 ⇒ 守护改轮询等待）⇒ crash 通道一次性留痕
-                try:
-                    _event_log("系统环境: 内存资源通知对象不可用，守护改用轮询等待（功能不受影响，等待粒度退化为 1 秒）")
-                except Exception:
-                    pass
-
-            interval = CFG.get("interval", 60)  # 与 DEFAULT_CFG 一致（原 30 系历史默认值残留）
-            last_cfg_check = 0
-            last_save = 0
-            startup_logged = False
-            overtime_debt = 0  # 累计超时债务（秒），下一轮 deadline 中扣除
-
-            while self._running:
-                tick_start = time.time()
-                # 60s 完整周期从等待开始计（pre_wait 计入周期，防长期漂移）
-                cycle_start = tick_start
-
-                # 收尾上一轮超时的 harvest（尽力等待，避免双份 trim 叠加）
-                ph = self._pending_harvest
-                if ph is not None:
+                    # 在途主轮/目标已全部收敛后才切手动标志与模式参数，避免污染它们。
+                    self.cleaner._manual_run = True
+                    _push_runtime_cfg(self.judger)
+                    self.judger.cfg["efis_params"] = self.efis.get_params(mode)
+                    self.judger.sync_pid_from_cfg()
+                    snaps = self._snap()
+                    start_lines = [f"观察到 {len(snaps)} 个进程"]
                     try:
-                        if not ph.done():
-                            ph.result(timeout=5)
+                        preview = [s.name for s in snaps if self.judger.can_trim(s, manual=True, guard=mode)[0]]
+                        if preview:
+                            shown = '、'.join(preview[:5]) + ('…' if len(preview) > 5 else '')
+                            start_lines.append(f"本次将评估 {len(preview)} 个进程：{shown}")
                     except Exception:
                         pass
-                    if ph.done():
-                        self._pending_harvest = None   # 未完成则保留；下轮由 _pending_busy 跳过新收割（P25）
-
-                # 事件驱动等待：内存变化或超时（仅短等待，由 deadline 控制总周期）
-                pre_wait = max(3, interval // 15)
-                if use_event_driver:
-                    for _ in range(pre_wait):
-                        if not self._running:
-                            return
-                        ret = winapi.wait_for_object(h_low, 1000)
-                        if ret == "signaled":
-                            break
-                else:
-                    for _ in range(pre_wait):
-                        if not self._running:
-                            return
-                        time.sleep(1)
-
-                # 60s 周期从工作阶段继续计算（等待已计入 cycle_start）
-                m = winapi.get_memory_status()
-                if not m:
-                    # 2026-12-10：不可中断的 sleep(interval)（最长 3600s）会让「停守护/退出」长阻塞；
-                    # 改为 1 秒切片并持续检查停止标志。
-                    for _ in range(max(1, int(interval))):
-                        if not self._running:
-                            return
-                        time.sleep(1)
-                    continue
-                self._cycle_avail_start = m["avail"]   # 周期起点可用内存（净留存率维分子基准）
-                snaps = self._snap()
-
-                learned = len(self.learner.profiles)
-
-                self._cycle_log_groups = []  # 本周期末分组输出缓存（每项一个逻辑组，2026-08-30）
-                self._cycle_summary_extra = []   # 并入「周期汇总」组的附加行（元认知/泄漏提示，2026-11-22）
-                # 工作集硬上限施加（幂等 syscall；五守卫+降频见方法体；播报入周期批）
-                self._apply_ws_caps(snaps)
-                efis_msg = None  # 本周期 EFIS 调参消息（并入周期批输出）
-                # 启动观察消息即时输出（用户定稿：及时反馈，不打包延迟）
-                if not startup_logged:
-                    self.events.put(('log', f"观察到 {len(snaps)} 个进程 · 已有 {learned} 个画像"))
-                    startup_logged = True
-                self._refill_cycle = False  # 周期内触发标记（周期末状态机判定）
-                agg_first = self.judger.aggressiveness
-                agg_max = agg_first  # 本轮峰值
-                layer3_ran_start = self.cleaner.summary().get("layer3_ran", 0)
-                deep_triggered = False  # 本轮是否触发过深度清理
-                self._emergency_done_cycle = False  # 本轮是否已触发紧急清理（周期内去重）
-                # 游戏态冻结判定（2026-08-30）：本周期内游戏任意时刻开启 → 本周期统计
-                # 不进入 EFIS 评估（翻转周期整周期隔离，防游戏期统计污染参数组）
-                game_seen = self.cleaner.game_mode
-
-                # 清理
-                mode = CFG.get("clean_mode", "normal")  # 读 CFG 镜像：tk 变量非线程安全，daemon 线程不触碰 Tk 对象
-                # 模式参数组同步（2026-08-16）：EFIS 调参按模式隔离，周期开始即对齐
-                self.efis.set_mode(mode)
-                # 消费源即时同步（审查 P4）：模式切换后首个周期即用新模式参数，
-                # 不等周期末调参（原实现首周期沿用上一模式参数）
-                self.judger.cfg["efis_params"] = self.efis.get_params()
-                self.judger.sync_pid_from_cfg()  # 响应类参数随模式组切换即时进 PID
-                agg = self.judger.update_pressure(m['pct'])
-                ops = _ops_with_combine(CFG.get("clean_operations"))
-                # 连续优化循环：deadline + 多次 optimize + gap fill + blitz
-                m_emerg = winapi.get_memory_status()
-                if m_emerg and _emergency_active(m_emerg):
-                    _saved_efis = self.judger.cfg.get("efis_params")
-                    self.judger.cfg["efis_params"] = self.efis.get_params("full")  # 紧急 full 用 full 组参数（审查 P5）
-                    agg_emerg = self.judger.update_pressure(m_emerg["pct"])
-                    self.cleaner.optimize(snaps, self.learner, "full", operations=ops, aggressiveness=agg_emerg,
-                                           deadline=time.time() + 25)
-                    if _saved_efis is not None:
-                        self.judger.cfg["efis_params"] = _saved_efis
-                    self._cycle_log_groups.append(["紧急触发清理(full模式)"])
-                    self._emergency_done_cycle = True
-                # 周期级择时判定（2026-11-19 决策 B）：gap 与 harvest 共用同一次判定
-                self.cleaner.begin_cycle(mode)
-                self._refresh_self_pids()
-                interval = self._effective_interval(CFG.get("interval", 60))  # 周期恒为设定值（2026-11-23 定稿；回涨靠周期内追加收割）
-                deadline = time.time() + interval - 3 - overtime_debt
-                # P26：债务不得把本周期压到“连一次 gap 都没有”；至少保留 0.5s 轻量压制段
-                if deadline - 6 <= time.time():
-                    # 2026-12-10：下限提到 7.5s——gap 循环入口是 `now < deadline-6`，6.5 时
-                    # interval 较小（如 10s）会一次 gap 都不跑。
-                    deadline = time.time() + 7.5
-                l2_all = []; probe_all = []
-                gap_base = max(8, min(20, CFG.get("gap_seconds", 12)))
-                gap = gap_base
-                if self.cleaner.game_mode:
-                    gap = gap_base * 1.5  # 游戏模式：降低操作密度，减少对磁盘I/O的竞争
-                prev_per_proc = 0.0
-                while time.time() < deadline - 6 and self._running:
-                    gap_end = min(time.time() + gap, deadline - 6)
-                    snap_skip = 0
-                    while time.time() < gap_end and self._running:
-                        # 快照降频：每3s采集一次（节省~20% CPU/功耗，进程列表在gap期间变化极小）
-                        if snap_skip <= 0:
+                    self.events.put(('log_batch', start_lines))
+                    m0 = winapi.get_memory_status()
+                    all_l2 = []; all_probe = []
+                    freed0 = self.cleaner.summary()['freed_mb']
+                    for round_idx in range(rounds):
+                        if round_idx > 0:
                             snaps = self._snap()
-                            try:
-                                _fpid = winapi.get_foreground_pid()
-                                if _fpid != self._fg_pid:
-                                    self._fg_pid = _fpid
-                                    self._fg_since = time.time()
-                                    self._fg_name = next((s.name for s in snaps if s.pid == _fpid), "")
-                            except Exception:
-                                pass
-                            # D4 专项（2026-11-21）：full 模式快照 3s→2s，把每周期快照
-                            # 从 ~11 提到 ~16；其他模式保持 3s，避免无谓开销。
-                            snap_skip = 4 if mode in ("full", "extreme") else 6
-                            # 回弹驱动（C 方案，2026-08-14；2026-11-23 叠 A 方案）：
-                            # 回填量超过上轮释放的一定比例 → gap 收紧、提前进入收割。
-                            # 比例按压力分档：偏紧/短缺放宽到 35%（用尽手段），充裕维持 60%
-                            # （充裕时长回来的多是系统缓存，压得太密只会 churn）。
-                            if mode in ("full", "extreme") and self._last_harvest_freed > (32 << 20) \
-                                    and self._last_harvest_ws is not None:
-                                _ws_now = sum(getattr(s, 'ws', 0) for s in snaps)
-                                _refill = max(0, _ws_now - self._last_harvest_ws)
-                                try:
-                                    _tier_r = self._pressure_tier()
-                                except Exception:
-                                    _tier_r = 0
-                                _rthr = 0.35 if _tier_r >= 1 else 0.6
-                                if _refill > self._last_harvest_freed * _rthr:
-                                    gap = max(8.0, gap - 4)
-                                    self._refill_cycle = True  # 周期内触发标记
-                                    self._refill_total = _refill  # 最新回涨量
-                            # 游戏模式：快照后实时检测启动/退出（检测零开销），
-                            # 周期内启动又退出时，两条日志按序进入周期末打包通道
-                            if mode == "extreme":
-                                game_now = False
-                                if self.cleaner.game_mode:
-                                    self.cleaner.game_mode = False
-                                    self.cleaner.judger.game_mode = False
-                                    self.cleaner.judger._game_pid_set.clear()
-                                    self.cleaner._game_mode_manual = False
-                            else:
-                                game_now = self.cleaner._is_user_game_running(snaps)
-                            if game_now:
-                                game_seen = True  # 本周期游戏曾开启（冻结判定）
-                            if self.cleaner._game_mode_manual:
-                                # 手动模式：实时刷新 PID 保护集（含子进程树），不自动切换模式；
-                                # 游戏退出同样清空失效 PID（与 _layer2_process 同口径防 PID 复用误
-                                # 保护——该分支不进入 L2，此处是唯一清空点，2026-10-25 补）
-                                if game_now:
-                                    self.cleaner.judger._game_pid_set = self.cleaner._build_game_pid_set(snaps)
-                                elif self.cleaner.judger._game_pid_set:
-                                    self.cleaner.judger._game_pid_set.clear()
-                                    self.cleaner._game_tree_mem = {}
-                            elif not self.cleaner.game_mode and game_now:
-                                # 2026-12-17（第5段 D5-L1.1）：先刷新保护集再置开启，避免
-                                # “已开启但保护集还是空”的窗口。
-                                self.cleaner.judger._game_pid_set = self.cleaner._build_game_pid_set(snaps)
-                                self.cleaner.judger.game_mode = True
-                                self.cleaner.game_mode = True
-                                self._cycle_log_groups.append(["检测到游戏运行 · 启用 游戏模式"])
-                            elif self.cleaner.game_mode and not game_now:
-                                # 实时退出（2026-09-06 用户定稿：实时监测，游戏模式随游戏
-                                # 启停即时生效，无确认周期；原"连续 2 周期确认"在 gap 快照
-                                # 节奏下实为 2×3s，与本意不符）
-                                self.cleaner.judger.game_mode = False
-                                self.cleaner.judger._game_pid_set.clear()
-                                self.cleaner.game_mode = False
-                                self.cleaner._game_tree_mem = {}
-                                self._cycle_log_groups.append(["游戏已退出 · 恢复正常模式"])
-                            # 高频压制梯度：registry 零磁盘干扰，游戏模式同样执行（游戏流畅只禁磁盘类操作）；
-                            # deep/full 追加系统级持续清（standby/脏页零 PF 成本——缓存重建后立即回收，
-                            # 可用内存持续高位，抑制"压缩后回弹"）；游戏模式恒 registry（流畅优先）
-                            if self.cleaner.game_mode:
-                                ops_gap = {"registry"}
-                            elif mode in ("full", "extreme"):
-                                _now_gap = time.time()
-                                ops_gap = set()
-                                # 廉价压缩节拍（2026-11-23）：全清未到期时也保持每 6 秒
-                                # 一次 registry + standby_low——两项合计 <0.1s、无 PF 代价，
-                                # 保证 full 在 gap 段不出现"大段什么都不做"。
-                                if _now_gap - getattr(self, "_gap_cheap_ts", 0.0) >= 6.0:
-                                    ops_gap |= {"registry", "standby_low"}
-                                    self._gap_cheap_ts = _now_gap
-                                if not ops_gap:
-                                    ops_gap = {"registry"}
-                            elif mode == "deep":
-                                ops_gap = {"registry", "standby", "modified"}
-                            else:
-                                ops_gap = {"registry"}
-                                    # 2026-12-10 B3-4：gap 段的系统级操作此前在 _exec_lock 之外执行，
-                            # 与手动优化并发时会互相污染 _round_ops/_round_time 与释放量测量；
-                            # 改为非阻塞取锁：手动轮正在跑就跳过本 tick（下个 gap 再试），
-                            # 不改变执行顺序、不新增锁、不阻塞守护线程。
-                            if self.cleaner._exec_lock.acquire(blocking=False):
-                                try:
-                                    self.cleaner._layer1_memreduct(full=(mode in ("full", "extreme")), ops=ops_gap, clean_self=False)
-                                finally:
-                                    self.cleaner._exec_lock.release()
-                            if mode in CLEAN_MODES:
-                                # fast_track 重清限流：每循环最多 5 个（0.1s 测速 × 5 ≈ 循环间隔；
-                                # 成功者移队尾轮转覆盖全池）——full 池扩大后防循环拖慢。
-                                # ⛔ 执行域隔离（2026-10-25 原理审查）：手动优化持 exec_lock 期间
-                                # 本段不得执行——fast retrim 与手动 trim 并发交错会令双方 pre/post
-                                # 测量互相污染（释放统计失真）。非阻塞获取，拿不到跳过本轮（下轮再试）
-                                if self.cleaner._exec_lock.acquire(blocking=False):
-                                    try:
-                                        for ft_pid in list(self.cleaner._fast_track)[:5]:
-                                            if ft_pid in self.cleaner.judger._game_pid_set:
-                                                self.cleaner._fast_track.pop(ft_pid, None)
-                                                continue
-                                            # 带回记录时的创建时间做身份复检（PID 复用防护，2026-09-11 审查 F12）
-                                            _ft_snap = next((s for s in snaps if s.pid == ft_pid), None)
-                                            if _ft_snap is None:
-                                                # 快照里没有它（已退出/PID 复用）：无法确认身份，不重清
-                                                self.cleaner._fast_track.pop(ft_pid, None)
-                                                continue
-                                            if not self.cleaner.fast_retrim(ft_pid, self.cleaner._fast_track.get(ft_pid),
-                                                                            snap=_ft_snap):
-                                                self.cleaner._fast_track.pop(ft_pid, None)
-                                            else:
-                                                # 成功者移到队尾：下轮轮转后续成员，全池覆盖（2026-09-26 审查
-                                                # F3：dict 插入序稳定，恒成功的高回填进程原会永久占住前 5 位，
-                                                # 池尾成员整轮不被覆盖）；取局部引用防与手动优化每轮重建的重绑竞态
-                                                _ft_map = self.cleaner._fast_track
-                                                if ft_pid in _ft_map:
-                                                    _ft_map[ft_pid] = _ft_map.pop(ft_pid)
-                                    finally:
-                                        self.cleaner._exec_lock.release()
-                        snap_skip -= 1
-                        m2 = winapi.get_memory_status()
-                        if m2:
-                            agg = self.judger.update_pressure(m2["pct"]); m = m2
-                            agg_max = max(agg_max, agg)
-                            # 周期内紧急即时响应：内存飙到阈值立即 full 清理（不等下一周期），每周期至多一次
-                            if _emergency_active(m2) and not self._emergency_done_cycle:
-                                self._emergency_done_cycle = True
-                                self._cycle_log_groups.append(["周期内紧急触发清理(full模式)"])
-                                _saved_efis = self.judger.cfg.get("efis_params")
-                                self.judger.cfg["efis_params"] = self.efis.get_params("full")  # 紧急 full 用 full 组参数（审查 P5）
-                                self.cleaner.optimize(snaps, self.learner, "full",
-                                                      operations=ops, aggressiveness=agg,
-                                                      deadline=time.time() + 25)
-                                if _saved_efis is not None:
-                                    self.judger.cfg["efis_params"] = _saved_efis
-                                m2 = winapi.get_memory_status()
-                                if m2:
-                                    m = m2
-                                    agg = self.judger.update_pressure(m2["pct"])
-                                    agg_max = max(agg_max, agg)
-                        # 节奏控制：0.5s 间隔保持高频温和压制，杜绝忙循环空转烧 CPU
-                        time.sleep(0.5)
-                    # gap-fill 天花板：统一用 normal（deep/full/extreme 的重操作留给 harvest）
-                    gap_fill_mode = "normal"
-                    # 游戏模式同样执行：optimize 内部对游戏进程树绝对保护、跳过磁盘干扰系统操作，
-                    # 非游戏进程持续积极清理为游戏腾出内存（游戏流畅只依赖 PID 保护与磁盘操作跳过）
-                    result = self.cleaner.optimize(snaps, self.learner, gap_fill_mode, operations=ops, aggressiveness=agg, internal_gap=True,
-                                                   allow_layer3=False, deadline=time.time() + 5)
-                    agg = result.get("aggressiveness", agg)
-                    l2_all.extend(result.get("layer2", []))
-                    probe_all.extend(result.get("probe", []))
-                    trimmed_n = len([t for t in result.get("layer2", []) if t[1]])
-                    # gap 自适应：纯进程释放口径（系统级释放不稀释每进程收益）
-                    release = sum(t[2] for t in result.get("layer2", []) if t[1])
-                    per_proc = release / max(trimmed_n, 1)
-                    if prev_per_proc > 0 and trimmed_n > 0:
-                        if per_proc > prev_per_proc * 1.3:
-                            gap = max(8.0, gap - 2)
-                        elif per_proc < prev_per_proc * 0.7:
-                            # 上界收敛到配置文档区间 8-20（2026-09-11 审查 F10）：原 25 会越出
-                            # 用户可设范围（UI 明示 8~20 秒），设 20 的用户被意外改成 25
-                            gap = min(20.0, gap + 3)
-                    prev_per_proc = per_proc
-                while time.time() < deadline - 4 and self._running:
-                    if mode in CLEAN_MODES:
-                        # 尾段轻压制同 gap 梯度：full 含 standby/脏页持续清，deep 含 standby/脏页
-                        if self.cleaner.game_mode:
-                            ops_tail = {"registry"}
-                        elif mode in ("full", "extreme"):
-                            ops_tail = {"registry", "standby", "standby_low", "modified"}
-                        elif mode == "deep":
-                            ops_tail = {"registry", "standby", "modified"}
-                        else:
-                            ops_tail = {"registry"}
-                                # 2026-12-10 B3-4 尾段：与 gap 段同口径——非阻塞取锁，避免尾段系统操作
-                        # 与手动优化并发污染 _round_ops/_round_time/_heavy_last_ms。
-                        if self.cleaner._exec_lock.acquire(blocking=False):
-                            try:
-                                self.cleaner._layer1_memreduct(full=False, ops=ops_tail, clean_self=False)
-                            finally:
-                                self.cleaner._exec_lock.release()
-                    time.sleep(1.5)
-                # harvest：每轮完整收割（游戏进程由 PID 保护、系统缓存由 game_mode 跳过，
-                # 非游戏进程清理不影响游戏流畅；图表每轮保持真实数据）
-                if not self._running:
-                    break
-                # harvest 独立 1 线程池执行：与 trim 池彻底隔离——
-                # 原提交到 _trim_executor 池内嵌套（harvest 占线程 + 内部 _bounded_submit 再向同池提交）：
-                # 1 核机器 max_workers=1 死锁致 harvest 永久超时；多核时排队时间计入 30s 超时误判 partial
-                # 回涨状态机（2026-08-14 定稿，2026-09-26 前移）：进入回涨快提示一次 → 持续静默 →
-                # 回落提示恢复。判据（_refill_cycle/_refill_total）在本周期轮询阶段即已定稿，故这里
-                # 先于本轮强度决策求值——F1 与播报读同一次判定，且回涨量配的除数是上一轮释放量。
-                # 动作状态仍按单轮判定（收紧/lite 语义不变）；GUI 播报加闸（2026-11-20）：
-                # 进入需连续 3 轮、恢复需连续 10 轮，且两条之间 ≥600s；抖动期全程静默。
-                # 文件侧每次状态翻转仍留一行诊断（可追溯，不打扰界面）。
-                if self._refill_cycle:
-                    self._refill_hot_streak += 1
-                    self._refill_cool_streak = 0
-                else:
-                    self._refill_cool_streak += 1
-                    self._refill_hot_streak = 0
-                _rnow = time.time()
-                _rate = int(round(self._refill_total / max(self._last_harvest_freed, 1) * 100))
-                if self._refill_cycle and not self._refill_hot:
-                    if self._refill_hot_streak >= 3 and _rnow - self._refill_msg_ts >= 600:
-                        self._cycle_log_groups.append(
-                            [f"↻ 内存回涨较快，仅上轮收割后即回涨{_rate}% · 将持续收紧收割节奏直到放缓"])
-                        self._refill_msg_ts = _rnow
-                        self._refill_announced = True
-                if (not self._refill_cycle) and self._refill_hot:
-                    if self._refill_announced and self._refill_cool_streak >= 10 and _rnow - self._refill_msg_ts >= 600:
-                        self._cycle_log_groups.append(["内存回涨已放缓，试探性恢复正常收割节奏"])
-                        self._refill_msg_ts = _rnow
-                        self._refill_announced = False
-                self._refill_hot = self._refill_cycle
-                if self._refill_hot != self._refill_log_state:
-                    self._refill_log_state = self._refill_hot
+                        m0 = m0 or winapi.get_memory_status()
+                        r = self.cleaner.run_process(snaps, self.learner, mode, operations=ops,
+                                                     deadline=time.time() + 30, set_mode=True)
+                        all_l2.extend(r.get("layer2", []))
+                        all_probe.extend(r.get("probe", []))
+                        self.events.put(('log', f"第 {round_idx + 1}/{rounds} 轮完成 · 本轮释放 {r.get('net_freed', 0) / (1 << 20):.0f} MB"))
+                        if round_idx < rounds - 1:
+                            time.sleep(2)
+                    # 系统事务一次（不随进程轮重复）；full/extreme 走配对 reclaim；IO/Combine 同步。
+                    self.cleaner._last_mode = mode
+                    sysr = system_ops.manual_round(self.cleaner, mode, ops,
+                                                   game=self.cleaner.game_mode,
+                                                   combine_enabled=CFG.get("combine_enabled", True))
+                    self._save_learner()
+                    m1 = winapi.get_memory_status()
+                    freed1 = self.cleaner.summary()['freed_mb']
+                    released = max(0.0, freed1 - freed0)
+                    net = 0
                     try:
-                        _log_write("诊断", "R|%d|%d|%d" % (
-                            1 if self._refill_hot else 0,
-                            int(self._refill_total) >> 20, int(self._last_harvest_freed) >> 20), raw=True)
+                        if m0 and m1:
+                            net = max(0, (m0['total'] - m0['avail']) - (m1['total'] - m1['avail']))
+                    except Exception:
+                        net = 0
+                    self.events.put(('opt_done', {
+                        "mode": mode, "layer2": all_l2, "probe": all_probe,
+                        "released": released, "net": net,
+                        "pct0": m0['pct'] if m0 else None, "pct1": m1['pct'] if m1 else None}))
+                except Exception:
+                    import traceback; traceback.print_exc(file=_ERR)
+                    self.events.put(('log', "手动优化异常，已自动恢复"))
+                    self.events.put(('opt_done', {
+                        "mode": mode, "layer2": [], "probe": [],
+                        "released": 0.0, "net": 0, "pct0": None, "pct1": None}))
+        finally:
+            self.cleaner._manual_run = False
+            try:
+                self._prev_stats = dict(self.cleaner.summary())
+            except Exception:
+                pass
+            if self._running:
+                self._manual_restart = True
+            else:
+                self._manual_active = False
+
+    # ── FW-2.0 固定报告 tick / 异步 lane / 闭合窗口 ──
+
+    def _ensure_workers(self):
+        if self._lanes is None:
+            self._lanes = {
+                'process': Lane('memwise-process'),
+                'memory': Lane('memwise-memory'),
+                'reclaim': Lane('memwise-reclaim'),
+                'io': Lane('memwise-io'),
+                'combine': Lane('memwise-combine'),
+                'emergency': Lane('memwise-emergency'),
+            }
+        if self._target_controller is None:
+            self._target_controller = TargetController(self.cleaner, self.judger, self.efis, CFG, engine=self)
+            self._target_controller.start()
+
+    def _mode_now(self):
+        m = CFG.get('clean_mode', 'normal')
+        return m if m in CLEAN_MODES else 'normal'
+
+    def _ops_now(self):
+        ops = CFG.get('clean_operations', [])
+        return list(ops) if isinstance(ops, list) else []
+
+    def _ops_key_now(self):
+        return (tuple(sorted(self._ops_now())), bool(CFG.get('combine_enabled', True)))
+
+    def _rotate_window(self, mono):
+        with self._win_lock:
+            self._window_id += 1
+            self._ledger.reset()
+            self._window_start_mono = mono
+            self._window_avail_start = 0.0
+            self._window_mode = 'normal'
+            self._window_ops = []
+            self._window_ops_key = None
+            self._window_game_seen = False
+            self._window_mode_changed = False
+            self._window_ops_changed = False
+            self._window_emergency_seen = False
+            self._window_trim_deferred = False
+            self._window_fault = None
+            self._main_done = False
+            self._base_done = False
+            self._base_mem_future = None
+            self._io_done = True
+            self._combine_done = True
+            self._emergency_done_cycle = False
+            self._target_pending = False
+            self._refill_cycle = False
+            self._cycle_l2 = []
+            self._cycle_eris_ok = False
+            self._cycle_eris_result = {}
+            self._window_agg_max = 0.0
+            self._cycle_log_groups = []
+            self._cycle_summary_extra = []
+
+    def _start_window(self, mono, wall):
+        self._interval = self._effective_interval(CFG.get('interval', 60))
+        self._target_quiet_s = min(10.0, max(2.0, self._interval * 0.15))
+        mode = self._mode_now()
+        ops = self._ops_now()
+        with self._win_lock:
+            self._next_tick_mono = mono + self._interval
+            self._window_start_mono = mono
+            self._window_start_wall = wall
+            self._window_mode = mode
+            self._window_ops = list(ops)
+            self._window_ops_key = self._ops_key_now()
+            can_main = not self._main_pending
+            if can_main:
+                # 窗口起点先占住 main，防 TargetController 在 snap/提交前抢跑
+                self._main_pending = True
+        self._refresh_self_pids()
+        try:
+            if self._target_controller is not None:
+                self._target_controller.window_stats(reset=True)
+        except Exception:
+            pass
+        try:
+            self._gap_seconds_eff = max(8.0, min(20.0, int(CFG.get('gap_seconds', 12) or 12)))
+        except Exception:
+            self._gap_seconds_eff = 12.0
+        self._gap_next_mono = mono + self._gap_seconds_eff
+        self._gap_prev_per_proc = 0.0
+        try:
+            _push_runtime_cfg(self.judger)
+            self.efis.set_mode(mode)
+            self.judger.cfg['efis_params'] = self.efis.get_params()
+            self.judger.sync_pid_from_cfg()
+            self.cleaner.begin_cycle(mode)
+        except Exception:
+            pass
+        try:
+            m = winapi.get_memory_status()
+        except Exception:
+            m = {}
+        with self._win_lock:
+            self._window_avail_start = float((m or {}).get('avail') or 0)
+        snaps = self._snap()
+        self._sync_game_from_snaps(snaps, mode)
+        try:
+            self._apply_ws_caps(snaps)
+        except Exception:
+            pass
+        # 紧急在周期起点触发：本窗不做常规 main/IO/combine，避免重复进程轮。
+        if m and _emergency_active(m) and not self.cleaner._manual_run:
+            self._emergency_done_cycle = True
+            self._launch_emergency(snaps, mode, ops)
+            with self._win_lock:
+                if can_main:
+                    self._main_pending = False
+            return
+        if can_main:
+            self._submit_main(mode, ops, snaps, m, reserved=True)
+        self._submit_io(mode, ops)
+        self._submit_combine(mode, ops)
+
+    def _sync_game_from_snaps(self, snaps, mode):
+        try:
+            self.cleaner.sync_game_mode(snaps, mode)
+        except Exception:
+            pass
+        if self.cleaner.game_mode:
+            with self._win_lock:
+                self._window_game_seen = True
+
+    def _submit_main(self, mode, ops, snaps, m, reserved=False):
+        with self._win_lock:
+            if self._manual_active and not reserved:
+                self._main_pending = False
+                return False
+            if self._main_pending and not reserved:
+                return False
+            self._main_pending = True
+            self._main_done = False
+            self._main_window = self._window_id
+            win = self._window_id
+        agg = self.judger.aggressiveness
+        try:
+            if m:
+                agg = self.judger.update_pressure(m.get('pct', 0.0))
+        except Exception:
+            pass
+        deadline = time.time() + max(6.0, min(25.0, self._interval - 5.0))
+        fut = self._lanes['process'].submit(self._main_job, win, snaps, mode, ops, agg, deadline)
+        if fut is None:
+            with self._win_lock:
+                self._main_pending = False
+            return False
+        with self._win_lock:
+            self._main_future = fut
+        fut.add_done_callback(lambda f, w=win: self._on_main_done(w, f))
+        return True
+
+    def _main_job(self, win, snaps, mode, ops, agg, deadline):
+        return self.cleaner.run_process(snaps, self.learner, mode, operations=ops,
+                                        aggressiveness=agg, allow_layer3=True,
+                                        deadline=deadline, set_mode=True)
+
+    def _on_main_done(self, win, fut):
+        res = None
+        err = None
+        try:
+            res = fut.result()
+        except Exception as e:
+            err = e
+        with self._win_lock:
+            current = (win == self._window_id)
+            if res:
+                self._ledger.add_freed('proc', res.get('freed_bytes', res.get('net_freed', 0)))
+                if current:
+                    self._cycle_l2 = list(res.get('layer2', []) or [])
+                    self._last_process_freed = int(res.get('net_freed', 0) or 0)
+                    self._last_process_ws = None
+                    if res.get('trim_deferred'):
+                        self._window_trim_deferred = True
+                    try:
+                        self._window_agg_max = max(self._window_agg_max, float(res.get('aggressiveness') or 0.0))
                     except Exception:
                         pass
-                # F1 压力自适应（2026-09-26 用户定稿）：内存宽裕 + 上轮回涨快 ⇒ full 模式轻量轮。
-                # 占用回升到阈值或回涨放缓立即恢复全强度；手动优化与紧急 full 不走此路径（各自全强度）。
-                # 本轮是否轻量不单独播报——回涨快慢由上面状态机统一播报，同一信号不两个时点各说一次
-                _lite = self.cleaner.is_lite_round(mode, getattr(self.judger, "_last_mem_pct", 100),
-                                                   self._refill_hot)
-                _pending_busy = (self._pending_harvest is not None
-                                 and not self._pending_harvest.done())
-                if _pending_busy:
-                    self._harvest_stuck = getattr(self, "_harvest_stuck", 0) + 1
-                    if self._harvest_stuck == 2:
-                        try:
-                            _event_log("harvest 连续两轮未完成（可能卡在内核调用）；清理暂缓，等待其自然结束")
-                        except Exception:
-                            pass
+                    self._main_done = True
+            else:
+                if current:
+                    self._window_fault = 'main:%r' % (err,)
+        if current and res is not None:
+            # 先占住 base，再放行 target（防 main→base 之间缝隙里 target 抢跑）
+            self._submit_base(win)
+            with self._win_lock:
+                self._main_pending = False
+        else:
+            with self._win_lock:
+                self._main_pending = False
+        if current and res is None:
+            with self._win_lock:
+                self._base_pending = False
+                self._base_done = False
+
+    def _submit_base(self, win):
+        with self._win_lock:
+            if self._base_pending:
+                return
+            self._base_pending = True
+            self._base_done = False
+            self._base_window = win
+            mode = self._window_mode
+            ops = list(self._window_ops)
+        game = self.cleaner.game_mode
+        fut = self._lanes['memory'].submit(self._base_mem_job, mode, ops, game)
+        if fut is None:
+            with self._win_lock:
+                self._base_pending = False
+            return
+        with self._win_lock:
+            self._base_mem_future = fut
+        fut.add_done_callback(lambda f, w=win: self._on_base_mem_done(w, f))
+
+    def _base_mem_job(self, mode, ops, game):
+        with self.cleaner._exec_lock:
+            return system_ops.memory_base(self.cleaner, mode, ops, game=game)
+
+    def _base_reclaim_job(self, mode, ops, game):
+        with self.cleaner._exec_lock:
+            return system_ops.reclaim_base(self.cleaner, mode, ops, game=game)
+
+    def _on_base_mem_done(self, win, fut):
+        res = None
+        try:
+            res = fut.result()
+        except Exception as e:
+            with self._win_lock:
+                if win == self._window_id:
+                    self._window_fault = 'base_mem:%r' % (e,)
+        if res:
+            self._ledger.add(res)
+        with self._win_lock:
+            current = (win == self._window_id)
+            mode = self._window_mode
+            ops = list(self._window_ops)
+        if res is not None and mode in ('full', 'extreme') and current:
+            game = self.cleaner.game_mode
+            f2 = self._lanes['reclaim'].submit(self._base_reclaim_job, mode, ops, game)
+            if f2 is not None:
+                f2.add_done_callback(lambda f, w=win: self._on_base_reclaim_done(w, f))
+                return
+            with self._win_lock:
+                self._window_fault = 'base_reclaim_submit'
+        self._finish_base(win)
+
+    def _on_base_reclaim_done(self, win, fut):
+        try:
+            res = fut.result()
+            self._ledger.add(res)
+        except Exception as e:
+            with self._win_lock:
+                if win == self._window_id:
+                    self._window_fault = 'base_reclaim:%r' % (e,)
+        self._finish_base(win)
+
+    def _finish_base(self, win):
+        with self._win_lock:
+            if win == self._window_id:
+                self._base_pending = False
+                self._base_done = True
+            elif self._base_pending and self._base_window == win:
+                # 旧窗基础收尾：只放行闩锁，不把旧结果标成新窗 base_done
+                self._base_pending = False
+
+    def _submit_io(self, mode, ops):
+        auth = system_ops.auth_ops(mode, ops)
+        game = self.cleaner.game_mode
+        if game or not (auth & {'volume', 'filecache'}):
+            with self._win_lock:
+                self._io_done = True
+                self._io_future = None
+            return
+        if self._lanes['io'].busy:
+            with self._win_lock:
+                # 旧窗 IO 在途：本窗不再提交，避免旧回调清不掉新窗 done 闩锁。
+                # lane 仍 busy 时 pending 会标 io，闭合自然延后。
+                self._io_done = True
+                self._io_future = None
+            return
+        with self._win_lock:
+            self._io_done = False
+            self._io_window = self._window_id
+        fut = self._lanes['io'].submit(self._io_job, mode, ops, game)
+        if fut is None:
+            with self._win_lock:
+                self._io_done = True
+            return
+        with self._win_lock:
+            self._io_future = fut
+        fut.add_done_callback(lambda f, w=self._window_id: self._on_io_done(w, f))
+
+    def _io_job(self, mode, ops, game):
+        return system_ops.io_round(self.cleaner, mode, ops, game=game)
+
+    def _on_io_done(self, win, fut):
+        try:
+            res = fut.result()
+            self._ledger.add(res)
+        except Exception as e:
+            with self._win_lock:
+                if win == self._window_id:
+                    self._window_fault = 'io:%r' % (e,)
+        with self._win_lock:
+            if win == self._window_id:
+                self._io_done = True
+                self._io_future = None
+
+    def _submit_combine(self, mode, ops):
+        if mode not in ('full', 'extreme') or self.cleaner.game_mode or not system_ops.combine_allowed(mode, CFG.get('combine_enabled', True)):
+            with self._win_lock:
+                self._combine_done = True
+                return
+        try:
+            _ok = self.cleaner._combine_eligible()
+        except Exception:
+            _ok = False
+        if not _ok:
+            with self._win_lock:
+                self._combine_done = True
+                return
+        if self._lanes['combine'].busy:
+            with self._win_lock:
+                self._combine_done = True
+                return
+        with self._win_lock:
+            self._combine_done = False
+            self._combine_window = self._window_id
+        fut = self._lanes['combine'].submit(self._combine_job)
+        if fut is None:
+            with self._win_lock:
+                self._combine_done = True
+            return
+        with self._win_lock:
+            self._combine_future = fut
+        fut.add_done_callback(lambda f, w=self._window_id: self._on_combine_done(w, f))
+
+    def _combine_job(self):
+        r = system_ops._new('combine')
+        system_ops.run_combine(self.cleaner, r)
+        return r
+
+    def _on_combine_done(self, win, fut):
+        try:
+            res = fut.result()
+            self._ledger.add(res)
+        except Exception as e:
+            with self._win_lock:
+                if win == self._window_id:
+                    self._window_fault = 'combine:%r' % (e,)
+        with self._win_lock:
+            if win == self._window_id:
+                self._combine_done = True
+                self._combine_future = None
+
+    # ── TargetController 决策入口（不直接执行内核操作）──
+
+    def _target_quiet(self, now_mono=None):
+        now_mono = time.monotonic() if now_mono is None else now_mono
+        with self._win_lock:
+            left = float(self._next_tick_mono) - now_mono
+        return left < self._target_quiet_s
+
+    def _target_legal(self, mode, ops):
+        auth = system_ops.auth_ops(mode, ops)
+        # 目标 EWS（global/shell）必须与 modified 配对；无 modified 时只允许 modified/standby
+        return bool(('modified' in auth) or ('standby' in auth))
+
+    def _target_priority_now(self, mode, pct, now_wall=None):
+        try:
+            from core.modes import get_policy as _get_policy
+            policy = _get_policy(mode)
+        except Exception:
+            return False
+        try:
+            tgt = self._target_controller._target_for(mode) if self._target_controller else policy.target_cap
+        except Exception:
+            tgt = policy.target_cap
+        trigger = max(0.0, tgt - policy.trigger_margin)
+        if pct <= trigger:
+            return False
+        if self.cleaner.game_mode or self.cleaner._manual_run:
+            return False
+        with self._win_lock:
+            if self._main_pending or self._base_pending or self._emergency_pending:
+                return False
+            if self._target_pending:
+                return False
+            if self._window_emergency_seen:
+                return False
+        if self._target_quiet():
+            return False
+        if self._target_controller is None or not self._target_controller.can_start(mode):
+            return False
+        ops = self._ops_now()
+        if not self._target_legal(mode, ops):
+            return False
+        lane = self._lanes['reclaim'] if mode in ('full', 'extreme') else self._lanes['memory']
+        return not lane.busy
+
+    def request_target(self, mode, pct, now):
+        """TargetController 调用：满足全部边界时提交单飞目标事务；不排队。"""
+        if not self._running or self.cleaner._manual_run or self._manual_active or self.cleaner.game_mode:
+            return False
+        if mode not in ('normal', 'deep', 'full', 'extreme'):
+            return False
+        with self._win_lock:
+            if self._main_pending or self._base_pending or self._emergency_pending:
+                return False
+            if self._target_pending:
+                return False
+            if self._window_emergency_seen:
+                return False
+            win = self._window_id
+        if self._target_quiet():
+            return False
+        if self._target_controller is None or not self._target_controller.can_start(mode, now):
+            return False
+        ops = self._ops_now()
+        if not self._target_legal(mode, ops):
+            return False
+        from core.modes import get_policy as _get_policy
+        policy = _get_policy(mode)
+        if mode in ('full', 'extreme'):
+            lane = self._lanes['reclaim']
+            if lane.busy:
+                return False
+            with self._win_lock:
+                self._window_agg_max = max(self._window_agg_max, 0.8)
+            fn = lambda: system_ops.reclaim_transaction(self.cleaner, mode, ops, base=False, game=False)
+        else:
+            lane = self._lanes['memory']
+            if lane.busy:
+                return False
+            shell_due = False
+            if mode == 'deep':
+                shell_due = (time.time() - float(getattr(self, '_last_shell_end', 0.0) or 0.0)) >= max(1.0, policy.shell_interval_s)
+            fn = lambda: system_ops.memory_target(self.cleaner, mode, ops, game=False, shell_due=shell_due)
+        def _job():
+            with self.cleaner._exec_lock:
+                return fn()
+        with self._win_lock:
+            self._target_pending = True
+        fut = lane.submit(_job)
+        if fut is None:
+            with self._win_lock:
+                self._target_pending = False
+            return False
+        fut.add_done_callback(lambda f, m=mode, w=win: self._on_target_done(m, w, f))
+        return True
+
+    def _on_target_done(self, mode, win, fut):
+        try:
+            res = fut.result()
+        except Exception as e:
+            res = None
+            with self._win_lock:
+                if win == self._window_id:
+                    self._window_fault = 'target:%r' % (e,)
+        if res:
+            self._ledger.add(res)
+            if int(res.get('shell_rounds') or 0) > 0:
+                self._last_shell_end = time.time()
+            gain = int(res.get('freed') or 0)
+        else:
+            gain = 0
+        try:
+            if self._target_controller is not None:
+                self._target_controller.note_target_result(mode, gain)
+        except Exception:
+            pass
+        with self._win_lock:
+            self._target_pending = False
+
+    # ── 紧急 / gap / 配置 / 周期 ──
+
+    def _launch_emergency(self, snaps=None, mode=None, ops=None):
+        if self._emergency_pending or self.cleaner._manual_run:
+            return False
+        with self._win_lock:
+            self._window_emergency_seen = True
+            self._emergency_pending = True
+            self._emergency_done_cycle = True
+        if snaps is None:
+            snaps = self._snap()
+        if mode is None:
+            mode = self._mode_now()
+        if ops is None:
+            ops = self._ops_now()
+        fut = self._lanes['emergency'].submit(self._emergency_job, snaps, mode, list(ops))
+        if fut is None:
+            with self._win_lock:
+                self._emergency_pending = False
+            return False
+        with self._win_lock:
+            self._emergency_future = fut
+        fut.add_done_callback(lambda f: self._on_emergency_done(f))
+        return True
+
+    def _emergency_job(self, snaps, mode, ops):
+        with self.cleaner._exec_lock:
+            # extreme 的紧急清理同样遵守“忽略勾选/强制全开”的模式哲学
+            _ops_use = None if mode == 'extreme' else ops
+            _saved = self.judger.cfg.get('efis_params')
+            try:
+                self.judger.cfg['efis_params'] = self.efis.get_params('full')
+                try:
+                    _m = winapi.get_memory_status() or {}
+                    agg = self.judger.update_pressure(_m.get('pct', 0.0))
+                except Exception:
+                    agg = 0.8
+                r = self.cleaner.run_process(snaps, self.learner, 'full', operations=_ops_use,
+                                             aggressiveness=agg, allow_layer3=True,
+                                             deadline=time.time() + 25, set_mode=False)
+                sysr = system_ops.emergency_round(self.cleaner, _ops_use, game=self.cleaner.game_mode)
+                return {'proc': r, 'system': sysr}
+            finally:
+                if _saved is not None:
+                    self.judger.cfg['efis_params'] = _saved
+
+    def _on_emergency_done(self, fut):
+        try:
+            res = fut.result()
+            if res:
+                self._ledger.add_freed('proc', (res.get('proc') or {}).get('freed_bytes', 0))
+                self._ledger.add(res.get('system') or {})
+        except Exception as e:
+            with self._win_lock:
+                self._window_fault = 'emergency:%r' % (e,)
+        with self._win_lock:
+            self._emergency_pending = False
+            self._emergency_future = None
+            self._cycle_log_groups.append(['紧急触发清理(full模式)'])
+
+    def _fast_trim_tick(self, snaps, mode, m):
+        with self._win_lock:
+            if float(self._next_tick_mono) - time.monotonic() < 2.0:
+                return
+        if self.cleaner._manual_run or self._target_priority_now(mode, float((m or {}).get('pct', 0.0))):
+            return
+        with self._win_lock:
+            if self._main_pending or self._base_pending or self._emergency_pending:
+                return
+        gate = self.cleaner._exec_lock
+        if not gate.acquire(blocking=False):
+            return
+        try:
+            _f0 = int(self.cleaner.stats.get('freed_bytes', 0) or 0)
+            for ft_pid in list(self.cleaner._fast_track)[:5]:
+                if ft_pid in self.cleaner.judger._game_pid_set:
+                    self.cleaner._fast_track.pop(ft_pid, None)
+                    continue
+                _ft_snap = next((s for s in snaps if s.pid == ft_pid), None)
+                if _ft_snap is None:
+                    self.cleaner._fast_track.pop(ft_pid, None)
+                    continue
+                if not self.cleaner.fast_retrim(ft_pid, self.cleaner._fast_track.get(ft_pid), snap=_ft_snap):
+                    self.cleaner._fast_track.pop(ft_pid, None)
                 else:
-                    self._harvest_stuck = 0
-                if _pending_busy:
-                    # P25：上一轮 harvest 仍在跑 ⇒ 本轮不再排队（单线程池排队会连锁超时）
-                    result = {"mode": mode, "aggressiveness": agg, "layer2": [], "probe": [],
-                              "net_freed": 0, "_partial": True}
-                    self._cycle_log_groups.append(["上轮 harvest 未完成 · 本轮跳过收割"])
-                    try:
-                        _m = winapi.get_memory_status() or {}
-                        _log_write("诊断", "T1P|%d|%s|%d|1|1" % (int(time.time()), mode, _m.get("pct", 0)), raw=True)
-                    except Exception:
-                        pass
-                else:
-                    self._pending_harvest = None
-                            # A1（2026-11-20）：收割预算随周期收缩（固定 25s 会让 interval=10 名不副实）
-                    _harvest_budget = max(6, min(25, int(interval) - 5))
-                    harvest_future = self._harvest_executor.submit(
-                        self.cleaner.optimize, snaps, self.learner, mode,
-                        operations=ops, aggressiveness=agg, lite=_lite,
-                        deadline=time.time() + _harvest_budget)
-                    result = None
-                    # 2026-12-17（第5段 D5-L3.1）：手动三轮优化可持锁 ~90s；其期间守护
-                    # harvest 等锁不应按 30s 误判超时（用户主动优化优先，等它释放）。
-                    _h_timeout = 120 if getattr(self.cleaner, "_manual_run", False) else 30
-                    try:
-                        result = harvest_future.result(timeout=_h_timeout)
-                        self._harvest_timeouts = 0   # 成功即清零（P2/D5-L4.1）
-                    except concurrent.futures.TimeoutError:
-                        # P2/D5-L4.1：连续 2 次超时 ⇒ 丢弃挂起任务并明确记录，避免永久半卡、轮轮跳过收割
-                        _to_n = int(getattr(self, "_harvest_timeouts", 0)) + 1
-                        self._harvest_timeouts = _to_n
-                        if _to_n >= 2:
-                            # 2026-12-17（第5段 D5-L2.1）：旧任务无法 cancel；未完成就保留 pending，
-                            # 不再清引用后向同一单 worker 追加排队（会持续超时/跳过）。
-                            if harvest_future.done():
-                                self._pending_harvest = None
-                                self._cycle_log_groups.append(["harvest 连续 2 次超时 · 已放弃挂起任务并重置"])
-                                try:
-                                    _event_log("harvest 连续 2 次超时，已丢弃挂起任务；下一轮恢复完整收割")
-                                except Exception:
-                                    pass
-                            else:
-                                self._pending_harvest = harvest_future
-                                self._cycle_log_groups.append(["harvest 连续 2 次超时 · 旧任务仍在运行，本轮跳过"])
-                                try:
-                                    _event_log("harvest 连续 2 次超时，旧任务仍在运行；保留 pending，不追加排队")
-                                except Exception:
-                                    pass
-                        else:
-                            self._pending_harvest = harvest_future  # 下轮开头继续等，不叠加
-                        result = {"mode": mode, "aggressiveness": agg, "layer2": [], "probe": [],
-                                  "net_freed": 0, "_partial": True}
-                        self._cycle_log_groups.append([f"harvest 超时({_h_timeout}s)·跳过本轮诊断"])
-                        try:
-                            _m = winapi.get_memory_status() or {}
-                            _log_write("诊断", "T1P|%d|%s|%d|1|2" % (int(time.time()), mode, _m.get("pct", 0)), raw=True)
-                        except Exception:
-                            pass
-                    except Exception:
-                        self._pending_harvest = harvest_future
-                        result = {"mode": mode, "aggressiveness": agg, "layer2": [], "probe": [],
-                                  "net_freed": 0, "_partial": True}
-                    if result is None:
-                        result = {"mode": mode, "aggressiveness": agg, "layer2": [], "probe": [],
-                                  "net_freed": 0, "_partial": True}
-                harvest_partial = result.get("_partial", False)
-                if harvest_partial:
-                    # 2026-12-17（第5段 D10-L4.1）：未完成周期不执行清理，旧原因码不得带入下一轮 C 行。
-                    try:
-                        self.cleaner._cycle_reasons = {}
-                    except Exception:
-                        pass
-                agg = result.get("aggressiveness", agg)
-                # 周期内追加收割（2026-11-23 用户定稿）：用户层周期恒为设定值，
-                # 回涨连续 2 轮时在**同一周期内**再跑一次完整收割（真正多干活，
-                # 不是改配置——full 的每进程轮数本就恒为 6，见 cleaner 的 max_p 硬化）。
-                # 触发判据（2026-11-23 用户定稿 B 方案）：full 用尽手段——
-                # 只要「距周期结束 ≥20 秒」且「内存比周期初上涨（avail 下降）」，
-                # 就在同一周期内追加一次完整收割；回涨连续 2 轮作为备用判据。
-                _remain2 = 0.0
+                    _ft_map = self.cleaner._fast_track
+                    if ft_pid in _ft_map:
+                        _ft_map[ft_pid] = _ft_map.pop(ft_pid)
+            _df = max(0, int(self.cleaner.stats.get('freed_bytes', 0) or 0) - _f0)
+            if _df:
+                self._ledger.add_freed('proc', _df)
+        finally:
+            gate.release()
+
+    def _submit_gap(self, snaps, mode, ops):
+        with self._win_lock:
+            if float(self._next_tick_mono) - time.monotonic() < 2.0:
+                return
+        if self._lanes['process'].busy or self._target_priority_now(mode, float((winapi.get_memory_status() or {}).get('pct', 0.0))):
+            return
+        with self._win_lock:
+            if self._main_pending or self._base_pending or self._emergency_pending:
+                return
+            win = self._window_id
+        deadline = time.time() + 5.0
+        fut = self._lanes['process'].submit(self._gap_job, snaps, ops, deadline)
+        if fut is None:
+            return
+        fut.add_done_callback(lambda f: self._on_gap_done(f))
+
+    def _gap_job(self, snaps, ops, deadline):
+        return self.cleaner.run_process(snaps, self.learner, 'normal', operations=ops,
+                                        allow_layer3=False, deadline=deadline,
+                                        set_mode=False, internal_gap=True)
+
+    def _on_gap_done(self, fut):
+        try:
+            res = fut.result()
+            self._ledger.add_freed('proc', res.get('freed_bytes', res.get('net_freed', 0)))
+            _l2 = res.get('layer2', []) or []
+            trimmed_n = len([t for t in _l2 if t[1]])
+            release = sum(t[2] for t in _l2 if len(t) >= 3 and t[1])
+            per_proc = release / max(trimmed_n, 1)
+            prev = float(getattr(self, '_gap_prev_per_proc', 0.0) or 0.0)
+            gap = float(getattr(self, '_gap_seconds_eff', 12.0) or 12.0)
+            if prev > 0 and trimmed_n > 0:
+                if per_proc > prev * 1.3:
+                    gap = max(8.0, gap - 2)
+                elif per_proc < prev * 0.7:
+                    gap = min(20.0, gap + 3)
+            self._gap_prev_per_proc = per_proc
+            self._gap_seconds_eff = gap
+        except Exception:
+            pass
+
+    def _sync_runtime_cfg(self, now):
+        if now - float(getattr(self, '_config_checked', 0.0) or 0.0) < 5.0:
+            return
+        self._config_checked = now
+        try:
+            mtime = os.path.getmtime(_config.CONFIG_PATH)
+            if mtime == self._cfg_mtime:
+                return
+            self._cfg_mtime = mtime
+            fresh = _config.load()
+            _log_old = bool(CFG.get('log_to_file'))
+            CFG.update(fresh)
+            _log_new = bool(CFG.get('log_to_file'))
+            if _log_new != _log_old:
+                (_log_open if _log_new else _log_close)()
+            for _k in RUNTIME_CFG_KEYS:
+                _v = CFG.get(_k)
+                self.judger.cfg[_k] = list(_v) if isinstance(_v, list) else _v
+            self.judger.cfg['efis_params'] = self.efis.get_params()
+            self.judger.sync_pid_from_cfg()
+            with self._win_lock:
+                if self._mode_now() != self._window_mode:
+                    self._window_mode_changed = True
+                if self._ops_key_now() != self._window_ops_key:
+                    self._window_ops_changed = True
+        except Exception as e:
+            import sys; print(f"[MemWise] 配置加载异常: {e}", file=_ERR)
+
+    def _gap_tick(self, snaps, m):
+        mode = self._mode_now()
+        self._sync_game_from_snaps(snaps, mode)
+        if self.cleaner.game_mode:
+            with self._win_lock:
+                self._window_game_seen = True
+        if m and _emergency_active(m) and not self._emergency_done_cycle and not self.cleaner._manual_run:
+            self._launch_emergency(snaps, mode, self._ops_now())
+        self._fast_trim_tick(snaps, mode, m)
+        now_mono = time.monotonic()
+        if now_mono >= float(getattr(self, '_gap_next_mono', 0.0) or 0.0):
+            self._submit_gap(snaps, mode, self._ops_now())
+            self._gap_next_mono = now_mono + max(1.0, float(getattr(self, '_gap_seconds_eff', 12.0) or 12.0))
+
+    def _pending_flags(self):
+        p = []
+        with self._win_lock:
+            if not self._main_done or self._main_pending:
+                p.append('main')
+            if not self._base_done or self._base_pending:
+                p.append('base')
+            if self._window_game_seen:
+                p.append('game')
+            if self._window_mode_changed:
+                p.append('mode_changed')
+            if self._window_ops_changed:
+                p.append('ops_changed')
+            if self._window_emergency_seen or self._emergency_pending:
+                p.append('emergency')
+            if self._window_trim_deferred:
+                p.append('deferred')
+            if self._window_fault:
+                p.append('fault')
+            if self._manual_active:
+                p.append('manual')
+            if self._target_pending:
+                p.append('target')
+            if not self._io_done:
+                p.append('io')
+            if not self._combine_done:
+                p.append('comb')
+        if self._lanes:
+            if self._lanes['reclaim'].busy:
+                p.append('reclaim')
+            if self._lanes['memory'].busy:
+                p.append('mem')
+            if self._lanes['process'].busy:
+                p.append('proc')
+            if self._lanes['io'].busy:
+                p.append('io')
+            if self._lanes['combine'].busy:
+                p.append('comb')
+            if self._lanes['emergency'].busy:
+                p.append('emergency')
+        out = []
+        for x in p:
+            if x not in out:
+                out.append(x)
+        return out
+
+    def _is_closed(self):
+        # 单一权威：pending 为空 ⇔ 闭合（报告与 T1 末列同源，避免两锁两快照错位）。
+        return not self._pending_flags()
+
+    def _build_o(self, ledger):
+        agg = {}
+        for rec in ledger.get('records') or []:
+            src = rec.get('source') or '?'
+            op = rec.get('op') or '?'
+            key = (src, op)
+            a = agg.setdefault(key, {'count': 0, 'total': 0, 'last': 0, 'time': 0.0,
+                                     'success': 0, 'pre': None, 'pages': 0, 'combine_ms': 0.0})
+            a['count'] += int(rec.get('count') or 0)
+            a['total'] += int(rec.get('total') or 0)
+            a['last'] = int(rec.get('last') or 0)
+            a['time'] += float(rec.get('time') or 0.0)
+            a['success'] += int(rec.get('success') if rec.get('success') is not None else (rec.get('count') or 0))
+            if rec.get('pre_mb') is not None:
+                a['pre'] = rec.get('pre_mb')
+            if rec.get('pages') is not None:
+                a['pages'] += int(rec.get('pages') or 0)
+            if rec.get('combine_ms') is not None:
+                a['combine_ms'] += float(rec.get('combine_ms') or 0.0)
+        parts = []
+        for (src, op), a in sorted(agg.items()):
+            code = 'cb' if src == 'combine' else op
+            s = '%s.%s:%d,%.1f,%.1f,%.2f,%d' % (
+                src, code, a['count'], a['total'] / (1 << 20), a['last'] / (1 << 20),
+                a['time'], a['success'])
+            if a['pre'] is not None:
+                s += ',%.1f' % a['pre']
+            if src == 'combine':
+                s += ',%d,%.0f' % (a['pages'], a['combine_ms'])
+            parts.append(s)
+        return 'O|' + ('|'.join(parts) if parts else '-')
+
+    def _log_c_line(self, mode, freed_mb, net_mb, cycle_standby, delta, m, closed, ledger):
+        try:
+            s = self.cleaner.summary()
+            _top = sorted([t for t in (self._cycle_l2 or []) if len(t) >= 3 and t[1]],
+                          key=lambda t: -t[2])[:3]
+            _top_s = ','.join('%s:%.0f' % (str(getattr(t[0], 'name', '?'))[:10], t[2] / (1 << 20)) for t in _top) or '-'
+            _rs = getattr(self.cleaner, '_cycle_reasons', {}) or {}
+            _rs_s = ','.join('%s:%d' % (self._reason_code(k), v) for k, v in sorted(_rs.items(), key=lambda kv: -kv[1])[:8]) or '-'
+            _e = self._cycle_eris_result or {}
+            _scores = ','.join('%.0f' % x for x in (_e.get('scores') or [])) or '-'
+            _raws = ','.join(('-' if x is None else '%.4g' % x) for x in (_e.get('raws') or [])) or '-'
+            _valid = ','.join(str(j) for j in (_e.get('valid') or [])) or '-'
+            _cal = self._eris_calib.get('modes', {}).get(mode, {}).get('n', '?')
+            _ops = delta.get('ops5', {})
+            _probe = self._cycle_probe or (0, 0)
+            _avg = (delta.get('trim_rounds', 0) / float(self._cycle_trimmed)) if self._cycle_trimmed else 0.0
+            _line = 'C|%d|%.1f|%d|%d|%d/%d|%.1f|%s|%s|%s|%d|%.1f|%.0f|%s|%s|%s|%.0f|%s' % (
+                int(round(freed_mb)), float(net_mb), int(cycle_standby), int(self._cycle_trimmed),
+                _probe[0], _probe[1], _avg,
+                '%d,%d,%d,%d,%d' % (_ops.get('standby', 0), _ops.get('modified', 0),
+                                    _ops.get('filecache', 0), _ops.get('volume', 0), _ops.get('registry', 0)),
+                _top_s, _rs_s, (m or {}).get('pct', 0),
+                ((m or {}).get('avail', 0) or 0) / (1 << 30),
+                float(_e.get('total', 0.0)) if closed else 0.0,
+                _scores if closed else '-', _raws if closed else '-', _valid if closed else '-',
+                float(_e.get('k', 0.0)) if closed else 0.0, _cal if closed else '-')
+            _log_write('清理', _line, raw=True)
+        except Exception:
+            pass
+
+    def _log_b_line(self, mode, ledger, tgt):
+        try:
+            _t = dict(tgt or {})
+            _bl = 'B|%s|%.0f|%.1f|%.1f|%.1f|%d/%d|%d/%d|%d|%.2f' % (
+                mode, float(_t.get('target', 0.0)), float(_t.get('avg', 0.0)),
+                float(_t.get('min', 0.0)), float(_t.get('max', 0.0)),
+                int(_t.get('above', 0)), int(_t.get('ticks', 0)),
+                int(ledger.get('global_rounds', 0)), int(ledger.get('shell_rounds', 0)),
+                int(_t.get('guard_skips', 0)), float(_t.get('cpu', 0.0)))
+            _log_write('清理', _bl, raw=True)
+        except Exception:
+            pass
+
+    def _report_cycle(self, now_mono, now_wall):
+        # 先对配置快照，保证 pending/closed 同源；防 GUI 直接改 CFG 或热加载漏判。
+        if self._mode_now() != self._window_mode:
+            with self._win_lock:
+                self._window_mode_changed = True
+        if self._ops_key_now() != self._window_ops_key:
+            with self._win_lock:
+                self._window_ops_changed = True
+        with self._win_lock:
+            mode = self._window_mode
+            win = self._window_id
+            snap = self._ledger.snapshot()
+            win_start = self._window_avail_start
+            game_seen = self._window_game_seen
+            mode_changed = self._window_mode_changed
+            ops_changed = self._window_ops_changed
+            emergency_seen = self._window_emergency_seen
+            deferred = self._window_trim_deferred
+            fault = self._window_fault
+        try:
+            m = winapi.get_memory_status() or {}
+        except Exception:
+            m = {}
+        try:
+            tgt = self._target_controller.window_stats(reset=True) if self._target_controller else {}
+        except Exception:
+            tgt = {}
+        pending = self._pending_flags()
+        closed = (not pending)
+        pending_text = ','.join(pending) if pending else '-'
+        freed_b = int(snap.get('freed') or 0)
+        freed_mb = freed_b / (1 << 20)
+        net_mb = max(0.0, (float(m.get('avail') or 0) - float(win_start)) / (1 << 20))
+        s = self.cleaner.summary()
+        prev = self._prev_stats or {}
+        keys = ('ws_trim', 'failed_feedback', 'layer3_ran', 'deepen_cnt', 'deepen_extra',
+                'trim_rounds', 'probe', 'probe_pf_fail', 'probe_incomplete',
+                'standby', 'modified', 'filecache', 'volume', 'registry',
+                'full_rebound_cand', 'full_rebound_hits')
+        delta = {k: max(0, int(s.get(k, 0) or 0) - int(prev.get(k, 0) or 0)) for k in keys}
+        self._prev_stats = dict(s)
+        probe_ok = delta['probe']
+        probe_total = probe_ok + delta['probe_pf_fail'] + delta['probe_incomplete']
+        self._cycle_trimmed = delta['ws_trim']
+        self._cycle_failed = delta['failed_feedback']
+        self._cycle_probe = (probe_ok, probe_total)
+        self._cycle_freed_mb = freed_mb
+        self._cycle_net_drop_mb = net_mb
+        self._cycle_proc_mb = float(snap.get('sources', {}).get('proc', 0) or 0) / (1 << 20)
+        self._cycle_eris_ok = bool(closed)
+        try:
+            self._cycle_pf = float(_drain_pf_delta(self.judger) or 0)
+        except Exception:
+            self._cycle_pf = 0.0
+        try:
+            self._cycle_theta_mean, self._cycle_theta_above = _prof_theta_stats(self.learner)
+        except Exception:
+            self._cycle_theta_mean, self._cycle_theta_above = 0.3, 0.0
+        agg = max(float(getattr(self, '_window_agg_max', 0.0) or 0.0), self.judger.aggressiveness)
+        cycle_dur = max(1.0, now_wall - float(getattr(self, '_window_start_wall', now_wall) or now_wall))
+        stats = {
+            'mem_pct': m.get('pct', 0), 'avail': m.get('avail', 0), 'mode': mode,
+            'game': bool(game_seen), 'trimmed_cnt': self._cycle_trimmed,
+            'failed_cnt': self._cycle_failed, 'total_attempts': self._cycle_trimmed + self._cycle_failed,
+            'cycle_freed': freed_mb, 'theta_mean': self._cycle_theta_mean,
+            'theta_above_06': self._cycle_theta_above, 'agg': agg,
+            'pf_delta': self._cycle_pf, 'cycle_duration': cycle_dur,
+            'deepen_cnt': delta['deepen_cnt'], 'deepen_extra': delta['deepen_extra'],
+            'layer3_ran': delta['layer3_ran'],
+            'trim_rounds': delta['trim_rounds'],
+            'rebound_cand': delta['full_rebound_cand'],
+            'rebound_hits': delta['full_rebound_hits'],
+            'cooldown_cnt': sum(1 for t in list(self.judger.cooldown.values()) if t > time.time()),
+            'repeat_fail': self._cycle_failed,
+            'suppress_cnt': self.judger.suppress_cnt,
+        }
+        self._cycle_stats = stats
+        self._cycle_window_snapshot = snap
+        self.cleaner._last_mode = mode
+        efis_msg = ''
+        if closed and not game_seen:
+            try:
+                efis_msg = self.efis.tick(stats)
+            except Exception as e:
+                _log_write('异常', 'EFIS 调参异常: %r' % (e,))
+                efis_msg = None
+            if efis_msg:
                 try:
-                    _remain2 = interval - (time.time() - cycle_start)
-                except Exception:
-                    _remain2 = 0.0
-                _avail_now = None
-                try:
-                    _avail_now = float((winapi.get_memory_status() or {}).get("avail") or 0)
-                except Exception:
-                    _avail_now = None
-                _rose = bool(_avail_now is not None and self._cycle_avail_start is not None
-                             and _avail_now < float(self._cycle_avail_start))
-                if (mode in ("full", "extreme") and not harvest_partial and _remain2 >= 20.0
-                        and (_rose or getattr(self, "_refill_hot_streak", 0) >= 2)):
-                    try:
-                        time.sleep(min(4.0, max(1.5, _remain2 * 0.15)))
-                        _fut2 = self._harvest_executor.submit(
-                            self.cleaner.optimize, self._snap(), self.learner, mode,
-                            operations=ops, aggressiveness=agg, lite=_lite,
-                            deadline=time.time() + max(6.0, _remain2 - 8.0))
-                        _r2 = _fut2.result(timeout=max(8.0, _remain2 - 4.0))
-                        if _r2 and not _r2.get("_partial"):
-                            l2_all.extend(_r2.get("layer2", []))
-                            probe_all.extend(_r2.get("probe", []))
-                            try:
-                                self.cleaner._stats_inc("extra_harvests")
-                            except Exception:
-                                pass
-                    except Exception as _e2:
-                        # 2026-12-10 B3-4b：追加收割超时/异常不再静默——登记待收尾并留痕，
-                        # 避免僵尸任务占住单 worker（此前 deadline 过期后可能轮轮 partial）。
-                        try:
-                            _f2 = locals().get("_fut2")
-                            if _f2 is not None and not _f2.done():
-                                self._pending_harvest = _f2
-                            _event_log("追加收割未完成（%r），已登记待下轮收尾" % (_e2,))
-                        except Exception:
-                            pass
-                self.judger.aggressiveness = agg  # 同步入 judger，下一周期 agg_first 正确
-                if self.cleaner.game_mode:
-                    game_seen = True  # 收割期 _layer2_process 可能翻转游戏态（冻结判定覆盖）
-                agg_max = max(agg_max, agg)  # 捕获全量模式强制的 agg 峰值
-                # 回弹驱动基线（C 方案）：记录 harvest 后总 WS 与释放量，供下一周期 gap 回填率判断
-                self._last_harvest_freed = max(result.get("net_freed", 0), 0)
-                try:
-                    _hs = self._snap()
-                    self._last_harvest_ws = sum(getattr(s, 'ws', 0) for s in _hs)
-                except Exception:
-                    self._last_harvest_ws = None
-                # harvest 后刷新内存状态：日志/图表/EFIS 输入用最新值（harvest 最长 30s，旧值会滞后一轮）
-                m_fresh = winapi.get_memory_status()
-                if m_fresh:
-                    m = m_fresh
-                # 净留存率维分子（v9 dim0）：本轮净留存 = 周期末可用 − 周期初可用（可用增加即留存；
-                # 文档旧称"净下降"是历史用词，勿据此取反）
-                # （总释放由 _cycle_freed_mb 承载；两侧同为全局口径，比值 = 释放量里净留存的比例）
-                self._cycle_net_drop_mb = max(0.0, float(m["avail"] - self._cycle_avail_start)) / (1 << 20)
-                l2_all.extend(result.get("layer2", []))
-                probe_all.extend(result.get("probe", []))
-                l2_results = l2_all
-                probe_results = probe_all
-                # 进程清理释放量（MB）：ERIS「优化代价」维的分子
-                try:
-                    _det = []
-                    for _t in (l2_results or []):
-                        if len(_t) >= 4 and _t[1] and _t[2]:
-                            _pr = self.learner.get_profile(getattr(_t[0], "name", ""))
-                            _g = float(getattr(_pr, "gain_ewma", 0) or 0)
-                            if _g > 0:
-                                _det.append(float(_t[2]))
-                    self._cycle_proc_mb = sum(_det) / (1 << 20)   # 进程清理释放量（MB）
+                    params = self.efis.get_params()
+                    CFG['efis_params'] = params
+                    self.judger.cfg['efis_params'] = params
+                    self.judger.sync_pid_from_cfg()
+                    self.judger.cfg['clean_passes'] = CFG.get('clean_passes', 4)
+                    _save_cfg()
+                    _log_write('调参', efis_msg)
+                    _kr = params.get('kalman_r', 5.0)
+                    self.learner._kalman_r = _kr
+                    for _p in list(self.learner.profiles.values()):
+                        _p.kalman.r = _kr
                 except Exception:
                     pass
-                s = self.cleaner.summary()
-                # 计算本周期 delta
-                cur_trim = s['ws_trim']
-                cur_fail = s.get('failed_feedback', 0)
-                self._cycle_trimmed = cur_trim - self._prev_trim_count
-                self._cycle_failed = cur_fail - self._prev_fail_count
-                cycle_standby = (s.get("standby",0) + s.get("modified",0) + s.get("filecache",0)
-                                 + s.get("registry",0) + s.get("volume",0)) - self._last_sys_ops
-                self._last_sys_ops = (s.get("standby",0) + s.get("modified",0) + s.get("filecache",0)
-                                     + s.get("registry",0) + s.get("volume",0))
-                self._prev_trim_count = cur_trim
-                self._prev_fail_count = cur_fail
-                now = time.time()
-                # 配置热加载：每 5 秒检查一次 config.yaml 是否变更
-                if now - last_cfg_check > 5:
-                    last_cfg_check = now
-                    try:
-                        mtime = os.path.getmtime(_config.CONFIG_PATH)
-                        if mtime != self._cfg_mtime:
-                            self._cfg_mtime = mtime
-                            fresh = _config.load()  # 单次读取复用（原连续两次读盘，2026-08-30）
-                            _log_old = bool(CFG.get("log_to_file"))
-                            CFG.update(fresh)
-                            # 日志开关 fd 同步（与 CLI F16 同语义）：_log_write 受开关与句柄
-                            # 双闸，手改 config.yaml 的开关在守护运行中也要即时开/关文件
-                            _log_new = bool(CFG.get("log_to_file"))
-                            if _log_new != _log_old:
-                                (_log_open if _log_new else _log_close)()
-                            # 同步 judger 运行配置（排除列表/游戏名单/清理深度/EFIS 参数守护期间即时生效）
-                            for _k in RUNTIME_CFG_KEYS:   # 单一键表（2026-11-20 审查 7.2）
-                                _v = CFG.get(_k)
-                                self.judger.cfg[_k] = list(_v) if isinstance(_v, list) else _v
-                            # EFIS 参数以状态文件为权威（审查 P3）：config.yaml 的 efis_params 是
-                            # 上次调参的模式快照,热加载回灌会覆盖当前模式组——改为直接从 EFIS 取
-                            self.judger.cfg["efis_params"] = self.efis.get_params()
-                            self.judger.sync_pid_from_cfg()
-                    except Exception as e:
-                        import sys; print(f"[MemWise] 配置加载异常: {e}", file=_ERR)
-                # 落盘节流：30s → 120s（2026-11-06 实测 533KB/21.6ms，约 1.5GB/天）。
-                # 学习数据是统计量，崩溃最多丢 2 分钟；退出/停守护/手动优化收尾仍会立即写盘。
-                if now - last_save > 120:
-                    last_save = now
-                    # 学习状态摘要（2026-09-11）：画像/锚点/回退/抑制/探索 + 当前 EFIS 参数与分组
-                    try:
-                        _lr = self.learner
-                        _prof = len(_lr.profiles)
-                        _anch = len(getattr(_lr.stable_anchors, "anchors", {}) or {})
-                        _back = len(getattr(_lr.rebound, "ewma", {}) or {})
-                        _sup = getattr(self.judger, "suppress_cnt", 0)
-                        _lb = getattr(self.judger, "learner", None)
-                        _ep = {}
-                        try:
-                            _ep = self.efis.get_params(CFG.get("clean_mode", "normal")) or {}
-                        except Exception:
-                            pass
-                        _key = ("target_usage", "pid_kp", "pid_kd", "learning_rate", "anchor_margin",
-                                "cpu_gate", "io_gate", "deepen_theta", "cooloff_base")
-                        _ps = " ".join("%s=%s" % (k, _ep.get(k)) for k in _key if k in _ep)
-                        try:
-                            from core import eris as _E9
-                            _m9 = CFG.get("clean_mode", "normal")
-                            if _E9.calibrated(self._eris_calib, _m9):
-                                _eb = "已标定 K=%.0f" % _E9.k_value(self._eris_calib, _m9)
-                                if _E9.recalib_count(self._eris_calib, _m9):
-                                    _eb += " 重标%d" % _E9.recalib_count(self._eris_calib, _m9)
-                            else:
-                                # 两段显示：bucket_n 含 200 轮预热（预热期同样递增）——
-                                # 旧实现直接对 300 取 min，第 300~500 轮恒显「300/300」
-                                _n9 = _E9.bucket_n(self._eris_calib, _m9)
-                                _warm9 = min(_n9, _E9.CALIB_SKIP)
-                                _cal9 = min(max(0, _n9 - _E9.CALIB_SKIP), _E9.CALIB_N)
-                                _eb = "预热 %d/%d · 标定 %d/%d" % (_warm9, _E9.CALIB_SKIP,
-                                                                   _cal9, _E9.CALIB_N)
-                        except Exception:
-                            _eb = "?"
-                        _log_write("诊断", "L|%d|%d|%d|%d|%s|%s|%s|%d|%d" % (
-                            _prof, _anch, _back, _sup, CFG.get("clean_mode", "normal"),
-                            _eb, _ps, getattr(self.efis, "_dwell_skipped", 0),
-                            getattr(self.efis, "_freeze_count", 0)), raw=True)
-                        # 试探结果构成（2026-09-26 实测缺口：日志侧成功率与画像侧口径不同，
-                        # 分不清"缺页超预算"与"未完成/超时"）⇒ 分桶累计，便于据此定策
-                        try:
-                            _st = getattr(self.cleaner, "stats", {}) or {}
-                            # 口径修正（2026-11-10）：stats["probe"] 只在成功时 +1（见 _probe_process），
-                            # 旧实现把它当"尝试总数"再减失败数 ⇒ 恒为 0/负数，日志显示"合格 0"造成
-                            # "试探全废"的误判。实际：累计 = 成功 + 缺页超预算 + 未完成，合格 = 成功。
-                            _pt = int(_st.get("probe", 0) or 0)
-                            _pf = int(_st.get("probe_pf_fail", 0) or 0)
-                            _pi = int(_st.get("probe_incomplete", 0) or 0)
-                            _log_write("诊断", "P|%d|%d|%d|%d" % (_pt + _pf + _pi, _pt, _pf, _pi), raw=True)
-                        except Exception:
-                            pass
-                    except Exception:
-                        pass
-                    self.judger.purge_expired()
-                    self._save_learner()
-                    # P2/D3-L3.1（2026-12-05 用户裁定：保留最有价值的算法）：超过上限时由 learner 按
-                    # 价值分层裁剪（有收益且有样本 > 有样本/收益 > 少量样本 > 几乎无数据；同层先淘汰
-                    # 反馈少、最近未见者）。此处只留痕，不在引擎侧删数据。
-                    try:
-                        _pr = int(getattr(self.learner, "last_prune_dropped", 0) or 0)
-                        if _pr:
-                            _log_write("诊断", "画像超上限：按价值裁剪 %d 个（保留有收益/有样本者，余 %d）"
-                                       % (_pr, len(self.learner.profiles)))
-                    except Exception:
-                        pass
-                    # 2026-12-17（第5段 D3-L3.1）：ERIS/校准是展示用慢变化数据，写盘从 120s
-                    # 降到 360s，与高频学习状态分频；退出/停守护仍走 save_state 立即写。
-                    if now - float(getattr(self, "_last_eris_save", 0.0) or 0.0) > 360:
-                        self._save_eris_state()
-                        self._last_eris_save = now
-                trimmed = [(snap, ok, freed, reason) for snap, ok, freed, reason in l2_results if ok]
-                failed = [r for r in l2_results if not r[1]]
-                probe_ok = sum(1 for _, ok, _ in probe_results if ok)
-                self._cycle_probe = (probe_ok, len(probe_results or []))
-
-                # 累计图表数据 — 完整轮才推送；partial 不生成假零柱/假 ERIS
-                if not harvest_partial:
-                    cur_freed = float(s['freed_mb'])
-                    cycle_freed = cur_freed - self._chart_last_freed
-                    self._chart_last_freed = cur_freed
-                    chart_accum = max(0.0, cycle_freed)
-                    self._cycle_freed_mb = chart_accum
-                    pf_delta_cycle = _drain_pf_delta(self.judger)
-                    self._cycle_pf = float(pf_delta_cycle or 0)
-                    self._push_round(chart_accum, False, game_seen)
-                else:
-                    cycle_freed = 0.0
-                    chart_accum = 0.0
-                    self._cycle_freed_mb = 0.0
-                    self._cycle_pf = 0.0
-                # Layer3 周期增量基线（累计口径会让诊断误判"持续触发"，导致 gate 持续爬升）
-                l3_ran_cur = s.get('layer3_ran', 0)
-                l3_extra_cur = s.get('layer3_extra', 0)
-                l3_ran_delta = max(0, l3_ran_cur - self._last_l3_ran)
-                l3_extra_delta = max(0, l3_extra_cur - self._last_l3_extra)
-                self._last_l3_ran = l3_ran_cur
-                self._last_l3_extra = l3_extra_cur
-                # deepen 周期增量（2026-09-28 审查）：cleaner.stats 的 deepen 计数永不重置，
-                # 原样传入会让 EFIS 的 waste 判定退化为终身均值——与 layer3 同口径按周期增量
-                _dp_cnt_cur = s.get('deepen_cnt', 0)
-                _dp_extra_cur = s.get('deepen_extra', 0)
-                deepen_cnt_delta = max(0, _dp_cnt_cur - self._prev_deepen_cnt)
-                deepen_extra_delta = max(0, _dp_extra_cur - self._prev_deepen_extra)
-                self._prev_deepen_cnt = _dp_cnt_cur
-                self._prev_deepen_extra = _dp_extra_cur
-                if not harvest_partial:
-                    # θ 统计一次遍历取两个字段（2026-11-08：原为两次独立遍历，重复采样 θ）
-                    self._cycle_theta_mean, self._cycle_theta_above = _prof_theta_stats(self.learner)
-                    stats = {
-                        'mem_pct': m['pct'],
-                        'avail': m['avail'],
-                        'mode': mode,
-                        'game': game_seen,  # 游戏态冻结判定（efis.tick 据此清窗并跳过调参）
-                        'trimmed_cnt': self._cycle_trimmed,
-                        'failed_cnt': self._cycle_failed,
-                        'total_attempts': self._cycle_trimmed + self._cycle_failed,
-                        'cycle_freed': cycle_freed,
-                        # ── EFIS 诊断输入全量补齐（11 字段，调参分支获得真实数据）──
-                        'theta_mean': self._cycle_theta_mean,
-                        'theta_above_06': self._cycle_theta_above,
-                        'agg': agg,
-                        'pf_delta': pf_delta_cycle,
-                        'cycle_duration': max(1.0, time.time() - cycle_start),
-                        'deepen_cnt': deepen_cnt_delta,
-                        'deepen_extra': deepen_extra_delta,
-                        'layer3_ran': l3_ran_delta,
-                        'layer3_extra': l3_extra_delta,
-                        # list() 快照迭代（2026-09-28 审查）：straggler trim 线程（_bounded_submit
-                        # 超时任务自然跑完）可能并发 mark_failed 增键，裸迭代会 RuntimeError 击落守护线程
-                        'cooldown_cnt': sum(1 for t in list(self.judger.cooldown.values()) if t > time.time()),
-                        'repeat_fail': len(failed),
-                        'suppress_cnt': self.judger.suppress_cnt,  # 锚点抑制拦截数（EFIS 自平衡诊断；每轮由 update_activity 重置）
-                    }
-                    self._cycle_stats = stats
-                    self._log_diag_round(game_seen)   # D1–D6 只读诊断
-                    self._log_partial_drop(game_seen)  # D7 截断计量（5.1）（2026-11-08；不参与判定；游戏轮单独标记）
-                    try:
-                        efis_msg = self.efis.tick(stats)
-                    except Exception as e:
-                        _log_write("异常", f"EFIS 调参异常: {e!r}")
-                        efis_msg = None
-                    if efis_msg:
-                        params = self.efis.get_params()
-                        # 同步 EFIS 参数到 CFG 和 judger.cfg
-                        # judger.cfg 才是 cleaner/judger 读取 efis_params 的来源
-                        CFG['efis_params'] = params
-                        self.judger.cfg['efis_params'] = params
-                        self.judger.sync_pid_from_cfg()  # 调参成果即时进 PID（此前延迟到重启）
-                        self.judger.cfg['clean_passes'] = CFG.get('clean_passes', 4)
-                        _save_cfg()  # EFIS 调参落盘：重启后消费方与引擎参数一致
-                        _log_write("调参", efis_msg)  # 调参决策入统一日志
-                        # 同步 Kalman 超参数到 learner（2026-08-14 审查：新画像 + 已有画像
-                        # 一并更新——参数"配置可调"对全体生效，防名不副实）
-                        _kr = params.get('kalman_r', 5.0)
-                        self.learner._kalman_r = _kr
-                        # list() 快照迭代（2026-09-06 审查 F2）：手动优化线程可并发增键，
-                        # 直接迭代会 RuntimeError 击落守护线程（无局部兜底）
-                        for _p in list(self.learner.profiles.values()):
-                            _p.kalman.r = _kr
-                    # 调参消息显示并入周期末分组批（cycle_groups 组装处），不再独立推送
-
-                # 元认知（harvest 超时时跳过，避免零数据污染诊断）
-                if not harvest_partial:
-                    meta_findings = []
-                    try:
-                        meta_findings = self.learner.meta.tick()
-                    except Exception as e:
-                        _log_write("异常", f"元认知异常: {e!r}")
-                    if meta_findings:
-                        for finding in meta_findings:
-                            self._cycle_summary_extra.append(finding)
-
-                # ── 收集并显示算法日志消息 ──
-                # 游戏检测消息改走批量通道，防被 _log_batch 清屏擦除
-                for msg in self.cleaner.pop_game_msgs():
-                    # 文件侧由周期末 [界面] 兜底循环单写（2026-09-28 审查：此处再写 [决策]
-                    # 会同条双行——同一条游戏启停消息在 memwise.log 出现两次）
-                    self._cycle_log_groups.append([msg])
-                for msg in self.learner.pop_info():
-                    self._cycle_summary_extra.append(msg)
-                for msg in self.cleaner.pop_info():
-                    self._cycle_summary_extra.append(msg)
-
-                deep_triggered = self.cleaner.summary().get("layer3_ran", 0) > layer3_ran_start
-                # 合并压力+深度清理日志（与上一周期峰值比较，仅变化时输出）
-                agg_peak = agg_max
-                mem_str = self.judger._mem_label(m['pct'])
-                a_cur_raw = self.judger._agg_label(agg_peak)
-                # 原文直接进入消息（F51）：**引擎不得翻译**——2026-09-26 曾在此 `tr()` 绕过
-                # "单字标签片段替换门槛 2 字"的问题，结果日志历史被固定成生成时的语言，
-                # 切换语言无法还原（2026-10-17 用户报告）。单字强度词改由显示层规则处理
-                # （core/i18n.py 的 _tr_strength），引擎只产中文原文。
-                a_cur = a_cur_raw
-                last_peak = self._last_agg_peak
+        elif game_seen:
+            try:
+                self.efis.tick({'game': True})
+            except Exception:
+                pass
+        # 图表/ERIS（闭合才计算；未闭合只记实际柱与 pending）
+        self._push_round(freed_mb, bool(pending), bool(game_seen), closed)
+        # T1/C/B/O（恒写；log_to_file 关闭时 _log_write 自行不落盘）
+        self._log_diag_round(game=bool(game_seen), pending=pending_text,
+                             closed=bool(closed), mode=mode, ledger=snap)
+        self._log_partial_drop(game=bool(game_seen))
+        self._log_c_line(mode, freed_mb, net_mb,
+                         int(sum(delta[k] for k in ('standby', 'modified', 'filecache', 'volume', 'registry'))),
+                         {'ops5': {k: delta[k] for k in ('standby', 'modified', 'filecache', 'volume', 'registry')},
+                          'trim_rounds': delta['trim_rounds']}, m, closed, snap)
+        self._log_b_line(mode, snap, tgt)
+        _log_write('诊断', self._build_o(snap), raw=True)
+        # 汇总与事件（保持原有四段结构；pending/闭合按真值展示）
+        probe_ok, probe_total = self._cycle_probe
+        _ret_pct = int(round(net_mb / freed_mb * 100)) if (closed and freed_mb > 0) else 0
+        if pending and freed_mb <= 0:
+            summary_line = ('本轮优化统计待定（清理仍在进行，完成量计入后续窗口） · 待完成：' + pending_text)
+        else:
+            _ret = (' (%d%%)' % _ret_pct) if (closed and freed_mb > 0) else ''
+            summary_line = (f"本轮优化 {fmt_label(freed_mb)} · 净下降 {fmt_label(net_mb)}{_ret} · "
+                            f"硬缺页 {fmt_count(int(self._cycle_pf or 0))} · "
+                            f"试探 {probe_total} ({probe_ok}成功)")
+            if pending:
+                summary_line += f" · 待完成：{pending_text}"
+        # 回涨状态机（与旧版同口径；无额外收割）
+        if self._refill_cycle:
+            self._refill_hot_streak += 1
+            self._refill_cool_streak = 0
+        else:
+            self._refill_cool_streak += 1
+            self._refill_hot_streak = 0
+        _rnow = time.time()
+        try:
+            _rate = int(round(int(self._refill_total) / max(int(self._last_process_freed), 1) * 100))
+        except Exception:
+            _rate = 0
+        if self._refill_cycle and not self._refill_hot:
+            if self._refill_hot_streak >= 3 and _rnow - self._refill_msg_ts >= 600:
+                self._cycle_log_groups.append([f"↻ 内存回涨较快，仅上轮清理后即回涨{_rate}% · 将持续收紧清理节奏直到放缓"])
+                self._refill_msg_ts = _rnow
+                self._refill_announced = True
+        if (not self._refill_cycle) and self._refill_hot:
+            if self._refill_announced and self._refill_cool_streak >= 10 and _rnow - self._refill_msg_ts >= 600:
+                self._cycle_log_groups.append(["内存回涨已放缓，试探性恢复正常清理节奏"])
+                self._refill_msg_ts = _rnow
+                self._refill_announced = False
+        self._refill_hot = self._refill_cycle
+        if self._refill_hot != self._refill_log_state:
+            self._refill_log_state = self._refill_hot
+            try:
+                _log_write('诊断', 'R|%d|%d|%d' % (1 if self._refill_hot else 0,
+                                                   int(self._refill_total) >> 20,
+                                                   int(self._last_process_freed) >> 20), raw=True)
+            except Exception:
+                pass
+        for msg in self.cleaner.pop_game_msgs():
+            self._cycle_log_groups.append([msg])
+        for msg in self.learner.pop_info():
+            self._cycle_summary_extra.append(msg)
+        for msg in self.cleaner.pop_info():
+            self._cycle_summary_extra.append(msg)
+        try:
+            meta = self.learner.meta.tick() if closed else []
+            for finding in (meta or []):
+                self._cycle_summary_extra.append(finding)
+        except Exception:
+            pass
+        # 压力轨迹（保留原 UI 提示；仅变化时输出）
+        try:
+            if m:
+                mem_str = self.judger._mem_label(m.get('pct', 0))
+                a_cur = self.judger._agg_label(agg)
                 last_mem = self._last_pressure_mem
+                last_peak = self._last_agg_peak
                 if last_peak is None:
-                    change_str = a_cur  # 首轮直接显示
-                elif a_cur_raw == self.judger._agg_label(last_peak):
-                    change_str = f"维持{a_cur_raw}"
+                    change_str = a_cur
+                elif a_cur == self.judger._agg_label(last_peak):
+                    change_str = f"维持{a_cur}"
                 else:
                     change_str = f"{self.judger._agg_label(last_peak)}→{a_cur}"
-                deep_changed = deep_triggered != self._last_deep_triggered
+                deep = bool(delta['layer3_ran'])
+                deep_changed = deep != self._last_deep_triggered
                 if last_mem != mem_str or change_str != self._last_pressure_chg or deep_changed:
-                    deep_str = " · 已触发深度清理" if deep_triggered else ""
                     self._cycle_log_groups.append(
-                        [f"📈 内存 {m['pct']:.0f}%（{mem_str}）· 清理强度：{change_str}{deep_str}"])
+                        [f"📈 内存 {m.get('pct', 0):.0f}%（{mem_str}）· 清理强度：{change_str}" + (" · 已触发深度清理" if deep else "")])
                     self._last_pressure_mem = mem_str
                     self._last_pressure_chg = change_str
-                    self._last_agg_peak = agg_peak
-                    self._last_deep_triggered = deep_triggered
-                # 周期汇总：文件侧由 [清理] 直写（毫秒时间戳+独立类别）；GUI 仅显示不重复落盘
-                # 2026-12-06 用户定稿：只留「优化量 / 净下降(占比) / 硬缺页 / 试探」四项；
-                # 系统杂项与整理进程数移出面板（统计面板与文件日志仍有）。占比 = 净释放 ÷ 本轮优化。
-                _net_mb = float(getattr(self, "_cycle_net_drop_mb", 0.0) or 0.0)
-                _ret_pct = int(round(_net_mb / cycle_freed * 100)) if cycle_freed > 0 else 0
-                summary_line = (f"本轮优化 {fmt_label(cycle_freed)} · 净下降 {fmt_label(_net_mb)} ({_ret_pct}%) · "
-                                f"硬缺页 {fmt_count(int(getattr(self, "_cycle_pf", 0) or 0))} · "
-                                f"试探 {len(probe_results)} ({probe_ok}成功)")
-                # 模式切换即刻生效：日志不再追加「后续模式」标注（2026-12-18 用户定稿）。
-                _cur_mode = getattr(self.cleaner, "_last_mode", None) or CFG.get("clean_mode", "normal")
-                # 游戏轮不再追加额外状态标注（2026-11-11 用户裁定）：该标注把本就较长的
-                # 汇总行推过日志面板宽度、强行折成两排，可读性反而变差。游戏轮的清理量差异
-                # 已由「模式」字段与「操作」快照体现，无需额外行内解释。
-                _ps = {}
+                    self._last_agg_peak = agg
+                    self._last_deep_triggered = deep
+        except Exception:
+            pass
+        cycle_groups = [[summary_line] + list(self._cycle_summary_extra)]
+        if efis_msg:
+            cycle_groups.append(['[EFIS] ' + efis_msg])
+        cycle_groups += self._cycle_log_groups
+        self.events.put(('display_groups', cycle_groups))
+        if CFG.get('log_to_file'):
+            for _g in cycle_groups[1:]:
                 try:
-                    if self._pressure is not None:
-                        _ps = self._pressure.window_stats(reset=True)
+                    _log_write('周期', ' · '.join(str(_x) for _x in _g))
                 except Exception:
-                    _ps = {}
-                if CFG.get("log_to_file") and not harvest_partial:
+                    pass
+        self.events.put(('upd_ui', (s, m, '🟢 守护中')))
+        self.events.put(('chart', None))
+        self._cycle_log_groups = []
+        self._cycle_summary_extra = []
+
+    def _dae_worker(self):
+        self._ensure_workers()
+        self._running = True
+        self._manual_restart = False
+        self._interval = self._effective_interval(CFG.get('interval', 60))
+        self._target_quiet_s = min(10.0, max(2.0, self._interval * 0.15))
+        self._gap_seconds_eff = max(8.0, min(20.0, int(CFG.get('gap_seconds', 12) or 12)))
+        self._gap_next_mono = time.monotonic() + self._gap_seconds_eff
+        self._gap_prev_per_proc = 0.0
+        self._snap_skip = 0
+        self._config_checked = 0.0
+        self._last_save_t = time.time()
+        self._last_l_line_t = 0.0
+        self._rotate_window(time.monotonic())
+        try:
+            self._start_window(time.monotonic(), time.time())
+        except Exception:
+            with self._win_lock:
+                self._main_pending = False
+                self._base_pending = False
+                self._emergency_pending = False
+                self._target_pending = False
+            raise
+        try:
+            while self._running:
+                now_mono = time.monotonic()
+                now_wall = time.time()
+                if self._manual_restart:
+                    self._manual_restart = False
+                    self._rotate_window(now_mono)
+                    self._start_window(now_mono, now_wall)
+                    self._manual_active = False
+                    continue
+                if self._manual_active:
+                    time.sleep(0.2)
+                    continue
+                if now_mono >= float(self._next_tick_mono):
+                    self._report_cycle(now_mono, now_wall)
+                    self._rotate_window(now_mono)
+                    self._start_window(time.monotonic(), time.time())
+                    continue
+                self._sync_runtime_cfg(now_wall)
+                # 快照节拍（full/extreme 2s，其余 3s）与环境/游戏/紧急
+                if self._snap_skip <= 0:
+                    snaps = self._snap()
                     try:
-                        _keys = ("standby", "modified", "filecache", "volume", "registry")
-                        _prev = getattr(self, "_prev_sys_detail", None) or {}
-                        _det = ({k: max(0, int(s.get(k, 0)) - int(_prev.get(k, 0))) for k in _keys}
-                                if _prev else {k: int(s.get(k, 0)) for k in _keys})
-                        self._prev_sys_detail = {k: int(s.get(k, 0)) for k in _keys}
-                        _tr_now = int(s.get("trim_rounds", 0) or 0)
-                        _tr_delta = max(0, _tr_now - int(getattr(self, "_prev_trim_rounds", 0) or 0))
-                        self._prev_trim_rounds = _tr_now
-                        _avg_passes = (_tr_delta / float(self._cycle_trimmed)) if self._cycle_trimmed else 0.0
-                        _top = sorted([t for t in (l2_results or []) if len(t) >= 3 and t[1]],
-                                      key=lambda t: -t[2])[:3]
-                        _top_s = ",".join("%s:%.0f" % (str(getattr(t[0], "name", "?"))[:10], t[2] / (1 << 20))
-                                          for t in _top) or "-"
-                        _rs = getattr(self.cleaner, "_cycle_reasons", {}) or {}
-                        _rs_s = ",".join("%s:%d" % (self._reason_code(k), v) for k, v in
-                                         sorted(_rs.items(), key=lambda kv: -kv[1])[:8]) or "-"
-                        _e = getattr(self, "_last_eris_result", {}) or {}
-                        _scores = ",".join("%.0f" % x for x in (_e.get("scores") or [])) or "-"
-                        _raws = ",".join(("-" if x is None else "%.4g" % x) for x in (_e.get("raws") or [])) or "-"
-                        _valid = ",".join(str(j) for j in (_e.get("valid") or [])) or "-"
-                        _cal = self._eris_calib.get("modes", {}).get(_cur_mode, {}).get("n", "?")
-                        _line = "C|%d|%.1f|%d|%d|%d/%d|%.1f|%s|%s|%s|%d|%.1f|%.0f|%s|%s|%s|%.0f|%s" % (
-                            cycle_freed, float(getattr(self, "_cycle_net_drop_mb", 0.0)),
-                            cycle_standby, self._cycle_trimmed, (self._cycle_probe or (0, 0))[0],
-                            (self._cycle_probe or (0, 0))[1], _avg_passes,
-                            "%d,%d,%d,%d,%d" % (_det["standby"], _det["modified"], _det["filecache"],
-                                                 _det["volume"], _det["registry"]),
-                            _top_s, _rs_s, (m or {}).get("pct", 0),
-                            ((m or {}).get("avail", 0) or 0) / (1 << 30),
-                            float(_e.get("total", 0.0)), _scores, _raws, _valid,
-                            float(_e.get("k", 0.0)), _cal)
-                        _log_write("清理", _line, raw=True)
-                        # 60s 忙时成绩单（文件日志；不新增 6s 播报/图表；T1/C/T1P 原字段保持）
-                        if _ps:
-                            try:
-                                _bl = "B|%s|%.0f|%.1f|%.1f|%.1f|%d/%d|%d/%d|%d|%.2f" % (
-                                    _cur_mode, float(_ps.get("target", 0.0)), float(_ps.get("avg", 0.0)),
-                                    float(_ps.get("min", 0.0)), float(_ps.get("max", 0.0)),
-                                    int(_ps.get("above", 0)), int(_ps.get("ticks", 0)),
-                                    int(_ps.get("global_rounds", 0)), int(_ps.get("shell_rounds", 0)),
-                                    int(_ps.get("guard_skips", 0)), float(_ps.get("cpu", 0.0)))
-                                _log_write("清理", _bl, raw=True)
-                            except Exception:
-                                pass
+                        _fpid = winapi.get_foreground_pid()
+                        if _fpid != self._fg_pid:
+                            self._fg_pid = _fpid
+                            self._fg_since = time.time()
+                            self._fg_name = next((s.name for s in snaps if s.pid == _fpid), '')
                     except Exception:
                         pass
-                # 回涨状态机已前移到本轮强度决策之前（2026-09-26）——此处不再重复判定/播报
-                # 周期末分组输出（2026-08-30）：汇总/调参/压力/游戏/紧急等各自成组，
-                # 展示层逐组原子写入（组间 ≤7 接续 / >7 清屏；组内可超 7 完整呈现）。
-                # 曾见 summary 先入队、log_batch 后入队时被后者的清屏抹掉——分组化后同批
-                # 各组在同一事件内顺序写入，队列竞争不再可能
-                # 汇总组：汇总行 + 元认知/泄漏提示同组（组内可 >7，整组完整显示；
-                # 分组判定只在「组间」发生，这样提示不会把汇总挤掉）
-                cycle_groups = [[summary_line] + list(self._cycle_summary_extra)]
-                if efis_msg:
-                    cycle_groups.append(["[EFIS] " + efis_msg])  # 周期成果同批（[调参] 已直写文件）
-                cycle_groups += self._cycle_log_groups
-                self.events.put(('display_groups', cycle_groups))
-                if CFG.get("log_to_file"):
-                    # 2026-12-10（D5-L2.1）：事故现场类分组（紧急/游戏切换/回涨/收割未完成…）
-                    # 此前只进面板、文件侧 0 命中，事后无法追溯。改为**除汇总组外**逐组落盘，
-                    # 例行汇总仍由 T1/C 覆盖（避免高频噪声重复）。
-                    for _g in cycle_groups[1:]:
+                    self._snap_skip = 4 if self._mode_now() in ('full', 'extreme') else 6
+                    try:
+                        self._apply_ws_caps(snaps)
+                    except Exception:
+                        pass
+                    try:
+                        m = winapi.get_memory_status() or {}
+                    except Exception:
+                        m = {}
+                    if m:
                         try:
-                            _log_write("周期", " · ".join(str(_x) for _x in _g))
+                            self.judger.update_pressure(m.get('pct', 0.0))
                         except Exception:
                             pass
-                # 状态栏（累计数据）
-                self.events.put(('upd_ui', (s, m, "🟢 守护中")))
-                self.events.put(('chart', None))
-                elapsed = time.time() - cycle_start
-                # 周期补偿：超时累积债务，下一轮 deadline 中扣除；提前完成则还债
-                if elapsed > interval:
-                    overtime_debt = min(8.0, overtime_debt + (elapsed - interval))
-                else:
-                    overtime_debt = max(0, overtime_debt - (interval - elapsed))
-                # 分段睡眠：停止守护即时生效（不阻塞最长一个周期）
-                remaining = max(0.5, interval - elapsed)
-                while remaining > 0 and self._running:
-                    time.sleep(min(0.5, remaining))
-                    remaining -= 0.5
-                if not self._running:
-                    return  # 停止守护后立即退出，不提交多余回调
+                    # 回弹驱动/回涨监测（gap 收紧；无额外收割）
+                    try:
+                        if self._last_process_ws is None and self._main_done:
+                            self._last_process_ws = sum(getattr(s, 'ws', 0) for s in snaps)
+                        elif self._last_process_freed > (32 << 20) and self._last_process_ws is not None:
+                            _ws_now = sum(getattr(s, 'ws', 0) for s in snaps)
+                            _refill = max(0, _ws_now - self._last_process_ws)
+                            try:
+                                _tier = self._pressure_tier()
+                            except Exception:
+                                _tier = 0
+                            _rthr = 0.35 if _tier >= 1 else 0.6
+                            if _refill > self._last_process_freed * _rthr:
+                                self._gap_seconds_eff = max(8.0, self._gap_seconds_eff - 4)
+                                self._refill_cycle = True
+                                self._refill_total = _refill
+                    except Exception:
+                        pass
+                    self._gap_tick(snaps, m)
+                self._snap_skip -= 1
+                # 周期落盘/诊断行（节流）
+                if now_wall - self._last_save_t > 120:
+                    self._last_save_t = now_wall
+                    try:
+                        self.judger.purge_expired()
+                        self._save_learner()
+                        if now_wall - self._last_l_line_t > 120:
+                            self._last_l_line_t = now_wall
+                            self._write_aux_diag()
+                    except Exception:
+                        pass
+                    try:
+                        if now_wall - float(getattr(self, '_last_eris_save', 0.0) or 0.0) > 360:
+                            self._save_eris_state()
+                            self._last_eris_save = now_wall
+                    except Exception:
+                        pass
+                # 固定 0.5s 节拍（分段等待停止）
+                for _ in range(5):
+                    if not self._running:
+                        break
+                    time.sleep(0.1)
         except Exception as e:
             import traceback
             self._dae_abnormal = True
             self._dae_error = f"{e}\n{traceback.format_exc()}"
         finally:
             try:
-                if self._pressure is not None:
-                    self._pressure.stop()
+                if self._target_controller is not None:
+                    self._target_controller.stop()
+                    self._target_controller.join(timeout=1.0)
             except Exception:
                 pass
+            try:
+                if self._lanes:
+                    for _ln in self._lanes.values():
+                        _ln.stop()
+                    for _ln in self._lanes.values():
+                        _ln.join(timeout=0.5)
+                    self._lanes = None
+            except Exception:
+                pass
+            self._target_controller = None
+            with self._win_lock:
+                self._main_pending = False
+                self._base_pending = False
+                self._emergency_pending = False
+                self._target_pending = False
             try:
                 self.cleaner.end_cycle()
             except Exception:
                 pass
             try:
-                if h_low:
-                    winapi.close_handle(h_low)
+                self.cleaner._manual_run = False
             except Exception:
                 pass
             # 释放守护互斥 mutex（守护线程结束即放行 CLI daemon）
@@ -2463,6 +2725,46 @@ class MemWiseEngine:
                 except Exception:
                     pass
                 self._daemon_mutex = None
+
+    def _write_aux_diag(self):
+        try:
+            _lr = self.learner
+            _prof = len(_lr.profiles)
+            _anch = len(getattr(_lr.stable_anchors, 'anchors', {}) or {})
+            _back = len(getattr(_lr.rebound, 'ewma', {}) or {})
+            _sup = getattr(self.judger, 'suppress_cnt', 0)
+            _ep = {}
+            try:
+                _ep = self.efis.get_params(CFG.get('clean_mode', 'normal')) or {}
+            except Exception:
+                pass
+            _key = ('target_usage', 'pid_kp', 'pid_kd', 'learning_rate', 'anchor_margin',
+                    'cpu_gate', 'io_gate', 'deepen_theta', 'cooloff_base')
+            _ps = ' '.join('%s=%s' % (k, _ep.get(k)) for k in _key if k in _ep)
+            _eb = '?'
+            try:
+                from core import eris as _E9
+                _m9 = CFG.get('clean_mode', 'normal')
+                if _E9.calibrated(self._eris_calib, _m9):
+                    _eb = '已标定 K=%.0f' % _E9.k_value(self._eris_calib, _m9)
+                    if _E9.recalib_count(self._eris_calib, _m9):
+                        _eb += ' 重标%d' % _E9.recalib_count(self._eris_calib, _m9)
+                else:
+                    _n9 = _E9.bucket_n(self._eris_calib, _m9)
+                    _eb = '预热 %d/%d · 标定 %d/%d' % (min(_n9, _E9.CALIB_SKIP), _E9.CALIB_SKIP,
+                                                       min(max(0, _n9 - _E9.CALIB_SKIP), _E9.CALIB_N), _E9.CALIB_N)
+            except Exception:
+                _eb = '?'
+            _log_write('诊断', 'L|%d|%d|%d|%d|%s|%s|%s|%d|%d' % (
+                _prof, _anch, _back, _sup, CFG.get('clean_mode', 'normal'), _eb, _ps,
+                getattr(self.efis, '_dwell_skipped', 0), getattr(self.efis, '_freeze_count', 0)), raw=True)
+            _st = getattr(self.cleaner, 'stats', {}) or {}
+            _pt = int(_st.get('probe', 0) or 0)
+            _pf = int(_st.get('probe_pf_fail', 0) or 0)
+            _pi = int(_st.get('probe_incomplete', 0) or 0)
+            _log_write('诊断', 'P|%d|%d|%d|%d' % (_pt + _pf + _pi, _pt, _pf, _pi), raw=True)
+        except Exception:
+            pass
 
     # ── 工作集硬上限（高级选项，设计 v2.1-v2.5）──
 
@@ -2559,18 +2861,12 @@ class MemWiseEngine:
                 self._ws_cap_applied.setdefault(path, {})[pid] = (create, orig_max)
 
     def _effective_interval(self, base):
-        """周期长度（2026-11-23 定稿：恒为设定值，不随回涨缩短）。
-        回涨快改为"同一周期内追加收割"，用户层节拍保持稳定。
-
-
-        2026-11-23 定稿：周期恒为设定值；回涨靠同一周期内追加收割消化，不缩短周期。
-        """
+        """周期长度：固定报告 tick，恒为设定值；回涨不缩短周期、不追加收割。"""
         try:
             b = max(10, min(3600, int(base or 60)))
         except Exception:
             b = 60
-        # 2026-11-23 用户定稿：**用户层周期恒为设定值**（日志、图表、统计都按这个节拍输出），
-        # 回涨快时改为"同一周期内多轮收割"，不再缩短周期——否则用户看到的节奏会漂移。
+        # 固定报告 tick：日志、图表、统计都按这个节拍输出；未闭合用 pending 明示。
         return b
 
     def _pressure_tier(self):
@@ -2667,110 +2963,89 @@ class MemWiseEngine:
             return "pre_" + cls._reason_code(_sub)
         return k[:6]
 
-    def _log_diag_round(self, game=False):
-        """T1：每周期单行高密度遥测（替代 D1/D4/D5/D6/M9 多行；只读，不参与判定）。
-        字段以 | 分隔；数组以逗号分隔；时间戳为 YYYYMMDDTHHMMSS。"""
+    def _log_diag_round(self, game=False, pending='-', closed=False, mode=None, ledger=None):
+        """T1：固定窗口遥测；字段见 docs/log-schema.md（FW-2.0 版）。"""
         try:
-            _mode = getattr(self.cleaner, "_last_mode", None) or CFG.get("clean_mode", "normal")
-            _tag = "G" if game else "-"
+            _mode = mode or self._window_mode or getattr(self.cleaner, '_last_mode', None) or CFG.get('clean_mode', 'normal')
+            _tag = 'G' if game else '-'
             _d = {}
             try:
                 _d = self.cleaner.diag_snapshot() or {}
             except Exception:
                 pass
-            _cs = getattr(self, "_cycle_stats", {}) or {}
-            _st = getattr(self.cleaner, "stats", {}) or {}
-            _prev = getattr(self, "_t1_prev", {}) or {}
-            _keys = ("layer3_ran", "layer3_extra", "deepen_cnt", "deepen_extra",
-                     "ws_global_rounds", "ws_global_freed", "ws_global_ms", "trim_rounds",
-                     "shell_reclaim_rounds", "shell_reclaim_ok",
-                     "normal_final_sweep", "normal_l3_extra", "deep_final_sweep",
-                     "final_sweep", "combine_calls", "combine_pages", "standby", "modified",
-                     "full_rebound_cand", "full_rebound_hits", "extra_harvests",
-                              "deep_final_freed")
-            _cur = {k: _st.get(k, 0) for k in _keys}
-            _dl = {k: max(0, _cur.get(k, 0) - _prev.get(k, 0)) for k in _keys}
-            _tr = int(_cs.get("trimmed_cnt") or 0)
-            _freed = float(_cs.get("cycle_freed") or 0)   # stats 里已是 MB，勿再除 1<<20
-            _dur = float(_cs.get("cycle_duration") or 0)
-            _agg = _cs.get("agg")
-            _probe = getattr(self, "_cycle_probe", (0, 0))
-            _dts = list(getattr(self, "_snap_dts", []) or [])
+            _cs = getattr(self, '_cycle_stats', {}) or {}
+            _win = ledger if ledger is not None else (getattr(self, '_cycle_window_snapshot', {}) or {})
+            _tr = int(_cs.get('trimmed_cnt') or 0)
+            _freed = float(_cs.get('cycle_freed') or 0)
+            _dur = float(_cs.get('cycle_duration') or 0)
+            _agg = _cs.get('agg')
+            _probe = getattr(self, '_cycle_probe', (0, 0))
+            _dts = list(getattr(self, '_snap_dts', []) or [])
             _s = sorted(_dts) if _dts else []
-            _hist = _d.get("cpu_hist") or [0] * 7
-            _supp = _d.get("supp") or {}
+            _hist = _d.get('cpu_hist') or [0] * 7
+            _supp = _d.get('supp') or {}
             _parts = [
-                "T1", str(int(time.time())), _mode, _tag,
-                str(_cs.get("mem_pct", "")), str(round(_cs.get("avail", 0) / (1 << 20), 1) if _cs.get("avail") else ""),
-                ("%.1f" % _dur), str(_tr), str(int(_cs.get("failed_cnt") or 0)),
-                "%d/%d" % (_probe[0], _probe[1]),
-                ("%.1f" % _freed),
-                ("%.2f" % float(_agg)) if isinstance(_agg, (int, float)) else "",
-                str(_dl["layer3_ran"]), ("%.1f" % (_dl["layer3_extra"]/(1<<20))),
-                str(_dl["deepen_cnt"]), ("%.1f" % (_dl["deepen_extra"]/(1<<20))),
-                str(_dl.get("ws_global_rounds", 0)), str(_dl["trim_rounds"]),
-                ("%.2f" % (_dl["trim_rounds"] / float(_tr))) if _tr else "0",
+                'T1', str(int(time.time())), _mode, _tag,
+                str(_cs.get('mem_pct', '')), str(round(_cs.get('avail', 0) / (1 << 20), 1) if _cs.get('avail') else ''),
+                ('%.1f' % _dur), str(_tr), str(int(_cs.get('failed_cnt') or 0)),
+                '%d/%d' % (_probe[0], _probe[1]),
+                ('%.1f' % _freed),
+                ('%.2f' % float(_agg)) if isinstance(_agg, (int, float)) else '',
+                str(_cs.get('layer3_ran', 0)), str(_cs.get('deepen_cnt', 0)),
+                ('%.1f' % (_cs.get('deepen_extra', 0) / (1 << 20))),
+                str(_win.get('global_rounds', 0)), str(_cs.get('trim_rounds', 0)),
+                ('%.2f' % (_cs.get('trim_rounds', 0) / float(_tr))) if _tr else '0',
             ]
-            _parts.append("%d/%d/%s" % (sum(_hist), int(_d.get("cpu_rej", 0)), ",".join(str(x) for x in _hist)))
+            _parts.append('%d/%d/%s' % (sum(_hist), int(_d.get('cpu_rej', 0)), ','.join(str(x) for x in _hist)))
             if _s:
-                _parts.append("%d/%.1f/%.1f/%d" % (len(_s), _s[len(_s)//2], _s[-1], int(getattr(self, "_snap_n", 0))))
+                _parts.append('%d/%.1f/%.1f/%d' % (len(_s), _s[len(_s)//2], _s[-1], int(getattr(self, '_snap_n', 0))))
             else:
-                _parts.append("S:0")
+                _parts.append('S:0')
             _bs = []
-            for _k in ("稳态抑制", "回弹后退", "WS未填满"):
+            for _k in ('稳态抑制', '回弹后退', 'WS未填满'):
                 _n, _r = _supp.get(_k, [0, 0])
-                _bs.append("%d/%d" % (_r, _n))
-            _parts.append(",".join(_bs))
-            if _mode == "deep":
-                # 收尾次数/收尾释放MB（回弹通道已删，见 cleaner 注释）
-                _parts.append("%d/%.1f" % (_dl["deep_final_sweep"], _dl["deep_final_freed"]/(1<<20)))
-            elif _mode == "normal":
-                _parts.append("%d/%d" % (_dl["normal_final_sweep"], _dl["normal_l3_extra"]))
-            elif _mode in ("full", "extreme"):
-                # full/extreme 自 2026-12-17 起均由压力控制器做全局 WS；T1 用 G 段表示：
-                # 全局轮数 / 全局释放 MB（60s 窗口内快速动作累计）。
-                _mseg = "G%d/%.1f" % (int(_dl.get("ws_global_rounds", 0)),
-                                      _dl.get("ws_global_freed", 0) / (1 << 20))
-                if _dl["combine_pages"] > 0:
-                    _mseg += "_c%d" % _dl["combine_pages"]
-                # 2026-12-07：硬缺页写进文件日志（用户要求；高压缩：只在 >0 时追加 8 字符内短标签）
-                _pf_n = int(getattr(self, "_cycle_pf", 0) or 0)
+                _bs.append('%d/%d' % (_r, _n))
+            _parts.append(','.join(_bs))
+            if _mode in ('full', 'extreme'):
+                _mseg = 'G%d/%.1f' % (int(_win.get('global_rounds', 0)),
+                                      int(_win.get('global_freed', 0)) / (1 << 20))
+                _cp = int(_win.get('combine_pages', 0) or 0)
+                if _cp > 0:
+                    _mseg += '_c%d' % _cp
+                _pf_n = int(getattr(self, '_cycle_pf', 0) or 0)
                 if _pf_n > 0:
-                    _mseg += "_f%d" % _pf_n
-                if _dl["full_rebound_cand"] > 0:
-                    _mseg += "_r%dh%d" % (_dl["full_rebound_cand"], _dl["full_rebound_hits"])
-                if _dl["extra_harvests"] > 0:
-                    _mseg += "_e%d" % _dl["extra_harvests"]
-                if _dl["final_sweep"] == 0:
-                    _mseg += "_s0"
+                    _mseg += '_f%d' % _pf_n
+                _rb_c = int(_cs.get('rebound_cand', 0) or 0)
+                if _rb_c > 0:
+                    _mseg += '_r%dh%d' % (_rb_c, int(_cs.get('rebound_hits', 0) or 0))
                 _parts.append(_mseg)
             else:
-                _parts.append("M:%d/%d" % (_dl["standby"], _dl["modified"]))
+                _parts.append('-')
             try:
-                _reasons = getattr(self.cleaner, "_cycle_reasons", {}) or {}
+                _reasons = getattr(self.cleaner, '_cycle_reasons', {}) or {}
                 _top = sorted(_reasons.items(), key=lambda kv: kv[1], reverse=True)[:5]
-                _parts.append(",".join("%s:%d" % (self._reason_code(k), v) for k, v in _top))
+                _parts.append(','.join('%s:%d' % (self._reason_code(k), v) for k, v in _top))
             except Exception:
-                _parts.append("K:")
+                _parts.append('K:')
             try:
-                _ef = self.judger.cfg.get("efis_params", {}) or {}
-                _parts.append("%s/%s/%s/%s" % (
-                    _ef.get("target_usage", ""), CFG.get("emergency_threshold", ""),
-                    _ef.get("cpu_gate", ""), _ef.get("io_gate", "")))
+                _ef = self.judger.cfg.get('efis_params', {}) or {}
+                _parts.append('%s/%s/%s/%s' % (
+                    _ef.get('target_usage', ''), CFG.get('emergency_threshold', ''),
+                    _ef.get('cpu_gate', ''), _ef.get('io_gate', '')))
             except Exception:
-                _parts.append("P:")
+                _parts.append('P:')
             try:
-                _age = int(max(0.0, time.time() - float(getattr(self, "_fg_since", 0.0) or 0.0)))
-                _parts.append("F:%s/%d" % ((getattr(self, "_fg_name", "") or "-")[:12], _age))
+                _age = int(max(0.0, time.time() - float(getattr(self, '_fg_since', 0.0) or 0.0)))
+                _parts.append('F:%s/%d' % ((getattr(self, '_fg_name', '') or '-')[:12], _age))
             except Exception:
-                _parts.append("F:-/-")
-            _log_write("诊断", "|".join(_parts), raw=True)
+                _parts.append('F:-/-')
+            _parts.append(pending or '-')
+            _log_write('诊断', '|'.join(_parts), raw=True)
             if _s:
                 self._snap_dts.clear()
-            self._t1_prev = _cur
         except Exception as e:
             try:
-                _log_write("诊断", "T1ERR|%r" % (e,))
+                _log_write('诊断', 'T1ERR|%r' % (e,))
             except Exception:
                 pass
 
@@ -2786,14 +3061,19 @@ class MemWiseEngine:
         except Exception:
             pass
 
-    def _push_round(self, chart_accum, harvest_partial, game_seen=None):
-        # 本轮真实清理模式（未清理过则取配置模式）——分桶/锚点/K 全按它取
+    def _push_round(self, chart_accum, pending, game_seen=None, closed=True):
         _mode = getattr(self.cleaner, "_last_mode", None) or CFG.get("clean_mode", "normal")
         with self._chart_lock:
             self._chart_data.append(chart_accum)
-            self._chart_cycle_meta.append(bool(harvest_partial))
+            self._chart_cycle_meta.append(bool(pending and not closed))
             self._chart_rev += 1
-        # ERIS：数据产生时逐点计算（原逻辑在图表渲染时按 seq 增量处理——等价：每轮一点一次计算）
+        if not closed or game_seen:
+            with self._chart_lock:
+                self._eff_data.append(None)
+                self._eff_factors.append(["未闭合"] if not game_seen else ["游戏窗"])
+            self._last_eris_result = {}
+            self._cycle_eris_result = {}
+            return
         try:
             _pk, _pt = getattr(self, "_cycle_probe", (0, 0))
             result = self._compute_eris(list(self._chart_data), self._cycle_trimmed,
@@ -2803,13 +3083,14 @@ class MemWiseEngine:
             with self._chart_lock:
                 self._eff_data.append(result["total"])
                 self._eff_factors.append(result.get("factors", ["冷启动"]))
-            # T2/清理行统一携带 ERIS 结果，避免单独 [效率] 行
             self._last_eris_result = result
+            self._cycle_eris_result = result
         except Exception:
-            # 计算异常 ≠ 效率 80%：不再伪造中间值（2026-11-06）。记 None 让图表断口、
-            # 平均效率排除该轮、悬浮显示“未计算”；因子仍写“计算异常”，两边长度保持对齐。
-            self._eff_data.append(None)
-            self._eff_factors.append(["计算异常"])
+            with self._chart_lock:
+                self._eff_data.append(None)
+                self._eff_factors.append(["计算异常"])
+            self._last_eris_result = {}
+            self._cycle_eris_result = {}
 
     # ── ERIS 当前口径 = v9（冻结基线 + 分位映射）；纯函数核心在 core/eris.py，状态由本文件持有 ──
     # 历史层 v6/v7/v8 的演进与否决方案见记忆 learning-engine-specs §B5——代码里不复述旧口径，
@@ -2863,7 +3144,6 @@ class MemWiseEngine:
         # 不喂标定（与 EFIS 的 game_seen 口径一致）——原用 push 时刻的瞬时 game_mode，
         # 游戏"周期内开过又退出"的轮次会漏判进标定窗口；game_run=None（直接调用/测试）回退瞬时值
         _game = bool(getattr(self.cleaner, "game_mode", False)) if game_run is None else bool(game_run)
-        self._last_eris_game_mode = _game
         # ── 平滑 → 赋分 → 效率 → 词条/趋势 ──
         with self._eris_lock:
             # 模式切换 ⇒ 先重置"上一轮"基线（分数/效率/趋势序列都是按模式尺度比较的，
@@ -2980,17 +3260,15 @@ class MemWiseEngine:
                 pass
 
     def _load_eris_state(self):
-        """加载 ERIS 状态（当前 schema 见 `core.eris.ERIS_STATE_V`）。
-        · v8：平滑窗按清理模式分桶（`hist_by_mode`）——逐桶读取，坏桶跳过
-        · v7：单桶扁平 `hist` 迁移进**当前配置模式**的桶（最多 3 个样本，取近值即可，不重要的取舍）
-        · v6 及更早（分位数窗）：忽略并重建（文件保留不删）
-        会话隔离：prev_scores/prev_eff/trend 每次 daemon 启动重置，仅平滑窗跨重启保留。"""
+        """加载 ERIS 状态（v9/calib v6；旧文件先备份再重标，不删除用户旧数据）。
+        会话隔离：prev_scores/prev_eff/trend 每次 daemon 启动重置，仅平滑窗跨重启保留。
+        """
         from core.eris import SMOOTH_N as _SN, ERIS_STATE_V as _SV
         try:
             if getattr(self, "_eris_hist_by_mode", None) and any(
-                    any(h) for h in self._eris_hist_by_mode.values()):        # 热重启：窗内数据保留
+                    any(h) for h in self._eris_hist_by_mode.values()):
                 self._eris_prev_scores = None
-                self._eris_last_word = None   # 上轮词条 (维度, 方向)：相邻两轮同维正负不复读（2026-09-26 用户规定）
+                self._eris_last_word = None
                 self._eris_prev_eff = None
                 self._eris_trend = []
                 self._eris_hist_mode = None
@@ -3003,6 +3281,17 @@ class MemWiseEngine:
             for v in list(seq)[-_SN:]:
                 if isinstance(v, (int, float)):
                     hist.append(float(v))
+
+        def _backup(path, suffix):
+            try:
+                import shutil, os as _os
+                if not _os.path.exists(path):
+                    return
+                dst = path + suffix
+                if not _os.path.exists(dst):
+                    shutil.copy2(path, dst)
+            except Exception:
+                pass
 
         try:
             import json, os
@@ -3018,48 +3307,44 @@ class MemWiseEngine:
                         for j, one in enumerate(hs):
                             if isinstance(one, list):
                                 _pull(one, hist[j])
-                elif isinstance(payload, dict) and payload.get("v") == 7:
-                    # v7 单桶 ⇒ 迁入当前模式（读引擎模块级 CFG；未被 init_runtime 注入时按 normal）
-                    h = payload.get("hist")
-                    if isinstance(h, list) and len(h) == 5:
-                        _m = (globals().get("CFG") or {}).get("clean_mode", "normal")
-                        if _m not in CLEAN_MODES:
-                            _m = "normal"
-                        hist = self._eris_hist_for(_m)
-                        for j, one in enumerate(h):
-                            if isinstance(one, list):
-                                _pull(one, hist[j])
-                        _event_log("效率平滑窗旧版(v7)已迁移入当前模式")
                 elif isinstance(payload, dict):
-                    _event_log("效率平滑窗旧版本(v%s)已按当前规则忽略重建" % payload.get("v"))
+                    _oldv = payload.get("v")
+                    _backup(path, ".v%s.bak" % _oldv if _oldv is not None else ".old.bak")
+                    _event_log("效率平滑窗旧版(v%s)已备份并忽略重建（FW-2.0 口径）" % _oldv)
         except Exception:
             pass
         self._eris_prev_scores = None
-        self._eris_last_word = None   # 上轮词条 (维度, 方向)：相邻两轮同维正负不复读（2026-09-26 用户规定）
+        self._eris_last_word = None
         self._eris_prev_eff = None
         self._eris_trend = []
-        self._eris_hist_mode = None      # 首轮建立基线，不算"切换"（不触发基线重置）
-        # ② 自校准状态（独立文件；缺失/损坏/版本不符 ⇒ 冷启动，恢复默认后即此状态）
+        self._eris_hist_mode = None
         try:
             import json as _json, os as _os
             from core.eris import new_calib as _new_calib, calib_valid as _calib_valid
             _cpath = _os.path.join(_os.path.dirname(self._state_file), "memwise_eris_calib.json")
             _cal = None
+            _cv = None
             if _os.path.exists(_cpath):
-                with open(_cpath, "r", encoding="utf-8") as _f:
-                    _cal = _json.load(_f)
-            self._eris_calib = _cal if (_cal and _calib_valid(_cal)) else _new_calib()
+                try:
+                    with open(_cpath, "r", encoding="utf-8") as _f:
+                        _cal = _json.load(_f)
+                    _cv = _cal.get("v") if isinstance(_cal, dict) else None
+                except Exception:
+                    _cal = None
+            _valid_cal = bool(_cal and _calib_valid(_cal))
+            if _os.path.exists(_cpath) and not _valid_cal:
+                _backup(_cpath, ".v%s.bak" % _cv if _cv is not None else ".old.bak")
+                _event_log("效率校准文件不可用或旧版，已备份为 .bak 并重置为冷启动标定")
+            self._eris_calib = _cal if _valid_cal else _new_calib()
             _flag = _os.path.join(_os.path.dirname(self._state_file), "memwise_eris_recalib.flag")
             if _os.path.isfile(_flag):
-                # 2026-12-15（D3-L2.1）：共享导出包带平滑窗不带校准；下次启动重标定
+                _backup(_cpath, ".recalib.bak")
                 self._eris_calib = _new_calib()
                 try:
                     _os.remove(_flag)
                 except Exception:
                     pass
                 _event_log("导入后效率基线将重新标定")
-            elif _os.path.exists(_cpath) and not (_cal and _calib_valid(_cal)):
-                _event_log("效率校准文件不可用，已重置为冷启动标定")
         except Exception:
             from core.eris import new_calib as _new_calib
             self._eris_calib = _new_calib()

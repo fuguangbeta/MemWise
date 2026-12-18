@@ -2384,7 +2384,7 @@ class MemWiseGUI:
             "1. 游戏模式下游戏进程受完全保护，其余进程将由进程决策优化\n"
             "2. 同时启动守护模式也会按当前的清理模式执行一次即时优化\n"
             f"⚠ 热键默认{self._hk_display('hotkey')}（可在设置 → 全局热键中更改）\n"
-            "⚠ 若还同时处于游戏模式，会无视手动优化操作，避免影响流畅")
+                      "⚠ 守护运行中检测到游戏时会跳过手动优化以保障流畅；未守护时手动优化仍执行，并按游戏态保护游戏进程")
         self.btn_dae = ttk.Button(bf, text=tr("⛨ 守护"), command=self._on_daemon)
         self.btn_dae.pack(side="left", padx=(0,6))
         self._add_tip(self.btn_dae,
@@ -2422,7 +2422,7 @@ class MemWiseGUI:
             "  · 窗口与托盘 — 关闭按钮行为、托盘左键行为\n"
             "  · 清理 — 六个清理操作与页面合并开关、清理深度\n"
             "  · 游戏模式 — 管理游戏进程名单\n"
-            "  · 守护 — 紧急阈值、可用内存兜底、周期内系统操作间隔与统计/图表周期\n"
+            "  · 守护 — 紧急阈值、可用内存兜底、进程间隙清理节奏与统计/图表周期\n"
             "  · 日志 — 文件日志开关与日志/数据目录入口\n"
             "  · 更新 — 检查更新、自动下载替换与代理地址\n"
             "  · 全局热键 — 优化/游戏模式快捷键设置\n"
@@ -2454,14 +2454,17 @@ class MemWiseGUI:
         self._add_tip(mode_lbl,
             "「清理模式选择」\n"
             "1. 四模式摘要：\n"
-            "  · normal — 安全日常：清用户后台进程闲置页；按勾选清系统缓存（待机/脏页/文件/卷/注册表）\n"
+            "  · normal — 安全日常：清后台进程闲置页；按勾选清理系统缓存（待机/脏页/注册表/卷/文件）；不做全局回收\n"
             "                      适合：日常使用，兼顾效果与流畅\n"
-            "  · deep — 增强清理：清 normal 的全部内容 + 系统壳层\n"
+            "  · deep — 增强清理：清 normal 的全部内容；按勾选可增清系统壳层（保护前台）；不做全局回收\n"
             "                  适合：内存偏紧，希望前台流畅\n"
-            "  · full — 强压缩：按勾选清系统缓存；清系统级全局工作集（含系统与自身）与前台工作集\n"
+            "  · full — 强压缩：按勾选清理进程与系统缓存；目标事务按 全局工作集→脏页写回→待机缓存 成对执行（冷却 6 秒）；不保护前台\n"
             "              适合：内存紧张，需要更彻底回收\n"
-            "  · extreme — 全面清理：全部清理项生效；清系统缓存与系统级全局工作集（含前台、系统、自身与游戏进程）\n"
-            "                       适合：只在意内存数字，接受卡顿的专家用户")
+            "  · extreme — 全面清理：强制全部清理项与页面合并；目标事务同样成对执行（冷却 3 秒）；不避让游戏、不保护前台\n"
+            "                       适合：只在意内存数字，接受卡顿的专家用户\n"
+            "2. 目标为压力目标而非硬保证：占用高于目标线时才提交目标事务，报告前短暂静默\n"
+            "3. full/extreme 的全局/壳层回收需同时勾选「工作集」和「脏页写回」；extreme 强制全开\n"
+            "4. normal/deep 不做全局回收；IO/缓存与页面合并由独立辅助 lane 执行、不计入释放量；合并仅 full 按开关、extreme 强制")
         # 自动持久化清理模式选择
         def _on_mode_change(*args):
             global CFG
@@ -2887,8 +2890,9 @@ class MemWiseGUI:
                                   command=lambda: toggle_op("ws", ws_var))
         cb_ews.pack(anchor="w")
         self._add_tip(cb_ews, "「释放内存工作集」\n"
-                      "1. normal/deep：清理闲置进程页；系统项另由保护/壳层策略控制\n"
-                      "2. full/extreme：持续系统级压力回收（含系统工作集）\n"
+                      "1. normal：清理后台进程闲置页；不做全局回收\n"
+                      "2. deep：清理后台进程闲置页；按勾选可增清系统壳层（保护前台）；不做全局回收\n"
+                      "3. full/extreme：目标事务按 全局工作集→脏页写回→待机缓存 成对执行（全局/壳层需工作集与脏页写回同时勾选；extreme 强制全开）\n"
                       "⚠ 忙时强压缩可能清理前台工作集，首次访问短暂变慢\n"
                       "⚠ 系统会自动按需调回，程序可正常继续使用")
         cb_sb = ttk.Checkbutton(ops_frame, text=tr("待机缓存清理"), variable=sb_var,
@@ -2903,27 +2907,29 @@ class MemWiseGUI:
         cb_mp.pack(anchor="w")
         self._add_tip(cb_mp, "「将已修改但未保存的缓存页写回磁盘后释放」\n"
                       "1. 写回后页面变为干净页，系统可回收重用\n"
-                      "2. 每次系统级清理均执行，不受压力阈值限制\n"
+                      "2. 参与配对事务：full/extreme 目标事务按 全局工作集→脏页写回→待机缓存 成对执行；normal/deep 由内存 lane 执行\n"
+                      "⚠ full 未勾选脏页写回时全局工作集回收也不会执行（避免只制造脏页不写回）；extreme 强制全开\n"
                       "⚠ 少量磁盘写入，但对固态硬盘几乎无影响")
         cb_fc = ttk.Checkbutton(ops_frame, text=tr("系统文件缓存"), variable=fc_var,
                                 command=lambda: toggle_op("filecache", fc_var))
         cb_fc.pack(anchor="w")
         self._add_tip(cb_fc, "「清空系统文件读取缓存」\n"
-                      "1. 在周期内的系统操作阶段执行\n"
+                      "1. 在独立 IO 辅助 lane 中执行；不计入释放量，游戏模式下跳过\n"
                       "⚠ 会降低文件操作速度直到缓存重建\n"
                       "⚠ 文件缓存重建期间磁盘性能下降")
         cb_vc = ttk.Checkbutton(ops_frame, text=tr("卷缓存刷新"), variable=vl_var,
                                 command=lambda: toggle_op("volume", vl_var))
         cb_vc.pack(anchor="w")
         self._add_tip(cb_vc, "「刷新各磁盘分区的写入缓存」\n"
-                      "1. 刷新后相应内存可被系统回收重用\n"
+                      "1. 在独立 IO 辅助 lane 中执行；不计入释放量，游戏模式下跳过\n"
+                      "2. 刷新后相应内存可被系统回收重用\n"
                       "⚠ 需要管理员权限，否则无法正常生效\n"
                       "⚠ 每次刷新所有分区会短暂耗时但不丢失数据")
         cb_rg = ttk.Checkbutton(ops_frame, text=tr("注册表缓存清理"), variable=rg_var,
                                 command=lambda: toggle_op("registry", rg_var))
         cb_rg.pack(anchor="w")
         self._add_tip(cb_rg, "「清空系统注册表的读写缓存」\n"
-                      "1. 勾选后在守护模式下始终执行\n"
+                      "1. 勾选后在每次窗口基础阶段执行（extreme 强制）\n"
                       "⚠ 无磁盘读写操作，不中断正在运行的程序")
         cb_cb = ttk.Checkbutton(ops_frame, text=tr("内存页合并"), variable=cb_var,
                                 command=toggle_combine)
@@ -2932,8 +2938,9 @@ class MemWiseGUI:
                         "filecache": cb_fc, "volume": cb_vc, "registry": cb_rg,
                         "combine": cb_cb}
         self._add_tip(cb_cb, "「合并系统中内容相同的内存页」\n"
-                      "1. 在 full/extreme 周期收尾阶段执行\n"
+                      "1. full 按开关执行、extreme 强制；由独立 Combine 辅助 lane 运行，不计入释放量\n"
                       "2. 可减少重复物理页占用，释放量由系统内容决定\n"
+                      "3. 有节流与空转保护：间隔未到、或上轮几乎无合并且内存宽裕时跳过\n"
                       "⚠ 需要管理员权限，执行期间可能短暂占用 CPU")
         # 模式说明复用同一条注释：extreme 替换文案，其他模式恢复原句（不再新增淡色 hint）。
         # ─── 清理深度（2026-08-16 归类整理：清理强度归"清理"栏，原在触发与日志栏）───
@@ -2949,7 +2956,7 @@ class MemWiseGUI:
         self._ops_note = ttk.Label(cf, text="", foreground="#888", wraplength=470, justify="left")
         ps_lbl = ttk.Label(cf, text=tr("进程清理深度: ") + f"{passes_val.get()} " + tr("轮"), foreground="#555")
         ps_lbl.pack(anchor="w", pady=(6,0))
-        self._add_tip(ps_lbl, "「每个进程反复清理的轮数」\n1. 可设置为 2~6 轮，默认 4 轮\n2. 越高持续释放能力越高，但耗时更长\n⚠ 欲降低本程序性能占用建议 2~3\n⚠ 对于更彻底的优化需求可设 5~6\n⚠ 程序会在进程已无更多可释放内存时提前结束；单轮清理另有 30 秒预算，深度设高时可能被截断")
+        self._add_tip(ps_lbl, "「每个进程反复清理的轮数」\n1. 可设置为 2~6 轮，默认 4 轮\n2. 越高持续释放能力越高，但耗时更长\n⚠ 欲降低本程序性能占用建议 2~3\n⚠ 对于更彻底的优化需求可设 5~6\n⚠ 程序会在进程已无更多可释放内存时提前结束；full/extreme 固定 6 轮（上限）")
         ps_sl = ttk.Scale(cf, from_=2, to=6, variable=passes_val, orient="horizontal",
                          command=lambda v: ps_lbl.config(text=tr("进程清理深度: ") + f"{int(float(v))} " + tr("轮")))
         ps_sl.bind("<ButtonRelease-1>", lambda e: set_passes(passes_val.get()))
@@ -2984,7 +2991,7 @@ class MemWiseGUI:
             _push_runtime_cfg(self.judger)
         em_val = tk.IntVar(value=CFG.get("emergency_threshold", 80))
         em_lbl = ttk.Label(gf, text=tr("紧急触发阈值: ") + f"{em_val.get()}%", foreground="#555")
-        self._add_tip(em_lbl, "「紧急清理阈值设定」\n1. 内存使用率达到此百分比时，立即执行一次 full 模式优化\n2. 范围 50-99%，默认 80%\n3. 降低可更及时响应，提高阈值可减少清理频率")
+        self._add_tip(em_lbl, "「紧急清理阈值设定」\n1. 内存使用率达到此百分比时，立即按 full 模式参数清理进程，并执行自身/注册表/脏页/待机缓存；不做全局回收、IO 与页面合并\n2. 范围 50-99%，默认 80%\n3. 降低可更及时响应，提高阈值可减少清理频率")
         em_lbl.pack(anchor="w")
         em_sl = ttk.Scale(gf, from_=50, to=99, variable=em_val, orient="horizontal",
                          command=lambda v: em_lbl.config(text=tr("紧急触发阈值: ") + f"{int(float(v))}%"))
@@ -3017,19 +3024,19 @@ class MemWiseGUI:
             global CFG
             CFG["gap_seconds"] = int(float(v))
             _save_cfg()
-        gp_lbl = ttk.Label(gf, text=tr("周期内系统操作间隔: ") + f"{gap_val.get()} " + tr("秒"), foreground="#555")
+        gp_lbl = ttk.Label(gf, text=tr("进程间隙清理节奏: ") + f"{gap_val.get()} " + tr("秒"), foreground="#555")
         gp_lbl.pack(anchor="w", pady=(6,0))
-        self._add_tip(gp_lbl, "「周期内系统操作的间隔」\n"
-                         "1. 可设置为 8~20 秒，默认 12 秒（游戏模式 ×1.5，最长 30 秒）\n"
-                         "2. 只影响周期内批量系统操作的间隔，不影响持续回收\n"
-                         "3. 间隔越短周期内系统操作越密，但性能要求更大")
+        self._add_tip(gp_lbl, "「进程间隙清理节奏」\n"
+                         "1. 可设置为 8~20 秒，默认 12 秒；运行时按每进程释放与回涨在 8~20 秒内自适应（释放变好或回涨加快时收紧、变差时放宽）\n"
+                         "2. 间隙帧只做快照、游戏/紧急检测、快速回清与间隙进程清理，不做系统级清理\n"
+                         "3. 系统清理由目标事务、内存基础/目标、IO 与页面合并等独立 lane 执行，不受此间隔控制\n"
+                         "4. 间隔越短间隙进程清理越密，快照与进程轮开销相应增加")
         gp_sl = ttk.Scale(gf, from_=8, to=20, variable=gap_val, orient="horizontal",
-                         command=lambda v: gp_lbl.config(text=tr("周期内系统操作间隔: ") + f"{int(float(v))} " + tr("秒")))
+                         command=lambda v: gp_lbl.config(text=tr("进程间隙清理节奏: ") + f"{int(float(v))} " + tr("秒")))
         gp_sl.bind("<ButtonRelease-1>", lambda e: set_gap(gap_val.get()))
         gp_sl.pack(fill="x", pady=(0,6))
-        # ─── 守护周期（2026-09-11 审查 F24 新增）：真正的"多久收割一轮" ───
-        # 原先 interval 只能改配置文件，而界面上的「守护清理间隔」实际是周期内压制间隔，
-        # 用户极易误解 ⇒ 补一个真正的周期控件（10-3600 秒，与 config.load 钳制同域）
+        # ─── 统计/图表周期（2026-09-11 审查 F24 新增）：固定报告窗口长度（10-3600 秒，与 config.load 钳制同域）───
+        # 界面需明确区分「进程间隙清理节奏」（gap_seconds）与「统计/图表周期」（interval）。
         iv_val = tk.IntVar(value=CFG.get("interval", 60))
         def set_iv(*_a):
             try:
@@ -5341,7 +5348,7 @@ class MemWiseGUI:
                   background="#1c1c1c", foreground="#ffb84d").pack(side="left", padx=(0, 12))
         ttk.Label(top, text=tr("极限模式确认"), font=("微软雅黑", 11, "bold"),
                   background="#1c1c1c", foreground="#e0e0e0").pack(side="left")
-        ttk.Label(dlg, text=tr("极限模式会强制全部清理操作、忽略勾选，并以更短冷却清理系统/自身工作集，以换取更低的已用内存。"),
+        ttk.Label(dlg, text=tr("极限模式会强制全部清理操作（含页面合并）、忽略勾选，每次目标事务成对执行全局工作集→脏页写回→待机缓存（完成后冷却 3 秒），以换取更低的已用内存。"),
                   justify="left", wraplength=440, background="#1c1c1c",
                   foreground="#aaa").pack(padx=18, pady=(2, 4))
         ttk.Label(dlg, text=tr("可能导致界面卡顿、游戏掉帧、磁盘活动增加；释放的内存会随使用逐步回填。本模式不承诺绝对稳定。"),
@@ -6089,10 +6096,10 @@ class MemWiseGUI:
         f_visible = factors_all[-len(visible):] if len(factors_all) > len(visible) else factors_all
         n_f = min(len(f_visible), len(visible))
         self._chart_motion_factors = f_visible[-n_f:] if n_f else []
-        # 收割标记也对齐到可见柱（与 visible 等长，供悬浮提示如实标注）
-        partial_all = [bool(m) for m in meta_list]
-        p_all = partial_all[-len(visible):] if len(partial_all) > len(visible) else partial_all
-        self._chart_motion_partial = list(p_all)
+        # pending 标记（未闭合窗口）也对齐到可见柱（与 visible 等长，供悬浮提示如实标注）
+        pending_all = [bool(m) for m in meta_list]
+        p_all = pending_all[-len(visible):] if len(pending_all) > len(visible) else pending_all
+        self._chart_motion_pending = list(p_all)
         self._chart_motion_px0 = px0
         self._chart_motion_step = step
         self._chart_motion_bar_w = self.BAR_W
@@ -6100,7 +6107,10 @@ class MemWiseGUI:
         c.create_line(px0, py0, px0, py1, fill="#666")
         c.create_line(px0, py1, px1, py1, fill="#666")
         # 标题 — 居中在顶部黑色区域，不与图表重叠
-        c.create_text(px0 + pw//2, 10, text=tr("本次优化 ") + fmt_label(latest),
+        # FW-2.0：最新窗口 pending 且释放为 0 时显示「待定」；真实 0 仍显示 0.0MB
+        _latest_pending = bool(p_all[-1]) if p_all else False
+        _latest_text = tr("待定") if (_latest_pending and latest <= 0) else fmt_label(latest)
+        c.create_text(px0 + pw//2, 10, text=tr("本次优化 ") + _latest_text,
                       anchor="center", fill="#ccc", font=("微软雅黑", 9))
         # 底部三指标
         metrics_y = ch - 6
@@ -6132,22 +6142,31 @@ class MemWiseGUI:
         x = max(66, min(cw - 66, x))
         tip_y0 = 22
         factor_str = ""
+        factors_here = []
         if hasattr(self, '_chart_motion_factors'):
             factors = getattr(self, '_chart_motion_factors', [])
             if idx < len(factors) and factors[idx]:
+                factors_here = list(factors[idx])
                 # 因子存原文、显示时翻译（切换语言后已存因子跟随当前语言）
                 factor_str = "\n" + " ".join(tr_msg(f) if isinstance(f, str) else str(f)
-                                             for f in factors[idx])
-        # 收割未完成周期如实标注（效率与因子仍按真实数据计算）
-        partial_note = ""
-        partials = getattr(self, '_chart_motion_partial', [])
-        if idx < len(partials) and partials[idx]:
-            partial_note = "\n本轮收割未完成"
-        # 先画文字获取包围盒
+                                             for f in factors_here)
+        # FW-2.0：未闭合/游戏窗窗口不计算效率（与因子同源）；计算异常保留原专门文案
+        pending_flags = getattr(self, '_chart_motion_pending', [])
+        is_pending = bool(idx < len(pending_flags) and pending_flags[idx])
         if isinstance(eff_pct, (int, float)):
-            text_full = tr_msg(f"释放 {fmt_label(freed_mb)}\n效率 {eff_pct:.0f}%{factor_str}{partial_note}")
+            eff_part = f"效率 {eff_pct:.0f}%"
+        elif "游戏窗" in factors_here:
+            eff_part = "游戏窗，不计算效率"
+        elif is_pending or "未闭合" in factors_here:
+            eff_part = "未闭合，不计算效率"
         else:
-            text_full = tr_msg(f"释放 {fmt_label(freed_mb)}") + "\n" + tr("效率 未计算（计算异常）") + factor_str + partial_note
+            eff_part = "效率 未计算（计算异常）"
+        # 释放量：pending 且 0 → 待定（完成量计入后续窗口）；真实 0 仍显示 0.0MB
+        _zero_pending = is_pending and not (isinstance(freed_mb, (int, float)) and freed_mb > 0)
+        rel_text = "待定" if _zero_pending else fmt_label(freed_mb)
+        pending_note = "\n本轮清理尚未完成（完成量计入后续窗口）" if is_pending else ""
+        # 先画文字获取包围盒
+        text_full = tr_msg(f"释放 {rel_text}\n{eff_part}{factor_str}{pending_note}")
         # 2026-12-10：复用同两个 item（原先每换一列 delete+create+bbox，快速横扫时每秒几十次）
         tid = getattr(self, "_tip_text_id", None)
         try:

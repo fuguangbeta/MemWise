@@ -334,7 +334,7 @@ class PareJudger:
 
         fg_gate = 0.35  # 前台非游戏程序保持保护（游戏全屏时前台即游戏，已被 PID 保护）
         # 2026-11-11：预览口径必须与实际执行同源。full 的执行语义是 agg 强制 ≥0.8
-        # （cleaner._run_full 在进 Layer2 之前设置）；预览时 judger.aggressiveness 仍是旧值，
+        # （cleaner.run_process 在进 Layer2 之前设置）；预览时 judger.aggressiveness 仍是旧值，
         # 只看它会让候选预览漏掉前台进程、与实际清理名单不符（F53 同族遗漏面）。
         _eff_agg = FULL_AGG if _guard == "full" else self.aggressiveness
         if is_fg:

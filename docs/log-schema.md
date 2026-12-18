@@ -1,85 +1,99 @@
-# MemWise 日志编码规范（T1 / C）
+# MemWise 日志编码规范（T1 / C / B / O / S / R / L / P）
 
-> 2026-11-21 高频周期日志：位置编码，字段顺序固定，只允许追加；旧 D1/D4/D5/D6/M9 与 [效率]/清理明细已合并。
-> 低频 [启动]/[界面]/[异常]/[配置] 保留可读。
+> 高频周期日志采用位置编码：首字段标识类型，字段顺序固定；T1/C/B/O/R/L/P 行不带 `[时间][类别]` 前缀（raw 写出），时间由 T1 的 epoch 提供；`[启动]` 的 S 行带常规前缀。低频 `[启动]`/`[界面]`/`[异常]`/`[配置]` 保留可读文本。
 
-## T1（每周期一行）
+## 报告窗口与闭合
 
-T1|epoch|mode|G|mem%|availMB|dur|trim|fail|probe_ok/probe_total|cycle_freed|agg|L3|L3x|deepen_cnt|deepen_MB|ws_global_rounds|trim_rounds|avg_pass|CPU|S|B|M|K|P|F
+- 报告按固定 tick 输出：周期长度取 `interval`（默认 60 秒，10 到 3600 秒），与清理任务是否完成无关；报告线程不等待任何清理 job。
+- 窗口账本按完成时间归属：`proc`（进程主轮/gap 轮/快速重清）、`reclaim`（Reclaim 目标与基础）、`mem`（Memory 目标与基础）、`emergency` 计入释放量；`io`（volume/filecache）与 `combine` 是辅助 lane，不计入 `cycle_freed`，只进入 O 行与 `netMB`。
+- T1/C/B/O 每个报告窗口各写一行；文件日志开启时恒写，关闭时由 `_log_write` 自行门控不落盘。
+- 闭合条件：进程主轮与基础覆盖完成且无挂起，IO 与 Combine 完成，目标事务无在途（提交或回调未完成），手动优化不在途，窗口内没有游戏、模式变更、操作变更、紧急清理、主轮截断（deferred）或 lane 故障，且六个 lane 均空闲。
+- T1 末列 `pending` 为 `-` 表示窗口已闭合；否则为逗号分隔的未完成标记：
+  `main`（进程主轮）、`base`（基础覆盖）、`game`（窗口内检测到游戏）、`mode_changed`、`ops_changed`、`emergency`、`deferred`（主轮因预算截断）、`fault`（lane 异常或结果缺失）、`manual`（手动优化在途）、`target`（目标事务提交或回调在途；覆盖 lane 完成到回调之间的竞态）、`io`、`comb`、`reclaim`、`mem`、`proc`（process lane 仍在途，含主轮/gap 轮提交窗口）。
+- 学习只在闭合且非游戏的窗口发生：未闭合窗口或游戏窗口不计算效率分，也不进入 ERIS/EFIS 学习；其完成量计入后续窗口。
 
-- epoch：Unix 秒
-- cycle_freed（第 11 列）：本轮优化量（MB，全部通道合计）；与 C 第 2 列 netMB（净下降）不同；旧版本曾同名 netMB。
-- G：- 普通 / G 游戏
-- 第 16 列 `ws_global_rounds`（2026-12-17 起）：本周期全局工作集回收轮数（由 1 秒控制器触发）；旧 `ws_sweep_rounds` 已移除。
-- CPU：候选/拒/7桶（<3,3-6,6-8,8-12,12-16,16-25,>=25）
-- S：快照数/dt中位/dt最大/进程数
-- 2026-12-10：删除 V 字段（样本/通过/阈值/树各档）——原三树投票层经证明恒真后整层移除，其后各字段左移一位
-- B：稳态 r/n、回弹 r/n、WS未满 r/n（逗号）
-- M：模式尾段
-  - normal：轻收尾次数/L3补位次数
-  - deep：收尾次数/收尾释放MB
-  - full/extreme：`G<全局WS次数>/<全局WS释放MB>`（2026-12-17 起统一；full 不再有旧 sweep 段）；其余按例外追加短标签——`_c<页数>` combine 有产出、`_f<硬缺页次数>` 本轮硬缺页 >0、`_r<候选>h<命中>` 回弹二轮有候选、`_e<次数>` 周期内追加收割、`_s0` 收尾未执行。例：`G3/554.0_c3462_f169765`
-- K：拦截原因 code:count，最多 5
-- P：target/紧急阈值/cpu_gate/io_gate
-- 2026-12-17：删除原 `idle` 字段（内存链路不再依赖用户空闲）；`K` 后直接 `P`。
-- F：`前台进程名/前台未变秒数`（C 方案量化用，2026-11-22 新增；名字截断 12 字符）
-- L3x：layer3_extra MB；deepen_MB：deepen_extra MB
+## T1（每报告窗口一行，26 列）
 
-## C（清理+效率一行）
+T1|epoch|mode|G|mem%|availMB|dur|trim|fail|probe_ok/probe_total|cycle_freed|agg|L3|deepen_cnt|deepen_MB|ws_global_rounds|trim_rounds|avg_pass|CPU桶|S快照|B抑制|M段|K原因|P参数|F前台|pending
+
+- epoch：Unix 秒。
+- G：`-` 普通窗口 / `G` 窗口内检测到游戏。
+- mem%/availMB：报告时刻的占用百分比与可用内存（MB，1 位小数）。
+- dur：窗口时长（秒，1 位小数）。
+- trim：成功清理的进程数；fail：失败反馈数。
+- probe_ok/probe_total：试探合格数 / 试探总数（含缺页超预算与未完成）。
+- cycle_freed：本轮计入通道的释放量（MB，1 位小数；`proc` + `reclaim` + `mem` + `emergency` 合计）；与 C 的 netMB（周期末可用内存减周期初可用）口径不同。
+- agg：窗口内压力强度峰值与当前值取大（2 位小数）。
+- L3：深度聚合执行次数；deepen_cnt：深清进程数；deepen_MB：深清额外释放（MB，1 位小数）。
+- ws_global_rounds：本窗口计入账本的全局工作集回收轮数（来自 Reclaim 目标事务）。
+- trim_rounds：进程实际执行轮数累加；avg_pass：`trim_rounds / trim`（无成功清理时为 0）。
+- CPU桶：`候选总数/CPU门拒绝数/7 个桶`；7 桶边界为 `<3, 3-6, 6-8, 8-12, 12-16, 16-25, >=25`（%）。
+- S快照：`快照数/dt中位/dt最大/进程数`（dt 单位秒）；本窗口无快照时为 `S:0`。
+- B抑制：`稳态抑制/回弹后退/WS未填满` 三项，每项为 `回涨样本/拦截样本`（回涨 ≥60% 计为回涨样本），逗号分隔。
+- M段：normal/deep 恒为 `-`；full/extreme 为 `G<全局轮数>/<全局释放MB>`，并按例外追加：`_c<combine页数>`（有合并产出）、`_f<硬缺页次数>`（>0）、`_r<回弹候选>h<回弹命中>`（有候选）。例：`G3/554.0_c3462_f1695_r40h12`。
+- K原因：本轮拦截原因 `code:count`，最多 5 项；无拦截时为空。
+- P参数：`target_usage/紧急阈值/cpu_gate/io_gate`（取自当前 EFIS 参数与配置）。
+- F前台：`F:<前台进程名>/<未变秒数>`；进程名截断 12 字符，无前台时为 `F:-/-`。
+- pending：`-` 表示闭合；否则为未完成标记列表（见上节）。T1 不设单独的 closed 字段，`pending=-` 即闭合。
+
+## C（清理与效率一行，18 列）
 
 C|cycle_freed|netMB|sys|trim|probe_ok/probe_total|avg_pass|ops(5)|top|reasons|mem%|availGB|eff|scores|raws|valid|K|calib_n
 
-- top：name[:10]:MB
-- reasons：code:count，最多 8
-- scores/raws/valid：ERIS 五维、原始值、有效维
-- calib_n：当前模式 ERIS 校准样本数
+- cycle_freed：同 T1 第 11 列（MB，整数）。
+- netMB：周期末可用内存减周期初（MB，1 位小数，负值记 0）。
+- sys：五类系统操作计数之和（standby、modified、filecache、volume、registry）。
+- trim：成功清理的进程数；probe_ok/probe_total：试探合格/总数；avg_pass：平均执行轮数。
+- ops(5)：`standby,modified,filecache,volume,registry` 五类操作的本轮计数（不含全局与壳层）。
+- top：释放最多的进程，最多 3 个，`进程名[:10]:释放MB`。
+- reasons：拦截原因 `code:count`，最多 8 项；无记录为 `-`。
+- mem%/availGB：报告时刻的占用百分比与可用内存（GB，1 位小数）。
+- eff/scores/raws/valid/K/calib_n：ERIS 总分、五维分、平滑后的五维原始值、有效维下标、K、当前模式的校准样本数。
+  - 闭合窗口：`eff` 为百分比（整数），`scores` 为五个整数，`raws` 为五个 `-` 或数值（4 位有效数字），`valid` 为维度下标列表，`K` 为整数，`calib_n` 为该模式累计有效轮数。
+  - 未闭合窗口：`eff=0`、`K=0`；`scores`/`raws`/`valid`/`calib_n` 均为 `-`。
 
-## 原因记号
+## B（每报告窗口一行，10 列）
 
-目前 `_REASON_CODE` 共 25 个唯一主码（含动态前缀族）：
+B|mode|target|avg%|min%|max%|over_ticks/total_ticks|global_rounds/shell_rounds|guard_skips|controller_cpu_s
 
-- `core` 系统核心进程；`dir` 系统目录进程(概率不足)；`small` 工作集太小；`fg` 刚切走；
-  `fgw` 前台窗口；`cool` 失败冷却中（`cool17s` 表示冷却剩余 17 秒）；`io` IO 活跃；
-  `low` 价值不足；`rb` 回涨不足(收益闸)；`lite` 轻量轮候选上限；`liteL3` 轻量轮跳过深度整理。
-- `game` 游戏进程(保护)；`self` 程序自身；`black` 用户黑名单；`cap` 已设硬上限；
-  `cpu` CPU 活跃；`act` 活动确认中；`anchor` 稳态抑制；`rebound` 回弹后退；
-  `timeout` 超时；`api` API 失败；`gone` 进程已退出·内存随之释放；`err` 复检异常；
-  `anchor_err` / `rebound_err` 锚点/回弹判定异常。
-- `ws` 工作集基线未填满（`WS未填满(...)`）；`pre_*` 执行前复检原因（如 `pre_cpu`、`pre_io`、`pre_ws`）。
+- 由 1 秒压力控制器采样、报告时取窗并清零；窗口与 T1/C 对齐。
+- target：本窗口有效目标（EFIS 目标与模式上限取小）；avg/min/max：窗口内占用均值/最小/最大。
+- over_ticks：占用 `> target` 的 tick 数；total_ticks：窗口采样 tick 数。
+- global_rounds：本窗口 Reclaim 目标事务的全局清除轮数；shell_rounds：deep 目标壳层与 Reclaim 全局失败回退壳层的轮数。
+- guard_skips：因游戏、手动优化或鼠标拖拽而跳过目标触发的 tick 数。
+- controller_cpu_s：控制器本窗口占用 CPU 秒数（2 位小数）。
 
-## O（full 系统操作一行）
+## O（系统操作一行，全模式）
 
-`O|code:count,合计MB,末次MB,耗时s[,成功,前值MB]|...`
+O|source.op:count,totalMB,lastMB,timeS,success[,preMB][,pages,ms]|...
 
-- fv=_flush_volume_cache；fv2=flush_volume_cache；cmp=clean_modified_pages；crc=clear_registry_cache；
-- sb=empty_standby；fc=filecache；fmp=flush_modified_pages；pls=purge_low_priority_standby；cb=combine。
-- 2026-12-17：全局 `empty_all_working_sets` 由 1 秒压力控制器执行，不再出现在周期 O 行；T1 的 G 段与 16 列记录全局轮数/释放。
+- 每个报告窗口一行；无操作记录时为 `O|-`。
+- `source`：`mem`（Memory 目标/基础）、`reclaim`（Reclaim 目标/基础）、`io`（辅助 IO）、`combine`（页合并）、`emergency`（紧急清理）。
+- `op`：`self`、`modified`、`standby`、`standby_low`、`registry`、`global`、`shell`、`volume`、`filecache`；combine 记录统一写作 `cb`（即 `combine.cb`）。
+- 字段：`count` 调用次数；`totalMB` 合计释放（MB，1 位小数）；`lastMB` 末次释放；`timeS` 合计耗时（秒，2 位小数）；`success` 成功计数（来自操作记录；self/global/shell 按执行次数记 1，filecache 的 no-op 记 0）。
+- 可选字段：多数系统操作在 `success` 之后追加 `preMB`（执行前可用内存 MB，1 位小数）；`combine.cb` 在 `success` 之后追加 `pages,ms`（合并页数、耗时毫秒），其 totalMB/lastMB 为 0.0；`shell` 记录不带 `preMB`。
+- 全局清除与壳层清理计入 O 行（`reclaim.global`、`reclaim.shell`、`mem.shell`）；IO 与 Combine 记录同样入 O，但不计入 T1/C 的 `cycle_freed`。
+- 按 `(source, op)` 排序。例：`O|mem.modified:1,320.5,320.5,0.08,1,7550.0|mem.self:1,12.3,12.3,0.01,1,8421.0|reclaim.global:1,554.0,554.0,0.42,1,8100.0|reclaim.shell:1,120.0,120.0,0.31,1`。
 
 ## S（启动设置一行）
 
-`S|mode|interval|gap|em|passes|ops|log|lang|never|game`
+S|mode|interval|gap|em|passes|ops|log|lang|never|game
 
-高频 [界面] 组不再落盘，关键状态由 T1/C 覆盖；GUI 仍完整显示。
+- 文件日志打开时写入，带 `[时间][启动]` 前缀；字段依次为清理模式、报告周期、gap 秒数、紧急阈值、清理深度、操作列表（逗号分隔，空为 `(空)`）、日志开关、语言、排除名单条数、游戏进程条数。
+- 高频 `[界面]` 组不落盘；关键状态由 T1/C/B/O 覆盖，GUI 完整显示。
 
-## B（每周期忙时成绩单，默认 60 秒）
+## R / L / P（辅助诊断行，raw）
 
-`B|mode|target|avg%|min%|max%|over_ticks/total_ticks|global_rounds/shell_rounds|guard_skips|controller_cpu_s`
+- `R|hot|refillMB|last_freeMB`：回涨状态翻转时写出；`hot` 为 1/0，`refillMB` 为回涨量（MB），`last_freeMB` 为上轮进程释放量（MB）。
+- `L|profiles|anchors|fallback|supp|mode|warm/calib|params|dwell_skip|freeze`：约每 120 秒写出；依次为画像数、锚点数、回弹条目数、抑制计数、模式、ERIS 预热/标定状态、当前 EFIS 参数、停留跳过次数、冲突冻结次数。
+- `P|probe_total|ok|pf_over|incomplete`：约每 120 秒写出；试探总数、合格数、缺页超预算数、未完成数。
 
-- 每统计周期一次（默认 60 秒），文件日志（`log_to_file` 开启时）；无对应 6 秒播报/图表点。
-- `over_ticks` 按 `mem% > target` 计；全局/壳层次数来自控制器本周期窗口。
-- 与 T1/C/T1P/图表同周期；T1/C 原有字段顺序保持，旧 `idle` 字段已删。
+## 原因记号
 
-## 无前缀行（raw）
+`_reason_code()` 把中文原因归一为短码；基础码共 25 个，另有 `ws` 与 `pre_*` 前缀族：
 
-T1/C/O/S/R/L/P 行不写 [时间][类别] 前缀，以首字段开头；时间由 T1 epoch 提供。
+- `core` 系统核心进程；`dir` 系统目录进程（概率不足）；`small` 工作集太小；`fg` 刚切走；`fgw` 前台窗口/转前台；`cool` 失败冷却（`cool17s` 表示剩余 17 秒）；`io` IO 活跃；`low` 价值不足；`rb` 回涨不足（收益闸）；`lite` 轻量轮候选上限；`liteL3` 轻量轮跳过深度整理。
+- `game` 游戏进程保护/游戏启动；`self` 程序自身；`black` 用户黑名单；`cap` 已设硬上限；`cpu` CPU 活跃；`act` 活动确认中；`anchor` 稳态抑制；`rebound` 回弹后退；`timeout` 超时；`api` API 失败；`gone` 进程已退出·内存随之释放；`err` 复检异常；`anchor_err` / `rebound_err` 锚点/回弹判定异常。
+- `ws` 工作集基线未填满（`WS未填满(...)`）；`pre_*` 执行前复检原因（如 `pre_cpu`、`pre_io`、`pre_ws`、`pre_fgw`、`pre_game`、`pre_err`）。
 
-- R|hot|refillMB|last_freeMB
-- L|profiles|anchors|fallback|supp|mode|warm/calib|params|dwell_skip|freeze
-- P|probe_total|ok|pf_over|incomplete
-
-## T1P（harvest 未完成轮）
-
-`T1P|epoch|mode|mem%|partial=1|reason`
-
-- reason=1：上轮 harvest 未完成，本轮跳过；2：harvest 超时 30s。
-- T1P 轮不生成 C/O，也不向图表/ERIS 推送假零柱。
+K/C 的 reasons 均使用上述短码（C 最多 8 项，T1 最多 5 项）。

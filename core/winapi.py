@@ -151,6 +151,7 @@ CallWindowProcW = u32.CallWindowProcW; CallWindowProcW.argtypes=[ctypes.c_void_p
 # K32 官方通道（跨机器保留：本机 Win11 26100 实测全失效 87，但其他系统可能正常——
 # 双通道策略：K32 优先（可反复设置/恢复），失败回退 Nt 直通兜底）
 SetProcessInformation = k32.SetProcessInformation; SetProcessInformation.argtypes=[w.HANDLE,w.DWORD,ctypes.c_void_p,w.DWORD]; SetProcessInformation.restype=w.BOOL
+GetProcessInformation = k32.GetProcessInformation; GetProcessInformation.argtypes=[w.HANDLE,w.DWORD,ctypes.c_void_p,w.DWORD]; GetProcessInformation.restype=w.BOOL
 GetDriveTypeW = k32.GetDriveTypeW; GetDriveTypeW.argtypes=[w.LPCWSTR]; GetDriveTypeW.restype=w.UINT
 RegisterHotKey = u32.RegisterHotKey; RegisterHotKey.argtypes=[w.HANDLE,w.INT,w.UINT,w.UINT]; RegisterHotKey.restype=w.BOOL
 UnregisterHotKey = u32.UnregisterHotKey; UnregisterHotKey.argtypes=[w.HANDLE,w.INT]; UnregisterHotKey.restype=w.BOOL
@@ -413,37 +414,64 @@ def terminate_process(pid, exit_code=1):
         CloseHandle(h)
 
 
-def set_memory_priority(pid, level=0):
-    """设置进程内存优先级 (0=最低, 4=正常)。双通道：
-    K32 官方通道优先（SetProcessInformation 类 0 = ProcessMemoryPriority，文档值——
-    2026-08-30 实验证实可用且可反复设置/恢复，5→4→5 全部 TRUE）；失败回退
-    Nt 类 42 (ProcessMemoryPriority, PHNT)——Nt 通道每进程仅可设置一次
-    （二次恒 STATUS_ALREADY_COMPLETE）。低优先级进程的页面在内存紧张时被系统优先回收。"""
-    h = OpenProcess(PROCESS_SET_INFORMATION, False, pid)
+def get_memory_priority(pid):
+    """读取进程 MemoryPriority（1..5；失败返回 None）。用于降低前记录原值、恢复真实原值。"""
+    h = OpenProcess(PROCESS_QUERY_INFORMATION, False, int(pid))
+    if not h:
+        return None
+    try:
+        info = PROCESS_MEMORY_PRIORITY_INFORMATION()
+        if GetProcessInformation(h, 0, ctypes.byref(info), ctypes.sizeof(info)):
+            try:
+                return int(info.MemoryPriority)
+            except Exception:
+                return None
+        return None
+    except Exception:
+        return None
+    finally:
+        CloseHandle(h)
+
+
+def set_memory_priority(pid, level=5):
+    """设置进程内存优先级：1=VERY_LOW … 5=NORMAL（官方枚举，无 0）。
+
+    2026-12-18 实机实验：0 返回 ERROR_INVALID_PARAMETER(87)，1..5 有效且可回读；旧实现把 0
+    当最低、把 4 当恢复，实际 0 无效、4=BELOW_NORMAL。现：只接受 1..5，设置后回读校验；
+    失败返回 False 且不写缓存。K32 官方通道优先，失败回退 Nt 类 42（一次性语义保持）。
+    """
+    try:
+        _lvl = int(level)
+    except (TypeError, ValueError):
+        return False
+    if _lvl < 1 or _lvl > 5:
+        return False
+    h = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_INFORMATION, False, int(pid))
     if not h:
         return False
     try:
-        _lvl = max(0, min(5, level))
         info = PROCESS_MEMORY_PRIORITY_INFORMATION(_lvl)
-        if SetProcessInformation(h, 0, ctypes.byref(info), ctypes.sizeof(info)):
-            # 2026-12-15（D11-L1.2）：K32 成功同样算“已设置”，写入缓存供后续
-            # K32 失效转 Nt 的 ALREADY_COMPLETE 分支判定；超上限逐出最旧而非清空。
-            _NT_PRI_LAST[pid] = _lvl
-            while len(_NT_PRI_LAST) > 4096:
-                _NT_PRI_LAST.pop(next(iter(_NT_PRI_LAST)), None)
-            return True
-        # K32 失效 → Nt 42 直通（ALREADY_COMPLETE 掩码判定同 EcoQoS）
-        v = w.ULONG(_lvl)
-        ret = NtSetInformationProcess(h, 42, ctypes.byref(v), ctypes.sizeof(v))
-        if ret == 0:
-            _NT_PRI_LAST[pid] = _lvl
-            while len(_NT_PRI_LAST) > 4096:   # 2026-12-15：逐出最旧，避免已设进程全部失忆
-                _NT_PRI_LAST.pop(next(iter(_NT_PRI_LAST)), None)
-            return True
-        if (ret & 0xFFFFFFFF) == 0xC0000048:
-            # 2026-12-10 第 5 段 B2-2：ALREADY_COMPLETE 只在「本次要设的值＝上次成功设的值」
-            # 时才算成功；否则值没变、界面却显示已恢复。
-            return _NT_PRI_LAST.get(pid) == _lvl
+        _k32 = bool(SetProcessInformation(h, 0, ctypes.byref(info), ctypes.sizeof(info)))
+        if not _k32:
+            v = w.ULONG(_lvl)
+            ret = NtSetInformationProcess(h, 42, ctypes.byref(v), ctypes.sizeof(v))
+            if ret == 0:
+                _k32 = True
+            elif (ret & 0xFFFFFFFF) == 0xC0000048:
+                # ALREADY_COMPLETE：仅当上次成功值等于本次目标时视为成功。
+                if _NT_PRI_LAST.get(pid) != _lvl:
+                    return False
+                _k32 = True
+            else:
+                return False
+        _got = get_memory_priority(pid)
+        if _got is not None and _got != _lvl:
+            return False
+        _NT_PRI_LAST[pid] = _lvl
+        while len(_NT_PRI_LAST) > 4096:
+            _NT_PRI_LAST.pop(next(iter(_NT_PRI_LAST)), None)
+        return True
+    except Exception:
         return False
     finally:
         CloseHandle(h)
@@ -1254,19 +1282,6 @@ def flush_modified_pages():
         return False
 
 
-def deep_compress():
-    """单轮完整压缩：flush modified → purge standby — 无 sleep，不碰自身 WS"""
-    _try_enable_privilege("SeIncreaseQuotaPrivilege")
-    _try_enable_privilege("SeProfileSingleProcessPrivilege")
-    ok = False
-    # Flush modified pages (MemoryFlushModifiedList = 3)
-    if NtSetSystemInformation(80, ctypes.byref(w.ULONG(3)), 4) == 0:
-        ok = True
-    # Purge standby list (MemoryPurgeStandbyList = 4)
-    if NtSetSystemInformation(80, ctypes.byref(w.ULONG(4)), 4) == 0:
-        ok = True
-    return ok
-
 def clear_registry_cache():
     """清空注册表缓存 — SystemRegistryReconciliationInformation = 155。
     2026-09-26 实测订正（本机 Win11 26100，管理员）：原实现写 class 81 —— 81 是**文件缓存**类
@@ -1306,22 +1321,6 @@ def flush_volume_cache():
         return flushed
     except Exception:
         return False
-
-def empty_standby_deep():
-    """深度 Standby 清空：低优先 → 全量 → 冲刷脏页 — 无 sleep，不碰自身 WS"""
-    _try_enable_privilege("SeIncreaseQuotaPrivilege")
-    _try_enable_privilege("SeProfileSingleProcessPrivilege")
-    ok = False
-    # Low-priority standby (MemoryPurgeLowPriorityStandbyList = 5)
-    if NtSetSystemInformation(80, ctypes.byref(w.ULONG(5)), 4) == 0:
-        ok = True
-    # Full standby purge (MemoryPurgeStandbyList = 4)
-    if NtSetSystemInformation(80, ctypes.byref(w.ULONG(4)), 4) == 0:
-        ok = True
-    # Flush modified list (MemoryFlushModifiedList = 3)
-    if NtSetSystemInformation(80, ctypes.byref(w.ULONG(3)), 4) == 0:
-        ok = True
-    return ok
 
 # ============================================================
 # 新增: 全局热键
