@@ -2395,7 +2395,7 @@ class MemWiseGUI:
             "4. 内置崩溃监测，程序因意外崩溃后会自动尝试恢复\n"
             "5. 日志与图表按统计周期输出（默认 60 秒，可在设置中调整）\n"
             "⚠ 缓存类清理需要管理员权限，否则无法生效\n"
-            "⚠ full 忙时强压缩按内存压力持续回收系统缓存与后台工作集")
+            "⚠ full 忙时强压缩会清理前台工作集；需要流畅请用 deep/normal")
         self.btn_stop = ttk.Button(bf, text=tr("▶ 停止"), command=self._stop_daemon, state="disabled")
         self.btn_stop.pack(side="left", padx=(0,6))
         self._add_tip(self.btn_stop,
@@ -2410,7 +2410,7 @@ class MemWiseGUI:
             "3. 添加后该进程将被完全跳过\n"
             "⚠ 若不清楚目标程序的程序名，可在进程排行列表中查找\n"
             "⚠ 排除太多程序会明显降低释放效果\n"
-            "⚠ 硬关键系统进程始终受自动保护；extreme 的全局回收不跳过排除名单")
+            "⚠ 硬关键系统进程始终受自动保护；full/extreme 的全局回收除外")
         self.btn_set = ttk.Button(bf, text=tr("☰ 设置"), command=self._open_settings)
         self.btn_set.pack(side="left")
         self._add_tip(self.btn_set,
@@ -2456,9 +2456,9 @@ class MemWiseGUI:
             "1. 四模式摘要：\n"
             "  · normal — 安全日常：清用户后台进程闲置页；按勾选清系统缓存（待机/脏页/文件/卷/注册表）\n"
             "                      适合：日常使用，兼顾效果与流畅\n"
-            "  · deep — 增强清理：清 normal 的全部内容 + 系统壳层后台组件\n"
+            "  · deep — 增强清理：清 normal 的全部内容 + 系统壳层\n"
             "                  适合：内存偏紧，希望前台流畅\n"
-            "  · full — 强压缩：按勾选清系统缓存；清系统级后台工作集（含系统）\n"
+            "  · full — 强压缩：按勾选清系统缓存；清系统级全局工作集（含系统与自身）与前台工作集\n"
             "              适合：内存紧张，需要更彻底回收\n"
             "  · extreme — 全面清理：全部清理项生效；清系统缓存与系统级全局工作集（含前台、系统、自身与游戏进程）\n"
             "                       适合：只在意内存数字，接受卡顿的专家用户")
@@ -2478,7 +2478,7 @@ class MemWiseGUI:
                 return
             last_mode = getattr(self, '_last_logged_mode', '')
             if new_mode != last_mode:
-                self._log(f"后续周期的清理模式调整为：{new_mode}")
+                self._log(f"当前的清理模式即刻调整为：{new_mode}")
                 self._last_logged_mode = new_mode
             CFG["clean_mode"] = new_mode
             _save_cfg()
@@ -2889,7 +2889,7 @@ class MemWiseGUI:
         self._add_tip(cb_ews, "「释放内存工作集」\n"
                       "1. normal/deep：清理闲置进程页；系统项另由保护/壳层策略控制\n"
                       "2. full/extreme：持续系统级压力回收（含系统工作集）\n"
-            "⚠ extreme 忙时强压缩可能清理前台工作集，首次访问短暂变慢\n"
+                      "⚠ 忙时强压缩可能清理前台工作集，首次访问短暂变慢\n"
                       "⚠ 系统会自动按需调回，程序可正常继续使用")
         cb_sb = ttk.Checkbutton(ops_frame, text=tr("待机缓存清理"), variable=sb_var,
                                 command=lambda: toggle_op("standby", sb_var))

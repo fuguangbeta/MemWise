@@ -1204,7 +1204,6 @@ class MemWiseEngine:
         self._prev_fail_count = s.get('failed_feedback', 0)
         self._prev_trim_rounds = s.get('trim_rounds', 0)
         self._prev_sys_detail = None      # 新守护=新基线（2026-11-20 审查 2.4）
-        self._last_logged_mode = None
         with self._chart_lock:
             self._chart_data.clear()
             self._eff_data.clear()
@@ -2342,13 +2341,8 @@ class MemWiseEngine:
                 summary_line = (f"本轮优化 {fmt_label(cycle_freed)} · 净下降 {fmt_label(_net_mb)} ({_ret_pct}%) · "
                                 f"硬缺页 {fmt_count(int(getattr(self, "_cycle_pf", 0) or 0))} · "
                                 f"试探 {len(probe_results)} ({probe_ok}成功)")
-                # 模式切换标注（2026-09-11 用户定稿 + 当晚措辞修正）：只在与上一周期模式不同时，把
-                # 「 · 后续模式：xx→xx」追加到**当行**日常字段末尾——用"后续模式"明确表示**下一周期起**
-                # 生效（本轮实际执行仍是旧模式），避免被误读为"本轮已切换"；未切换则只输出日常字段
+                # 模式切换即刻生效：日志不再追加「后续模式」标注（2026-12-18 用户定稿）。
                 _cur_mode = getattr(self.cleaner, "_last_mode", None) or CFG.get("clean_mode", "normal")
-                if getattr(self, "_last_logged_mode", None) not in (None, _cur_mode):
-                    summary_line += " · 后续模式：%s→%s" % (self._last_logged_mode, _cur_mode)
-                self._last_logged_mode = _cur_mode
                 # 游戏轮不再追加额外状态标注（2026-11-11 用户裁定）：该标注把本就较长的
                 # 汇总行推过日志面板宽度、强行折成两排，可读性反而变差。游戏轮的清理量差异
                 # 已由「模式」字段与「操作」快照体现，无需额外行内解释。

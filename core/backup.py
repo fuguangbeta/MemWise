@@ -30,7 +30,7 @@ APP_VERSION = "5.10.154"  # 最近一次**正式发布**的版本号（README/CH
 # （如 "5.4.014.beta"）；正式发布时把本行置空、并把 APP_VERSION 升到该正式号。
 # ⚠ 只有**运行时显示**（窗口标题/启动日志/单实例提示）用 display_version()；
 #   仓库文档与发布断言继续用 APP_VERSION —— beta 因此不会污染任何发布检查。
-BUILD_VERSION = ""   # 正式发布置空（本地临时构建才写 x.y.z.beta）
+BUILD_VERSION = "5.10.157.beta"   # 本地试用构建（2026-12-18 修正 full/deep 清理与模式切换日志）；发布时置空并升 APP_VERSION
 
 
 def display_version():
