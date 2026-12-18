@@ -14,6 +14,14 @@ from .rebound import _key as _norm_ws_path
 from .judger import MIN_WS_BYTES, FULL_AGG  # 工作集下限与 full agg 下限的单一来源
 from .config import CLEAN_MODES
 
+
+def _guard_for_mode(mode):
+    """清理模式 → 判定守卫（extreme 用 full 守卫，其余沿用自身；未知模式回落 normal）。
+
+    执行入口与 run_process 结束回落共用，保证本窗口内的守卫一致（模式切换下回合生效）。
+    """
+    return "full" if mode == "extreme" else (mode if mode in ("normal", "deep", "full") else "normal")
+
 # 机器内存标度（2026-10-16 启用）：尺寸类阈值统一按 S 缩放（本机 S=1.0 ⇒ 逐位不变）
 _S = winapi.memory_scale()
 
@@ -70,6 +78,7 @@ class PareCleaner:
         self._mem_pri_orig = {}    # {pid: 降低前读回的真实原值}（恢复用；通常 5=NORMAL）
         self._prio_set_n = 0       # 诊断计数：MemoryPriority 降为 1 成功次数（累计）
         self._prio_restored_n = 0  # 诊断计数：MemoryPriority 恢复成功次数（累计）
+        self._prio_fail_n = 0      # 诊断计数：MemoryPriority 降为 1 失败次数（累计；区分“无候选”与“设置被拒”）
         self._fc_fail_streak = 0
         self._fc_backoff_until = 0.0
         self._fast_track = {}  # {pid: create} 高回填率进程，gap-fill 期间快速重清（create 供身份复检）
@@ -900,6 +909,8 @@ class PareCleaner:
                     self._mem_pri_set.add(pid)
                     self._mem_pri_orig[pid] = int(_orig)
                     self._prio_set_n += 1
+                else:
+                    self._prio_fail_n += 1
         # 已退出 PID 清簿记（不尝试恢复不存在的进程）
         alive = {s.pid for s in snaps}
         self._low_pri_pids &= alive
@@ -1177,10 +1188,9 @@ class PareCleaner:
             finally:
                 self.judger._manual_mode = False
                 try:
-                    _cfg_mode = (self.judger.cfg or {}).get("clean_mode", "normal")
-                    self.judger._mode_guard = ("full" if _cfg_mode == "extreme"
-                                               else _cfg_mode if _cfg_mode in ("normal", "deep", "full")
-                                               else "normal")
+                    # 守卫回落到本次执行模式（而非 cfg 的当前模式）：模式切换下回合生效期间，
+                    # 窗口仍是旧模式，回落必须是旧模式，避免 gap 结束后短暂指向新模式。
+                    self.judger._mode_guard = _guard_for_mode(mode)
                 except Exception:
                     pass
 
@@ -1190,7 +1200,7 @@ class PareCleaner:
         self._last_partial_drop = 0
         self._cycle_reasons = {}
         _mode = mode if mode in CLEAN_MODES else "normal"
-        self.judger._mode_guard = "full" if _mode == "extreme" else _mode
+        self.judger._mode_guard = _guard_for_mode(_mode)
         if set_mode and not internal_gap:
             self._last_mode = _mode
         mem_before_opt = winapi.get_memory_used_bytes()

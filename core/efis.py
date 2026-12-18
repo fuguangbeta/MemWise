@@ -76,14 +76,15 @@ MODE_DEFAULTS = {
 }
 
 # 每模式参与调参的参数白名单（无消费方的参数不参与调参，防无效调参污染他模式）：
-# normal 全调；deep/full/extreme 恒触发 L3（gate 无消费）且跳过稳态锚点
-# 抑制（anchor_margin 无消费）；full 全档深清（deepen_theta 无消费）。
+# normal 全调；deep/full 的 main 轮恒触发 L3（gate 无消费）、跳过稳态锚点/回弹；但它们的 gap 轮
+# 走 normal 轻量守卫，仍会读 anchor_margin（gap 的阻尼），故 anchor_margin 对 deep/full 有消费、可调。
+# full 全档深清（deepen_theta 无消费）；extreme 的 main/gap 都走 full 守卫（只调 3 项）。
 # ⚠ 响应类参数（pid_kp/pid_kd）在 gap 轻量阶段的 PID 输出真实生效
 # （agg 强制 ≥0.8 仅作用于收割 optimize 分支）——full 必须保留调参（2026-08-16 实验实证）
 MODE_TUNE_WHITELIST = {
     "normal": list(PARAMS.keys()),
-    "deep": [k for k in PARAMS if k not in ("layer3_agg_gate", "anchor_margin")],
-    "full": [k for k in PARAMS if k not in ("layer3_agg_gate", "anchor_margin", "deepen_theta")],
+    "deep": [k for k in PARAMS if k not in ("layer3_agg_gate",)],
+    "full": [k for k in PARAMS if k not in ("layer3_agg_gate", "deepen_theta")],
     # extreme：main/gap 均走 full 守卫，L3 门/锚点/深清/PID/CPU/IO 门无消费方；只调 3 项有消费参数。
     "extreme": [k for k in PARAMS if k in ("cooloff_base", "learning_rate", "composite_kalman_w")],
 }

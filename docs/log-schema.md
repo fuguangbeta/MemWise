@@ -1,6 +1,6 @@
 # MemWise 日志编码规范（T1 / C / B / O / S / R / L / P）
 
-> 适用版本：**6.0.081**（6.0 系列累计 81 条，含上一轮待发 3 条；当前本地构建 6.0.081.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.084**（6.0 系列累计 84 条，含上一轮待发 3 条；当前本地构建 6.0.084.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 > 高频周期日志采用位置编码：首字段标识类型，字段顺序固定；T1/C/B/O/R/L/P 行不带 `[时间][类别]` 前缀（raw 写出），时间由 T1 的 epoch 提供；`[启动]` 的 S 行带常规前缀。低频 `[启动]`/`[界面]`/`[异常]`/`[配置]` 保留可读文本。
 
@@ -87,7 +87,7 @@ S|mode|interval|gap|em|passes|ops|log|lang|never|game
 ## R / L / P（辅助诊断行，raw）
 
 - `R|hot|refillMB|last_freeMB`：回涨状态翻转时写出；`hot` 为 1/0，`refillMB` 为回涨量（MB），`last_freeMB` 为上轮进程释放量（MB）。
-- `L|profiles|anchors|fallback|supp|mode|warm/calib|params|dwell_skip|freeze|prio_set|prio_restored|gap_rounds|fast_trims|target_tx|target_low`：约每 120 秒写出；前 10 字段依次为画像数、锚点数、回弹条目数、抑制计数、模式、ERIS 预热/标定状态、当前 EFIS 参数（含 target/kalman 只读 facade）、停留跳过次数、冲突冻结次数；后 6 个为累计诊断计数：MemoryPriority 设置/恢复成功次数、gap 进程轮提交数、fast retrim 成功次数、目标事务提交数、目标事务低产事件数（按模式策略：normal/deep/full 含“完成后仍高于目标+1”的结果低产；extreme 只含释放不足）。不改 T1/C/B/O 主格式。
+- `L|profiles|anchors|fallback|supp|mode|warm/calib|params|dwell_skip|freeze|prio_set|prio_restored|prio_fail|gap_rounds|fast_trims|target_tx|target_low`：约每 120 秒写出；前 10 字段依次为画像数、锚点数、回弹条目数、抑制计数、模式、ERIS 预热/标定状态、当前 EFIS 参数（含 target/kalman 只读 facade）、停留跳过次数、冲突冻结次数；后 7 个为累计诊断计数：MemoryPriority 设置成功/恢复成功/设置失败次数、gap 进程轮提交数、fast retrim 成功次数、目标事务提交数、目标事务低产事件数（按模式策略：normal/deep/full 含“完成后仍高于目标+1”的结果低产；extreme 只含释放不足）。`prio_fail` 用于区分“无候选”与“设置被拒”。不改 T1/C/B/O 主格式。
 - `P|probe_total|ok|pf_over|incomplete`：约每 120 秒写出；试探总数、合格数、缺页超预算数、未完成数。
 
 ## 原因记号

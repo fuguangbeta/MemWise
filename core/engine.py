@@ -10,6 +10,7 @@ from collections import deque
 from core.config import CLEAN_MODES
 from core.pressure import TargetController
 from core.lanes import Lane, WindowLedger
+from core.modes import get_policy
 from core import ops as system_ops
 
 # ── 数据/资源路径（与原 GUI 同规则：exe 旁；dist 目录特判上移）──
@@ -2208,7 +2209,7 @@ class MemWiseEngine:
             if prev > 0 and trimmed_n > 0:
                 if per_proc > prev * 1.3:
                     gap = max(8.0, gap - 2)
-                elif per_proc < prev * 0.7 and getattr(self, '_gap_mode', 'normal') != 'extreme':
+                elif per_proc < prev * 0.7 and not get_policy(getattr(self, '_gap_mode', 'normal')).target_b_first:
                     gap = min(20.0, gap + 3)
             self._gap_prev_per_proc = per_proc
             self._gap_seconds_eff = gap
@@ -2784,11 +2785,12 @@ class MemWiseEngine:
                                                        min(max(0, _n9 - _E9.CALIB_SKIP), _E9.CALIB_N), _E9.CALIB_N)
             except Exception:
                 _eb = '?'
-            _log_write('诊断', 'L|%d|%d|%d|%d|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%d' % (
+            _log_write('诊断', 'L|%d|%d|%d|%d|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%d|%d' % (
                 _prof, _anch, _back, _sup, CFG.get('clean_mode', 'normal'), _eb, _ps,
                 getattr(self.efis, '_dwell_skipped', 0), getattr(self.efis, '_freeze_count', 0),
                 int(getattr(self.cleaner, '_prio_set_n', 0) or 0),
                 int(getattr(self.cleaner, '_prio_restored_n', 0) or 0),
+                int(getattr(self.cleaner, '_prio_fail_n', 0) or 0),
                 int(getattr(self, '_gap_rounds', 0) or 0),
                 int(getattr(self, '_fast_trims', 0) or 0),
                 int(getattr(self, '_target_tx_n', 0) or 0),

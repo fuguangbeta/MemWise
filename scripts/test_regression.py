@@ -787,20 +787,33 @@ check("模式目标/卡尔曼初值单一来源（normal50/deep40/full30/extreme
       and [get_policy(m).kalman_r for m in ("normal", "deep", "full", "extreme")] == [5.0, 4.0, 3.0, 2.0]
       and effective_target("full", 35) == 30 and effective_target("extreme", 35) == 20
       and all(get_policy(m).target == get_policy(m).target for m in ("normal", "deep", "full", "extreme")))
-check("白名单仅含消费参数：normal10 / deep8 / full7 / extreme3；无 target/kalman/pid/门",
+check("白名单仅含消费参数：normal10 / deep9 / full8 / extreme3；无 target/kalman；extreme 无 pid/门",
       MODE_TUNE_WHITELIST["normal"] == list(PARAMS.keys())
       and len(MODE_TUNE_WHITELIST["normal"]) == 10
-      and len(MODE_TUNE_WHITELIST["deep"]) == 8 and len(MODE_TUNE_WHITELIST["full"]) == 7
+      and len(MODE_TUNE_WHITELIST["deep"]) == 9 and len(MODE_TUNE_WHITELIST["full"]) == 8
       and MODE_TUNE_WHITELIST["extreme"] == ["cooloff_base", "learning_rate", "composite_kalman_w"]
       and "target_usage" not in MODE_TUNE_WHITELIST["normal"]
       and "kalman_r" not in MODE_TUNE_WHITELIST["full"]
       and "layer3_agg_gate" not in MODE_TUNE_WHITELIST["deep"]
-      and "anchor_margin" not in MODE_TUNE_WHITELIST["deep"] and "deepen_theta" not in MODE_TUNE_WHITELIST["full"]
+      and "anchor_margin" in MODE_TUNE_WHITELIST["deep"] and "anchor_margin" in MODE_TUNE_WHITELIST["full"]
+      and "deepen_theta" not in MODE_TUNE_WHITELIST["full"]
       and "pid_kp" not in MODE_TUNE_WHITELIST["extreme"] and "cpu_gate" not in MODE_TUNE_WHITELIST["extreme"]
       and "pid_kp" not in MODE_DEFAULTS["extreme"] and "cpu_gate" not in MODE_DEFAULTS["extreme"]
       and get_policy("extreme").target_b_first is True
       and not get_policy("normal").target_b_first and not get_policy("deep").target_b_first
       and not get_policy("full").target_b_first)
+# deep/full 的 anchor_margin 由 gap 轮（normal 轻量守卫）消费：白名单包含后 EFIS 可真实调整
+_efad = EfisController(state_path=None)
+for _i in range(10):
+    _efad.tick({"mem_pct": 70, "b_avg": 70.0, "b_min": 68.0, "b_max": 72.0,
+                "trimmed_cnt": 5, "failed_cnt": 1, "total_attempts": 6, "cycle_freed": 300,
+                "snaps": [], "fore_fullscreen": False, "cycle_duration": 60, "pf_delta": 0,
+                "deepen_cnt": 0, "deepen_extra": 0, "layer3_ran": 0, "layer3_extra": 0,
+                "cooldown_cnt": 0, "repeat_fail": 0, "theta_mean": 0.5, "theta_above_06": 0.3,
+                "agg": 0.6, "suppress_cnt": 5, "mode": "deep"})
+check("deep 的 anchor_margin 可被 EFIS 调整（gap 阻尼有消费）",
+      _efad.get_params("deep")["anchor_margin"] < 0.15,
+      str(_efad.get_params("deep")["anchor_margin"]))
 check("EFIS v6：get_params 注入 target/kalman facade；无状态 target",
       STATE_VERSION == 6 and not hasattr(EfisController(state_path=None), "current_scene")
       and EfisController(state_path=None).get_params("normal")["target_usage"] == 50
@@ -6699,14 +6712,18 @@ check("H9 EFIS 诊断改用 B 均值/极值；目标/卡尔曼不参与调参",
       and "kalman_r" not in _efis73.split("def _diagnose", 1)[1].split("def ", 1)[0])
 check("H10 L 诊断计数：priority/gap/fast/target（不改 T1 主格式）",
       "_prio_set_n" in _src73c and "_prio_restored_n" in _src73c
+      and "_prio_fail_n" in _src73c
       and "_gap_rounds" in _src73e and "_fast_trims" in _src73e and "_target_tx_n" in _src73e
       and "_low_events" in _src73e
-      and "L|%d|%d|%d|%d|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%d" in _src73e)
+      and "L|%d|%d|%d|%d|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%d|%d" in _src73e)
 check("H11 extreme gap 走 extreme 守卫/忽略勾选，且结果 B 优先不向上退避",
       "_gap_mode = 'extreme' if mode == 'extreme' else 'normal'" in _src73e
       and "submit(self._gap_job, snaps, ops, deadline, mode)" in _src73e
       and "self._gap_mode = mode" in _src73e
-      and "getattr(self, '_gap_mode', 'normal') != 'extreme'" in _src73e)
+      and "get_policy(getattr(self, '_gap_mode', 'normal')).target_b_first" in _src73e)
+check("H12 守卫回落取本次执行模式；MemoryPriority 失败计数在 L 与 cleaner",
+      "_guard_for_mode(mode)" in _src73c and "_guard_for_mode(_mode)" in _src73c
+      and "_prio_fail_n" in _src73e and "_prio_fail_n" in _src73c)
 
 cnt = len(re.findall(r'^\s*check\(', open(__file__, encoding='utf-8').read(), re.MULTILINE))
 print(f"\n{'='*40}")

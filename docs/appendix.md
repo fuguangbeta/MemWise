@@ -1,6 +1,6 @@
 # 附录 · *Appendices*
 
-> 适用版本：**6.0.081**（6.0 系列累计 81 条，含上一轮待发 3 条；当前本地构建 6.0.081.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.084**（6.0 系列累计 84 条，含上一轮待发 3 条；当前本地构建 6.0.084.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 本文件是 README 的技术附录，四个部分各自独立；从 README 里的链接可以直接跳到对应小节。
 
@@ -52,7 +52,7 @@ One complete pass consists of the process main round, base coverage and auxiliar
 
 - 目标触发：有效目标 = 模式固定目标（normal 50 / deep 40 / full 30 / extreme 20；EFIS 不再调整）；full/extreme 在占用超过目标减 2 个百分点时触发，normal/deep 在超过目标时触发；鼠标拖拽、游戏、手动优化与报告前静默期间跳过。
 - 目标冷却从**完成时**开始：full 6 秒、extreme 3 秒、deep 3 秒、normal 30 秒。normal/deep/full 的低产 = 释放 <64MB **或**完成后占用仍高于目标 +1 个百分点；**extreme 为 B 优先，只按释放 <64MB 低产，完成后仍高于 20 不触发结果退避**；连续 2 次后按 ×2 退避，上限 60 秒；释放 ≥64MB 且不再低产才清零；切换模式时只重置目标模式的冷却与低产状态。目标是压力目标，不提供物理硬保证；extreme 20 为 best-effort，实际占用可能因物理底面、系统回涨、冷却/静默/游戏跳过而高于目标。
-- gap 间隔：初始取 `gap_seconds`（8 到 20 秒）；回涨超过上轮进程释放的 35%（压力偏紧）或 60%（充裕）时减 4 秒；gap 轮每进程释放 >1.3× 上次时减 2 秒、<0.7× 时加 3 秒；始终钳在 8 到 20 秒。游戏不改变间隔。gap 轮只做进程清理（`internal_gap=True`，不改变 `_last_mode`，不做系统操作）。**extreme 的 gap 轮按 extreme 守卫执行（full 守卫、忽略勾选、满强度），且不因低产向上拉长间隔；normal/deep/full 的 gap 轮保持 normal 轻量守卫与原有间隔自适应。**
+- gap 间隔：初始取 `gap_seconds`（8 到 20 秒）；回涨超过上轮进程释放的 35%（压力偏紧）或 60%（充裕）时减 4 秒；gap 轮每进程释放 >1.3× 上次时减 2 秒、<0.7× 时加 3 秒；始终钳在 8 到 20 秒。游戏不改变间隔。gap 轮只做进程清理（`internal_gap=True`，不改变 `_last_mode`，不做系统操作）。**normal/deep/full 的 gap 轮是轻量补位（normal 守卫：锚点/回弹阻尼、CPU/IO 门、活动确认、PID 均生效，主轮按各自模式守卫）；extreme 的 gap 轮按 extreme 守卫执行（full 守卫、忽略勾选、满强度），且不因低产向上拉长间隔。**
 - 主进程意外退出后，看门狗会在数秒内重启并恢复崩溃前的守护状态；单实例互斥保证不会同时存在两个实例。
 
 ### Guard rhythm
@@ -70,7 +70,7 @@ The statistics cycle length is always the configured value (60 s by default; T1/
 
 - Target trigger: effective target = fixed mode target (normal 50 / deep 40 / full 30 / extreme 20; EFIS no longer changes it); full/extreme trigger above the target minus 2 points, normal/deep above the target; skipped during mouse drag, games, manual optimization and the pre-report quiet period.
 - The target cooldown starts at **completion**: full 6 s, extreme 3 s, deep 3 s, normal 30 s. For normal/deep/full low yield means release <64MB **or** usage still above target +1 point after completion; **extreme is B-first and counts only release <64MB as low yield, so being above 20 after a target does not trigger result backoff**; two consecutive low results double the cooldown up to 60 s; only release ≥64MB without a low result clears it; switching modes resets only the new mode's cooldown and low-yield state. A target is a pressure goal, not a physical guarantee: the physical floor, system refill, cooldown/quiet periods and game skips can leave usage above it.
-- Gap interval: starts from `gap_seconds` (8 to 20 s); refill above 35% (tighter pressure) or 60% (ample) of the last process release subtracts 4 s; a gap round whose per-process release is >1.3× the previous one subtracts 2 s, and <0.7× adds 3 s; it always stays within 8 to 20 s. A game does not change the interval. A gap round does process work only (`internal_gap=True`, leaving `_last_mode` unchanged and running no system operations). **Extreme gap rounds use the extreme guard (full guard, ignore checkboxes, full strength) and never lengthen the interval on low yield; normal/deep/full gap rounds keep the light normal guard and the existing interval adaptation.**
+- Gap interval: starts from `gap_seconds` (8 to 20 s); refill above 35% (tighter pressure) or 60% (ample) of the last process release subtracts 4 s; a gap round whose per-process release is >1.3× the previous one subtracts 2 s, and <0.7× adds 3 s; it always stays within 8 to 20 s. A game does not change the interval. A gap round does process work only (`internal_gap=True`, leaving `_last_mode` unchanged and running no system operations). **normal/deep/full gap rounds are light top-ups (normal guard: anchor/rebound damping, CPU/IO gates, activity confirmation and PID all apply; main rounds use their mode guard); extreme gap rounds use the extreme guard (full guard, ignore checkboxes, full strength) and never lengthen the interval on low yield.**
 - If the main process exits unexpectedly the watchdog restarts it within seconds and restores the previous Guard state; a single-instance mutex prevents duplicates.
 
 ### 窗口、lane 与闭合
@@ -196,7 +196,7 @@ EFIS 是参数自适应层，只调 **10 个有消费方、有白名单、有诊
 | cooloff_base | 360 | 60 到 360 | 进程失败冷却基准秒数（**不是**目标事务冷却；目标冷却由 ModePolicy 给值） |
 | learning_rate | 0.50 | 0.10 到 0.90 | 反馈学习率 |
 | composite_kalman_w | 0.30 | 0.10 到 0.50 | 预测与实测的合成权重 |
-| anchor_margin | 0.15 | 0.05 到 0.30 | 稳态锚点抑制余量（仅 normal） |
+| anchor_margin | 0.15 | 0.05 到 0.30 | 稳态锚点抑制余量（normal 主轮与 gap；deep/full 仅 gap 轮） |
 | cpu_gate / io_gate | 8.0 / 4.0 | 3 到 25 / 1 到 16 | 活跃门：CPU 占比与磁盘 MB/s |
 
 目标（`target_usage`）与 `kalman_r` 的**唯一来源**：`ModePolicy`
@@ -210,7 +210,7 @@ EFIS 是参数自适应层，只调 **10 个有消费方、有白名单、有诊
 
 `EfisController.get_params()` 仍输出这两个键（只读 facade），供 PID、cleaner、T1 P、CLI/GUI/learner 使用；目标不再被 EFIS 诊断/修改。extreme 20 为 best-effort：实测 B 均值可高于 20，不抬高目标；由结果低产退避控制目标事务频率（见下）。
 
-模式初始值（其余取默认）：normal 无额外覆盖；deep cooloff 240、learning_rate 0.60、pid_kp 0.80、deepen_theta 0.50；full cooloff 180、learning_rate 0.70；extreme cooloff 60、learning_rate 0.85。每模式只调整有消费方的参数：normal 全部 10 项；deep 排除 `layer3_agg_gate` 与 `anchor_margin`；full 排除 `layer3_agg_gate`、`anchor_margin`、`deepen_theta`；**extreme 的 main/gap 都走 full 守卫，L3 门/锚点/深清/PID/CPU/IO 门均无消费方，故只调 `cooloff_base`、`learning_rate`、`composite_kalman_w` 3 项**。v6 加载时把非白名单参数归一为 `PARAMS` 默认，防旧状态残留伪调参值。游戏窗口清空评估窗口且不调参；评估每 5 轮一次、窗口满 5 轮才诊断；同一参数同向症状连续 2 次才走一步，最近 30 轮内不重复调整同一参数，反向症状按步长冻结较小者（`anchor_margin`、`cpu_gate`、`io_gate` 不参与冻结）。落盘后写回运行配置，并同步 PID 增益与 `kalman_r`。
+模式初始值（其余取默认）：normal 无额外覆盖；deep cooloff 240、learning_rate 0.60、pid_kp 0.80、deepen_theta 0.50；full cooloff 180、learning_rate 0.70；extreme cooloff 60、learning_rate 0.85。每模式只调整有消费方的参数：normal 全部 10 项；deep 排除 `layer3_agg_gate`（9 项）；full 排除 `layer3_agg_gate`、`deepen_theta`（8 项，PID/CPU/IO 在 gap 轮仍生效）；**extreme 的 main/gap 都走 full 守卫，L3 门/锚点/深清/PID/CPU/IO 门均无消费方，故只调 `cooloff_base`、`learning_rate`、`composite_kalman_w` 3 项**。deep/full 主轮跳过锚点/回弹，但 gap 轮走 normal 轻量守卫仍读 `anchor_margin`（gap 阻尼），因此该参数对 deep/full 有消费、可调。v6 加载时把非白名单参数归一为 `PARAMS` 默认，防旧状态残留伪调参值。游戏窗口清空评估窗口且不调参；评估每 5 轮一次、窗口满 5 轮才诊断；同一参数同向症状连续 2 次才走一步，最近 30 轮内不重复调整同一参数，反向症状按步长冻结较小者（`anchor_margin`、`cpu_gate`、`io_gate` 不参与冻结）。落盘后写回运行配置，并同步 PID 增益与 `kalman_r`。
 
 **v6 迁移**：旧 v3/v4/v5 状态先备份为 `.vN.bak`（重名加序号），随后**整套重置**——旧参数、旧症状、旧调参日志、旧 cycle 全部丢弃，回到四模式默认基线，只保留合法的 `current_mode`；事件日志留痕；状态文件不写 `target_usage`/`kalman_r`。理由：旧参数来自旧引擎且多处贴边，与 6.0 的新目标/新事务语义不可混用。
 
@@ -229,7 +229,7 @@ EFIS 是参数自适应层，只调 **10 个有消费方、有白名单、有诊
 
 **目标事务低产（TargetController）**：normal/deep/full 除释放 <64MB 外，目标完成后占用仍高于目标 +1 个百分点也记低产；**extreme 为 B 优先，只按释放 <64MB 低产，完成后仍高于 20 不触发结果退避**；连续 2 次后按 2 倍退避、上限 60 秒；extreme 20 保持，目标事务频率不再被结果低产压制，不抬高目标。
 
-**L 诊断行**（约每 120 秒，不改 T1/C/B/O 主格式）：在原有 10 字段后追加 `prio_set|prio_restored|gap_rounds|fast_trims|target_tx|target_low`，用于验收优先级、间隙轮、快速重清、目标事务与低产事件。
+**L 诊断行**（约每 120 秒，不改 T1/C/B/O 主格式）：在原有 10 字段后追加 `prio_set|prio_restored|prio_fail|gap_rounds|fast_trims|target_tx|target_low`（共 17 字段），用于验收优先级（设置成功/恢复成功/设置失败）、间隙轮、快速重清、目标事务与低产事件；`prio_fail` 用于区分“无候选”与“设置被拒”。
 
 Each process carries a profile recording its release history, cost and stability. Before trimming a process, MemWise asks a series of questions. The hard protections come first, then whether the process has been active recently, whether it was trimmed moments ago, whether the last trim was worthwhile, and roughly how much this one would return.
 
@@ -247,7 +247,7 @@ EFIS is the parameter adaptation layer. It tunes only **10 operational parameter
 | cooloff_base | 360 | 60 to 360 | Base failure cooldown for process trims (**not** target cooldown; target cooldown comes from ModePolicy) |
 | learning_rate | 0.50 | 0.10 to 0.90 | Feedback learning rate |
 | composite_kalman_w | 0.30 | 0.10 to 0.50 | Blend of prediction and measurement |
-| anchor_margin | 0.15 | 0.05 to 0.30 | Stable-state suppression margin (normal only) |
+| anchor_margin | 0.15 | 0.05 to 0.30 | Stable-state suppression margin (normal main/gap; deep/full gap only) |
 | cpu_gate / io_gate | 8.0 / 4.0 | 3 to 25 / 1 to 16 | Activity gates: CPU share and disk MB/s |
 
 Single source for target (`target_usage`) and `kalman_r`: `ModePolicy`
@@ -261,7 +261,7 @@ Single source for target (`target_usage`) and `kalman_r`: `ModePolicy`
 
 `EfisController.get_params()` still emits these two keys as read-only facades for PID, cleaner, T1 P, CLI/GUI and learner; EFIS diagnosis never modifies the target. extreme 20 is best-effort: observed B average may stay above 20; the target is not raised. Target frequency is constrained by result-based low-yield backoff (below).
 
-Mode initial values (the rest use defaults): normal none; deep cooloff 240, learning_rate 0.60, pid_kp 0.80, deepen_theta 0.50; full cooloff 180, learning_rate 0.70; extreme cooloff 60, learning_rate 0.85. Each mode tunes only parameters with a consumer: normal tunes all 10; deep excludes `layer3_agg_gate` and `anchor_margin`; full excludes `layer3_agg_gate`, `anchor_margin` and `deepen_theta`; **extreme's main and gap rounds both use the full guard, so the L3 gate, anchor margin, deepen, PID, CPU and IO gates have no consumer and extreme tunes only `cooloff_base`, `learning_rate` and `composite_kalman_w`**. On v6 load, non-whitelisted parameters are normalised to `PARAMS` defaults so stale pseudo-tuned values cannot persist. Game windows clear the evaluation window and tune nothing; evaluation runs every 5 rounds and diagnoses once the window has 5 rounds; a parameter changes one step only after the same symptom appears twice in the same direction, does not change again within 30 rounds, and reverse conflicts freeze the smaller step (`anchor_margin`, `cpu_gate`, `io_gate` exempt). After saving, the running configuration is updated and PID gains plus `kalman_r` are synchronised.
+Mode initial values (the rest use defaults): normal none; deep cooloff 240, learning_rate 0.60, pid_kp 0.80, deepen_theta 0.50; full cooloff 180, learning_rate 0.70; extreme cooloff 60, learning_rate 0.85. Each mode tunes only parameters with a consumer: normal tunes all 10; deep excludes `layer3_agg_gate` (9); full excludes `layer3_agg_gate` and `deepen_theta` (8; PID/CPU/IO still apply in gap); **extreme's main and gap rounds both use the full guard, so the L3 gate, anchor margin, deepen, PID, CPU and IO gates have no consumer and extreme tunes only `cooloff_base`, `learning_rate` and `composite_kalman_w`**. deep/full main rounds skip the anchor/rebound damping, but their gap rounds use the normal light guard and still read `anchor_margin` (gap damping), so that parameter has a consumer and is tunable for them. On v6 load, non-whitelisted parameters are normalised to `PARAMS` defaults so stale pseudo-tuned values cannot persist. Game windows clear the evaluation window and tune nothing; evaluation runs every 5 rounds and diagnoses once the window has 5 rounds; a parameter changes one step only after the same symptom appears twice in the same direction, does not change again within 30 rounds, and reverse conflicts freeze the smaller step (`anchor_margin`, `cpu_gate`, `io_gate` exempt). After saving, the running configuration is updated and PID gains plus `kalman_r` are synchronised.
 
 **v6 migration**: old v3/v4/v5 state is backed up as `.vN.bak` (numbered if needed) and then **fully reset** — old params, symptoms, adjustment log and cycle are discarded; four-mode defaults apply; only a valid `current_mode` is kept; an event is logged; state never stores `target_usage`/`kalman_r`. Rationale: old parameters came from the old engine and sat at bounds; they are not compatible with 6.0 target/transaction semantics.
 
@@ -280,7 +280,7 @@ Diagnosis evidence (10 operational parameters only):
 
 **Target transaction low yield (TargetController)**: for normal/deep/full, in addition to release <64MB, a target transaction whose post-completion usage is still above target +1 point counts as low yield; **extreme is B-first and counts only release <64MB as low yield, so being above 20 after a target does not trigger result backoff**; two consecutive low results double the cooldown up to 60 s; extreme 20 is kept; the backoff no longer suppresses target frequency for a target that is merely above 20.
 
-**L diagnostic line** (about every 120 s; T1/C/B/O main format unchanged): after the original 10 fields it appends `prio_set|prio_restored|gap_rounds|fast_trims|target_tx|target_low` to validate priority, gap rounds, fast retrims, target transactions and low-yield events (mode policy: normal/deep/full include result low yield; extreme counts release-starved targets only).
+**L diagnostic line** (about every 120 s; T1/C/B/O main format unchanged): after the original 10 fields it appends `prio_set|prio_restored|prio_fail|gap_rounds|fast_trims|target_tx|target_low` (17 fields) to validate priority (set / restored / set-failed), gap rounds, fast retrims, target transactions and low-yield events; `prio_fail` distinguishes “no candidate” from “set refused”.
 
 ---
 
