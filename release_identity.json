@@ -17,7 +17,7 @@
   "url": null,
   "asset_verified": "本地构建 sha256 A31855DF…F651D9、大小 10,449,785 B 与 dist\\MemWise.exe 一致；未上传、未发布",
   "old_assets": "旧资产核验：历史档案 39 行中 38 现存（v4.6.020 已撤）、24 个未登记（21 个有 exe、3 个无 exe），38+24=62 闭合；旧 64 个 release（含 v5.10.153、v5.10.154）与旧 tag 未动；6.0.077 本地构建未替换任何旧发布资产；旧 dist 备份 %TEMP%\\MemWise_v6.0.071.beta_before_efis_v6.exe、%TEMP%\\MemWise_v6.0.065.beta_before_6.0.071.exe",
-  "smoke": "6.0.077 启动正常：PID 23508，标题 MemWise v6.0.077.beta；22:33:44 启动；EFIS 状态 v5 已备份为 data\\memwise_efis_state.json.v5.bak 并重置为 v6（current_mode=extreme、cycle=0、状态不含 target/kalman）。启动验收继续；回归 1119；version_audit --strict OK",
+  "smoke": "6.0.077 启动验收通过（PID 23508，标题 MemWise v6.0.077.beta，22:33:44 启动）：旧 EFIS v5 备份为 data\\memwise_efis_state.json.v5.bak 并整套重置为 v6（current_mode 保留、cycle 归零、10 操作参数、无 target/kalman）；运行中 L 行为 16 字段（target_tx/target_low/prio/gap/fast 计数），B/P 目标 extreme=20；低产计数已非零；未出现新界面回调异常；回归 1119、version_audit --strict OK",
   "entry_rule": "6.0 系列累计 77 条（上一轮 71 + 本轮 6）；下一维护从 6.0.078 起累计",
   "series_rule": "6.0 系列第三位=系列累计条目数 77；非补丁大版本仍按累计",
   "prev_release": "v5.10.154（release 487549579 / exe 10,428,356 B / sha256 ECA21A9E…568DA86 / tag 7622ca5）",
