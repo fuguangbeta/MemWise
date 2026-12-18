@@ -1,6 +1,6 @@
 # MemWise 架构说明
 
-> 适用版本：**6.0.065**（6.0 系列累计 65 条；当前本地构建 6.0.065.beta，尚未发布）。
+> 适用版本：**6.0.065**（6.0 系列累计 65 条，含上一轮待发 3 条；当前本地构建 6.0.065.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 本文按仓库当前代码梳理。`core/engine.py` 是编排者，负责守护循环、固定报告 tick、窗口账本、事件队列、状态迁移与看门狗；`core/pressure.py` 的 `TargetController` 负责 1 秒触发决策；`core/lanes.py` 提供单飞异步 lane 与窗口账本；`core/ops.py` 是系统操作原语的唯一入口。
 
@@ -55,15 +55,15 @@
 - 紧急清理：使用率 ≥ `emergency_threshold` 或可用率 ≤ `emergency_abs_pct` 时在窗口起点或快照帧触发，同窗口只触发一次；进程按 full 参数执行，系统只做 self、modified/standby、registry，不做 global、IO、Combine；窗口标记 emergency，不参与学习。
 - 报告 tick 固定为 `interval`（默认 60 秒），报告线程不等待任何清理 job。闭合条件：主轮与基础覆盖完成且无挂起；IO/Combine 完成；目标事务无在途；手动优化不在途；窗口内无游戏、模式变更、操作变更、紧急清理、主轮截断（deferred）或故障；六个 lane 均空闲。T1 末列 `pending` 为 `-` 即闭合，否则列出未完成标记：`main`、`base`、`game`、`mode_changed`、`ops_changed`、`emergency`、`deferred`、`fault`、`manual`、`target`、`io`、`comb`、`reclaim`、`mem`、`proc`（`proc` 含 process lane 的主轮/gap 轮提交窗口；`target` 覆盖目标事务提交/回调在途）。
 - 学习只在闭合且非游戏窗口发生：未闭合与游戏窗口不计算效率、不进入 ERIS/EFIS 学习，完成量按完成时间计入后续窗口；手动结果独立返回，不进入账本。
-- 内存优先级：L2 每轮为符合条件的非前台/非保护进程设置 `MemoryPriority=1`（VERY_LOW），normal/deep 另加 EcoQoS，full/extreme 只设优先级并撤销此前 EcoQoS；设置前读取原值，条件解除、进入游戏/前台、纳入保护名单或进程退出时恢复原值（通常 5=NORMAL）；`set_memory_priority` 只接受 1..5，拒绝 0 与 6，设置后回读校验。
+- 内存优先级：L2 每轮为符合条件的非前台/非保护进程设置 `MemoryPriority=1`（VERY_LOW），normal/deep 另加 EcoQoS，full/extreme 只设优先级并撤销此前 EcoQoS；设置前读取原值，条件解除、进入游戏/前台或纳入保护名单时恢复原值（通常 5=NORMAL），进程退出时只清簿记；`set_memory_priority` 只接受 1..5，拒绝 0 与 6，设置后回读校验。
 
 ## 三、三个决策角色如何互相反馈
 
 ### PareJudger（core/judger.py）：决定"清谁"
 
-`can_trim(snap, manual, guard)` 输入：进程快照、θ（`thompson_score`）、`aggressiveness`、失败冷却、锚点抑制（`should_suppress`）、回弹后退（`in_backoff`）与 EFIS 的 `cpu_gate`/`io_gate`/`anchor_margin`。`can_trim` 有 17 个短路分支（15 道硬门 + 2 道收尾）：1 游戏进程保护 → 2 程序自身/看门狗 → 3 系统核心 → 4 用户黑名单 → 5 工作集硬上限 → 6 前台窗口（agg<0.35）→ 7 工作集<1MB → 8 刚切走冷却（600/300s，deep 减半）→ 9 CPU 活跃（8%）→ 10 IO 活跃（4MB/s）→ 11 低活动确认（normal 2/deep 1/full 跳过）→ 12 WS 基线未填满（1200s，动态 120~3600s）→ 13 稳态锚点抑制、14 回弹后退（均 5% 探索放行）→ 15 失败冷却；两道收尾为 16 系统目录低 θ（常规/deep 0.3，full/extreme 0.2）与 17 模式价值底线（deep 0.12/full 0.06）。硬门失败即短路返回 `(False, reason)`；manual、高压（agg≥0.8 或使用率≥紧急阈值）、deep/full 按各自梯度跳过对应保守门。
+`can_trim(snap, manual, guard)` 输入：进程快照、θ（`thompson_score`）、`aggressiveness`、失败冷却、锚点抑制（`should_suppress`）、回弹后退（`in_backoff`）与 EFIS 的 `cpu_gate`/`io_gate`/`anchor_margin`。`can_trim` 有 17 个短路分支（15 道硬门 + 2 道收尾）：1 游戏进程保护 → 2 程序自身/看门狗 → 3 系统核心 → 4 用户黑名单 → 5 工作集硬上限 → 6 前台窗口（非 full 且 agg<0.35）→ 7 工作集<1MB → 8 刚切走冷却（600/300s，deep 减半）→ 9 CPU 活跃（8%）→ 10 IO 活跃（4MB/s）→ 11 低活动确认（normal 2/deep 1/full 跳过）→ 12 WS 基线未填满（1200s，动态 120~3600s）→ 13 稳态锚点抑制、14 回弹后退（均 5% 探索放行）→ 15 失败冷却；两道收尾为 16 系统目录低 θ（常规/deep 0.3，full/extreme 0.2）与 17 模式价值底线（deep 0.12/full 0.06）。硬门失败即短路返回 `(False, reason)`；manual、高压（agg≥0.8 或使用率≥紧急阈值）、deep/full 按各自梯度跳过对应保守门。
 
-`execution_allowed` 为各执行通道提供统一复检：游戏/自身/系统核心/黑名单/硬上限五类硬保护与失败冷却在所有模式生效；full 跳过时间等待类守卫；normal 保留活动确认、锚点与回弹（探索放行）；CPU/IO 实时门在 full 之外全部生效；锚点/回弹判定异常按 fail-closed 拦截。L3 阶段 D、fast retrim、回弹二轮与执行前复检共用该入口。`core/policy.py` 只保留 `ProbePolicy.should_probe`（信息价值、记忆空缺、资源约束、因果好奇）。
+`execution_allowed` 为各执行通道提供统一复检：游戏/自身/系统核心/黑名单/硬上限五类硬保护与失败冷却在所有模式生效；full 跳过时间等待类守卫；normal 保留活动确认、锚点与回弹（探索放行），deep 保留 1 轮活动确认；CPU/IO 实时门在 full 之外全部生效；锚点/回弹判定异常按 fail-closed 拦截。L3 阶段 D、fast retrim、回弹二轮与执行前复检共用该入口。`core/policy.py` 只保留 `ProbePolicy.should_probe`（信息价值、记忆空缺、资源约束、因果好奇）。
 
 ### EfisController（core/efis.py）：每 5 轮诊断调参
 
@@ -71,7 +71,7 @@
 
 ### ERIS（core/eris.py）：五维评估 + 自标定
 
-`calibrate_and_score(raws, calib, ...)` 产出五维分：净优化量（净留存/总释放）、优化代价低（进程释放 MB/缺页代价）、优化通畅（成功/(成功+失败)）、试探命中（合格/总数）、优化量（本轮释放/基线释放）。每维用 p05/p25/p50/p75/p90 映射到 20/35/50/65/80，两端外推并钳到 [0,140]；原始值先经 3 轮中位平滑；无数据维记中性 50，只剩一维有效时用模式声明维稀释。自标定跳过 200 轮预热，累积 300 轮后 `_freeze()` 冻结五点与 `K=总分 p92`；标定期由出厂种子与窗口实测分位渐进混合；冻结后每 200 轮以 15 个百分点容差做自检，超差重标一次并留痕。校准文件 schema v6、平滑窗文件 schema v9，均按模式分桶；旧 schema 文件先备份为 `.bak`/`.vN.bak` 后忽略重建。效率分只用于展示，不参与清理与调参；游戏窗口与未闭合窗口不计算也不学习。
+`calibrate_and_score(raws, calib, ...)` 产出五维分：净优化量（净留存/总释放）、优化代价低（进程释放 MB/缺页代价）、优化通畅（成功/(成功+失败)）、试探命中（合格/总数）、优化量（本轮释放/基线释放）。每维用 p05/p25/p50/p75/p90 映射到 20/35/50/65/80，两端外推并钳到 [0,140]；原始值先经 3 轮中位平滑；无数据维记中性 50，只剩一维有效时用模式声明维稀释。自标定跳过 200 轮预热，累积 300 轮后 `_freeze()` 冻结五点与 `K=总分 p92`；标定期由出厂种子与窗口实测分位渐进混合；冻结后以近 200 轮滚动中位与期望值比较（容差 15 个百分点）做自检，超差重标一次并留痕。校准文件 schema v6、平滑窗文件 schema v9，均按模式分桶；旧 schema 文件先备份为 `.bak`/`.vN.bak` 后忽略重建。效率分只用于展示，不参与清理与调参；游戏窗口与未闭合窗口不计算也不学习。
 
 ### 闭环
 
@@ -85,6 +85,6 @@
 - 学习状态 v5：`core/learner.py` 的 `STATE_VERSION = 5`，`PareLearner.save()` 写入 `"version": 5`，含 `profiles`、`stable_anchors`、`rebound`；`load()` 对高于 v5 的文件忽略、对低于 v5 的兼容加载（下次保存升级为 v5），坏画像逐条跳过。文件为 `data/memwise_state.json`。
 - EFIS v5：`core/efis.py` 的 `EfisController.save()` 写入 `"version": 5`，`mode_params` 为每模式一组的扁平结构；`load()` 将 v3/v4 迁移到 v5 并按参数边界钳制，类型异常留痕后使用默认。文件为 `data/memwise_efis_state.json`。
 - ERIS 平滑窗 v9：`core/eris.py` 的 `ERIS_STATE_V = 9`，文件为 `data/memwise_eris_ewma.json`，内容为按模式分桶的 `hist_by_mode`；旧 schema 文件先备份为 `.vN.bak` 再忽略重建。
-- 校准 v6：`core/eris.py` 的 `CALIB_STATE_V = 6`，文件为 `data/memwise_eris_calib.json`，由 `new_calib()`/`_bucket()` 使用；schema 不符或校验失败时先备份为 `.bak` 并回到冷启动标定；导入配置包后通过 `memwise_eris_recalib.flag` 触发重标（原校准备份为 `.recalib.bak`）。
+- 校准 v6：`core/eris.py` 的 `CALIB_STATE_V = 6`，文件为 `data/memwise_eris_calib.json`，由 `new_calib()`/`_bucket()` 使用；schema 不符或校验失败时先备份为 `.vN.bak`（无版本号时 `.old.bak`）并回到冷启动标定；导入配置包后通过 `memwise_eris_recalib.flag` 触发重标（原校准备份为 `.recalib.bak`）。
 - 配置包只含 `config.yaml`、`memwise_state.json`、`memwise_efis_state.json`、`memwise_eris_ewma.json`；不包含运行日志、崩溃日志与 `memwise_eris_calib.json`；恢复默认会清除校准文件。
 - 内存优先级只接受官方枚举 1..5（1=VERY_LOW … 5=NORMAL），0 与 6 拒绝；设置前读回原值、恢复时写回原值，设置后回读校验。

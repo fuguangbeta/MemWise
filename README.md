@@ -1,6 +1,6 @@
 # MemWise v6.0.065
 
-> 当前开发版本 **v6.0.065**（本地构建 **6.0.065.beta**，尚未发布）；GitHub Releases 上的最近正式版本以发布页为准。
+> 当前开发版本 **v6.0.065**（6.0 系列累计 65 条，含上一轮待发 3 条；本地构建 **6.0.065.beta**，尚未发布）。在 6.0.065 发布前，GitHub Releases 上的上一正式版仍是最新可下载版本，旧发布资产保持不变；本版为 6.0 系列重构基线，旧配置与学习数据可沿用（详见 [更新日志](CHANGELOG.md)）。
 
 [![版本](https://img.shields.io/github/v/release/fuguangbeta/MemWise?label=%E7%89%88%E6%9C%AC&color=blue)](https://github.com/fuguangbeta/MemWise/releases) ![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2010%20%7C%2011-0078D4) ![依赖](https://img.shields.io/badge/%E4%BE%9D%E8%B5%96-%E9%9B%B6%E7%AC%AC%E4%B8%89%E6%96%B9-4CAF50) [![许可](https://img.shields.io/github/license/fuguangbeta/MemWise?label=%E8%AE%B8%E5%8F%AF)](https://github.com/fuguangbeta/MemWise/blob/main/LICENSE) [![Star](https://img.shields.io/github/stars/fuguangbeta/MemWise?label=Star&color=yellow)](https://github.com/fuguangbeta/MemWise/stargazers) [![总下载](https://img.shields.io/github/downloads/fuguangbeta/MemWise/total?label=%E6%80%BB%E4%B8%8B%E8%BD%BD&color=2ea44f)](https://github.com/fuguangbeta/MemWise/releases)
 
@@ -14,7 +14,7 @@ MemWise 是一个运行在 Windows 用户态的内存整理工具。它的工作
 
 MemWise 释放的是"暂时用不到的内存"，它不能让物理内存凭空变多。如果一台机器的内存确实不够用，最根本的解决办法是增加内存。本工具的意义在于，在无法立即升级硬件、或运行大型程序前需要快速腾出空间的时候，提供一个立即可用的选择。内存长期充裕的机器，其实并不需要这类工具——保持系统的默认管理，往往就是最好的状态。
 
-回收的页面在被程序再次使用时需要重新加载，这通常表现为一瞬间的轻微延迟；清理系统缓存后，首次访问大文件也可能稍有变慢。这是内存管理本身的性质，并非工具的缺陷，也不会影响数据安全与程序稳定性。normal/deep/full 下系统操作与页合并均可单独关闭，你可以根据自己对流畅度的要求自行取舍；extreme 会强制全部操作。
+回收的页面在被程序再次使用时需要重新加载，这通常表现为一瞬间的轻微延迟；清理系统缓存后，首次访问大文件也可能稍有变慢。这是内存管理本身的性质，并非工具的缺陷，也不会影响数据安全与程序稳定性。normal/deep/full 下各项系统操作均可单独关闭，页合并仅在 full/extreme 执行（full 下可单独关闭）；extreme 会强制全部操作。你可以根据自己对流畅度的要求自行取舍。
 
 MemWise 不随意终止进程、不挂起线程、不注入代码，也默认不访问网络。它仅使用 Windows 公开的 API，代码以 MIT 许可完全开源。
 
@@ -32,7 +32,7 @@ A few things are worth saying plainly.
 
 What MemWise frees is memory that is not being used right now. It cannot make physical memory larger than it is. If a machine genuinely does not have enough RAM, the fundamental solution is to add memory. The value of this tool lies in the moments when an upgrade is not immediately possible, or when you want to make room quickly before running something large. Machines with abundant memory rarely need such tools — leaving the system's defaults alone is often the best state.
 
-Reclaimed pages are reloaded the next time a program needs them, usually as a momentary, barely noticeable delay; the first access to a large file after cache clearing may also be slightly slower. This follows from the nature of memory management itself — it is not a flaw of the tool, and it affects neither data safety nor program stability. Under normal/deep/full, system operations and page combining can each be disabled in Settings, so you can decide for yourself how it balances with your need for smoothness; extreme forces every operation.
+Reclaimed pages are reloaded the next time a program needs them, usually as a momentary, barely noticeable delay; the first access to a large file after cache clearing may also be slightly slower. This follows from the nature of memory management itself — it is not a flaw of the tool, and it affects neither data safety nor program stability. Under normal/deep/full, each system operation can be disabled in Settings; page combining runs only in full/extreme and can be disabled in full. You can decide for yourself how this balances with your need for smoothness; extreme forces every operation.
 
 MemWise terminates no processes, suspends no threads, and injects no code, and by default it does not touch the network either. It uses only public Windows APIs, and the source is fully open under the MIT license.
 
@@ -58,13 +58,13 @@ Guard mode uses a 1-second pressure controller to decide when reclaim runs, and 
 
 ## 快速开始 · *Quick Start*
 
-1. 自 [Releases](https://github.com/fuguangbeta/MemWise/releases) 获取 MemWise.exe，体积约 9.9 MB。
+1. 自 [Releases](https://github.com/fuguangbeta/MemWise/releases) 获取最新正式版 MemWise.exe，体积约 10 MB。
 2. 将其置于可写目录（例如 D:/MemWise/）。目录不可写时，程序将提示配置与学习数据无法持久化。
 3. 以管理员权限运行。待机缓存、脏页写回、文件缓存、卷缓存与注册表缓存等系统级操作需要管理员权限；标准权限下程序可运行，但上述能力不可用。
 4. 托盘图标出现后程序进入常驻状态。需立即释放内存时，点击「优化」或使用全局热键（默认 Ctrl+Shift+M），程序按当前模式执行一次优化（守护未运行时进程执行三轮，守护运行中执行一轮，系统事务只执行一次）；需持续维护时，点击「守护」。
 5. 其余参数于「设置」中调整：清理模式、统计/图表周期、紧急阈值、开机自启、托盘行为、语言、日志与更新。
 
-1. Obtain MemWise.exe from Releases; the binary is about 9.9 MB.
+1. Obtain the latest official MemWise.exe from Releases; the binary is about 10 MB.
 2. Place it in a writable directory, for example D:/MemWise/. If the directory is read-only, the program reports that settings and learning data cannot be persisted.
 3. Run it with administrator rights. System-level operations such as standby purging, dirty-page write-back, file-cache clamping, volume flushing and registry cache clearing require administrator privileges; under standard privileges the program runs, with those capabilities unavailable.
 4. Once the tray icon appears the program is resident. To release memory immediately, select Optimize or use the global hotkey (Ctrl+Shift+M by default), and the program performs one optimization in the current mode (three process rounds while Guard is off, one while Guard is running, and a single system transaction). For continuous maintenance, select Guard.
@@ -81,7 +81,7 @@ Guard mode uses a 1-second pressure controller to decide when reclaim runs, and 
 | **normal**（默认） | 安全日常：不做全局/壳层；Memory 基础与目标事务做 modified/standby，另按勾选清系统缓存；保护前台；目标 50% | 日常使用；首次使用建议自该模式开始 |
 | **deep** | 不打扰：目标事务可含系统壳层（保护前台、跳过 dwm）与 modified/standby，不做全局；保护前台；目标 40% | 内存长期偏紧，希望前台流畅 |
 | **full** | 忙时强压缩：超过触发线执行配对 Reclaim（global→modified→standby，global 失败回退壳层）；主轮后基础覆盖（self/registry 后 modified→standby）；6 秒冷却；可清前台；目标 30%；按勾选 | 内存告急，需要持续压向目标 |
-| **extreme** | 最低内存优先：3 秒冷却、忽略勾选、无游戏模式；目标 20%；每次进入二次确认；可清前台；Combine 强制 | 只在意内存数字、接受卡顿/磁盘抖动的专家用户 |
+| **extreme** | 最低内存优先：3 秒冷却、忽略勾选、无游戏模式；目标 20%；进入时二次确认（可勾选不再弹出）；可清前台；Combine 强制 | 只在意内存数字、接受卡顿/磁盘抖动的专家用户 |
 
 模式由「清理模式」下拉框切换，无需重启，切换即刻生效。手动优化按当前模式执行；内存达到紧急阈值时，程序自动执行一次紧急清理（进程按 full 参数，系统只做 self、modified、standby、registry，不做全局、IO 与 Combine）。normal/deep/full 的游戏模式启用期间，磁盘类系统操作、全局/壳层事务与 Combine 跳过，游戏进程树受保护；extreme 不启用游戏模式。表中的目标是模式上限，实际目标取 EFIS 自适应值与上限中的较小值（full/extreme 提前 2 个百分点触发）；目标是压力目标，不是物理硬保证。
 
@@ -92,7 +92,7 @@ The four modes trade intervention depth, foreground disturbance and target usage
 | **normal** (default) | Safe daily: no global/shell pass; Memory base and target transaction use modified/standby, plus selected system caches; protects foreground; target 50% | Everyday use; recommended as the starting mode |
 | **deep** | Unobtrusive: target transaction may include system shell (protects foreground, skips dwm) plus modified/standby, no global pass; protects foreground; target 40% | Tight memory while the foreground stays smooth |
 | **full** | Busy-time strong compression: paired Reclaim above the trigger (global→modified→standby, shell fallback if global fails); base coverage after the main round (self/registry, then modified→standby); 6 s cooldown; may trim foreground; target 30%; honours checkboxes | Memory is tight and needs to stay near the target |
-| **extreme** | Lowest memory first: 3 s cooldown, ignores checkboxes, no Game Mode; target 20%; confirmation on every entry; may trim foreground; Combine forced | Expert users who care only about the number and accept stutter/disk churn |
+| **extreme** | Lowest memory first: 3 s cooldown, ignores checkboxes, no Game Mode; target 20%; confirmation on entry (can be suppressed with "don't show again"); may trim foreground; Combine forced | Expert users who care only about the number and accept stutter/disk churn |
 
 The mode is switched in the Mode dropdown; no restart is needed and the change takes effect immediately. Manual optimization uses the current mode; when memory reaches the emergency threshold the program runs an emergency cleanup (processes use full parameters; system work is limited to self, modified, standby and registry, with no global, IO or Combine). In normal/deep/full, while Game Mode is enabled, disk-class system operations, global/shell transactions and Combine are skipped and the game process tree is protected; extreme never enables Game Mode. The targets in the table are mode caps: the effective target is the lower of the EFIS-adapted value and the cap (full/extreme trigger 2 points early); a target is a pressure goal, not a physical guarantee.
 
@@ -100,7 +100,7 @@ The mode is switched in the Mode dropdown; no restart is needed and the change t
 
 ## 守护模式 · *Guard Mode*
 
-点击「守护」启动，点击「停止」终止。启动后关闭窗口不终止程序，程序驻留托盘，托盘图标指示当前内存占用。
+点击「守护」启动，点击「停止」终止。关闭窗口时默认弹窗选择最小化到托盘或退出（也可在「设置 → 窗口与托盘」固定为直接最小化或退出）；最小化后程序继续驻留托盘，托盘图标指示当前内存占用。
 
 1 秒级压力控制器持续判断回收时机；报告按设定周期（默认 60 秒，10 到 3600 秒；周期长度不受内存波动影响，等于设置值）固定输出 T1/C/B/O 与图表，不等任何清理任务。每个窗口先执行进程主轮，主轮完成后执行基础覆盖（normal/deep 为 self→modified→standby→registry，full/extreme 为 self→registry 后 modified→standby）；此后由 1 秒控制器在满足触发、冷却与静默条件时提交目标事务（单飞，不与主轮/基础并行）：full/extreme 执行配对 Reclaim（global→modified→standby，global 失败回退壳层）；normal/deep 只做 modified/standby（deep 可含壳层），不做全局。目标事务完成后才开始计冷却（full 6 秒、extreme 3 秒、deep 3 秒、normal 30 秒），连续低产会退避（上限 60 秒）；报告前有一段静默期，期间不启动目标事务。
 
@@ -110,7 +110,7 @@ The mode is switched in the Mode dropdown; no restart is needed and the change t
 
 日常无需干预。建议将常用游戏进程名加入「设置 → 游戏模式」，游戏运行期间程序自动降低介入；统计/图表周期、紧急阈值与关窗行为均可配置。机制细节见 [附录 A](docs/appendix.md#a)。
 
-Guard is started with Guard and terminated with Stop. After startup, closing the window does not terminate the program; it sits in the tray, where the icon indicates current memory usage.
+Guard is started with Guard and terminated with Stop. By default, closing the window prompts you to minimize to the tray or exit (this can be fixed to minimize or exit under Settings, Window and Tray); once minimized the program stays in the tray, where the icon indicates current memory usage.
 
 A 1-second pressure controller decides when reclaim runs; T1/C/B/O and the chart are emitted on the configured fixed report cycle (60 s by default, 10 to 3600 s; the cycle length is unaffected by memory fluctuations and equals the setting), without waiting for any cleanup job. Each window first runs the process main round and, once it completes, base coverage (normal/deep: self→modified→standby→registry; full/extreme: self→registry, then modified→standby); afterwards the 1-second controller submits a target transaction single-flight, never overlapping main or base, when trigger, cooldown and quiet conditions are met: full/extreme run the paired Reclaim (global→modified→standby, shell fallback if global fails); normal/deep run modified/standby only (deep may include the shell) and no global. The target cooldown starts at completion (full 6 s, extreme 3 s, deep 3 s, normal 30 s), with a low-yield backoff up to 60 s; a quiet period before each report suppresses target starts.
 
@@ -124,13 +124,13 @@ No routine intervention is required. Adding frequently used game process names u
 
 ## 清理范围与保护边界 · *Scope and Protections*
 
-执行范围：normal/deep 的进程主轮回收用户后台闲置页（L3 深度聚合按模式触发）；主轮完成后执行基础覆盖，normal/deep 依次做自身工作集、修改页写回、待机页回收与注册表缓存，full/extreme 依次做自身、注册表缓存、修改页写回与待机页回收；之后由 1 秒压力控制器按触发、冷却与静默条件提交目标事务：full/extreme 执行“全局工作集回收→（失败回退壳层）→修改页写回→待机页回收”，normal/deep 只做修改页写回与待机页回收，deep 可在修改页之前逐进程清系统壳层（保护前台、跳过 dwm），normal/deep 不做全局。full/extreme 的全局与壳层仅在 `ws` 与 `modified` 同时授权时执行；extreme 强制全部操作。IO（volume→filecache）与 Combine 是辅助 lane：Combine 只在 full/extreme 执行（full 遵守 `combine_enabled`，extreme 强制），二者不计入 `cycle_freed`，只进入 O 行与净下降。
+执行范围：normal/deep 的进程主轮回收用户后台闲置页（L3 深度聚合按模式触发）；主轮完成后执行基础覆盖，normal/deep 依次做自身工作集、修改页写回、待机页回收与注册表缓存，full/extreme 依次做自身、注册表缓存、修改页写回与待机页回收；之后由 1 秒压力控制器按触发、冷却与静默条件提交目标事务：full/extreme 执行“全局工作集回收→（失败回退壳层）→修改页写回→待机页回收”，normal/deep 只做修改页写回与待机页回收，deep 可在修改页之前逐进程清系统壳层（保护前台、跳过 dwm），normal/deep 不做全局。full/extreme 的全局与壳层仅在 `ws` 与 `modified` 同时授权时执行；extreme 强制全部操作。基础覆盖中的自身工作集属于系统操作：至少勾选 modified、standby、volume、filecache、registry 之一才执行（extreme 恒执行），仅勾选 ws 时不执行。IO（volume→filecache）与 Combine 是辅助 lane：Combine 只在 full/extreme 执行（full 遵守 `combine_enabled`，extreme 强制），二者不计入 `cycle_freed`，只进入 O 行与净下降。
 
 明确不执行：终止进程、挂起线程、注入代码、修改系统设置或注册表策略、安装驱动、注册系统服务。
 
 保护范围：normal/deep 在进程清理中保护硬关键系统进程、系统支持组件、服务宿主、系统压缩池、排除列表、游戏进程树与自身；deep 的目标壳层额外保护前台 PID 树，只逐进程清壳层（跳过 dwm 与前台）。full/extreme 的全局回收会清系统核心、自身与前台（full 遵守勾选、跳过游戏并遵守 `combine_enabled`；extreme 忽略勾选、不启用游戏模式），仅建议在明确知情后使用。normal/deep 的系统层 self 操作会单独回收本程序工作集。
 
-Scope: normal/deep reclaim user-background idle pages in the process main round (L3 deep aggregation triggers by mode). After the main round, base coverage runs: normal/deep run self working set, modified-page write-back, standby purge and registry cache clearing; full/extreme run self, registry cache, modified-page write-back and standby purge. Afterwards the 1-second pressure controller submits a target transaction when trigger, cooldown and quiet conditions are met: full/extreme run global working-set reclaim → (shell fallback on failure) → modified-page write-back → standby purge; normal/deep run modified-page write-back and standby purge only, with deep allowed to trim the system shell per process before modified pages (protecting the foreground and skipping dwm), and no global. Global and shell operations run only when both `ws` and `modified` are authorised; extreme forces all operations. IO (volume→filecache) and Combine are auxiliary lanes: Combine runs only in full/extreme (full honours `combine_enabled`, extreme forces it); neither counts toward `cycle_freed`, and both appear only in O and the net drop.
+Scope: normal/deep reclaim user-background idle pages in the process main round (L3 deep aggregation triggers by mode). After the main round, base coverage runs: normal/deep run self working set, modified-page write-back, standby purge and registry cache clearing; full/extreme run self, registry cache, modified-page write-back and standby purge. Afterwards the 1-second pressure controller submits a target transaction when trigger, cooldown and quiet conditions are met: full/extreme run global working-set reclaim → (shell fallback on failure) → modified-page write-back → standby purge; normal/deep run modified-page write-back and standby purge only, with deep allowed to trim the system shell per process before modified pages (protecting the foreground and skipping dwm), and no global. Global and shell operations run only when both `ws` and `modified` are authorised; extreme forces all operations. Base-coverage self is a system operation: it runs only when at least one of modified, standby, volume, filecache or registry is authorised (extreme always runs it); selecting only `ws` skips self. IO (volume→filecache) and Combine are auxiliary lanes: Combine runs only in full/extreme (full honours `combine_enabled`, extreme forces it); neither counts toward `cycle_freed`, and both appear only in O and the net drop.
 
 Explicitly excluded: terminating processes, suspending threads, injecting code, modifying system settings or registry policy, installing drivers, and registering a system service.
 
@@ -150,7 +150,7 @@ Protected scope: normal/deep protect hard-critical system processes, system supp
 
 底部为日志与图表。日志区显示最近事件，组内完整显示，组间按 7 行规则决定是否清旧内容；图表区每轮一根柱，柱高为该轮释放量，折线为效率评分，悬停可查看该轮数值与主导因素（未闭合窗口显示待定、不计算效率，游戏窗口不计算效率），图表下方为平均释放、峰值释放与平均效率。
 
-进程排行窗口列出当前进程的内存占用、CPU 用量与学习状态，支持排序，打开期间每 10 秒自动刷新；右键可为指定进程设置工作集上限。学习日志窗口提供更细的画像数据：样本量、可信度、收益比、偏差、趋势、泄漏标记、清理次数与试探成败。设置面板分为十二栏：语言、显示、启动、窗口与托盘、清理、游戏模式、守护、日志、更新、重置、配置传输、全局热键。其中日志栏提供「打开日志文件」与「打开数据目录」两个排障入口，反馈问题时可直接定位文件，无需手工查找路径。
+进程排行窗口列出当前进程的内存占用、CPU 用量与学习状态，支持排序，打开期间每 10 秒自动刷新；右键可为指定进程设置工作集上限。学习日志窗口提供更细的画像数据：样本量、可信度、收益比、偏差、趋势、泄漏标记、清理次数与试探成败。设置面板分为十二栏：语言、显示、启动、窗口与托盘、清理、游戏模式、守护、日志、更新、全局热键、重置、配置传输。其中日志栏提供「打开日志文件」与「打开数据目录」两个排障入口，反馈问题时可直接定位文件，无需手工查找路径。
 
 The main window comprises four regions.
 
@@ -162,7 +162,7 @@ Next, mode and statistics: the cleaning-mode selector on the left, and on the ri
 
 At the bottom, logging and charting. The log area displays recent events, each group in full, with a seven-line rule deciding whether older content is cleared between groups. The chart draws one bar per cycle, its height being that cycle's release, and a line for the efficiency score; hovering reveals the values and dominant factors for that round (an unclosed window shows pending and carries no efficiency score; a game window carries no efficiency score), with average release, peak release and average efficiency below.
 
-The Process Ranking window lists current processes with memory usage, CPU usage and learning state, supports sorting and refreshes every 10 seconds while open; right-clicking sets a working-set cap for the selected process. The Learning Log window provides more detailed profile data: sample count, confidence, benefit ratio, deviation, trend, leak flag, trim count and probe outcomes. Settings comprises twelve sections: Language, Display, Startup, Window and Tray, Cleaning, Game Mode, Guard, Logging, Update, Reset, Config Transfer, and Global Hotkeys. The Logging section also offers "Open log file" and "Open data folder" so you can reach these files directly when reporting a problem.
+The Process Ranking window lists current processes with memory usage, CPU usage and learning state, supports sorting and refreshes every 10 seconds while open; right-clicking sets a working-set cap for the selected process. The Learning Log window provides more detailed profile data: sample count, confidence, benefit ratio, deviation, trend, leak flag, trim count and probe outcomes. Settings comprises twelve sections: Language, Display, Startup, Window and Tray, Cleaning, Game Mode, Guard, Logging, Update, Global Hotkeys, Reset, and Config Transfer. The Logging section also offers "Open log file" and "Open data folder" so you can reach these files directly when reporting a problem.
 
 ---
 
@@ -356,9 +356,9 @@ The configuration file is config/config.yaml. It is read at startup, so manual e
 
 ## 系统要求 · *System Requirements*
 
-Windows 10 20H1 及以上或 Windows 11，64 位。管理员权限用于系统级操作；标准权限下程序可用，但这些操作不可用。程序所在目录需要可写。单文件 exe 约 9.9 MB，零第三方依赖，不需要安装运行库。
+Windows 10 20H1 及以上或 Windows 11，64 位。管理员权限用于系统级操作；标准权限下程序可用，但这些操作不可用。程序所在目录需要可写。单文件 exe 约 10 MB，零第三方依赖，不需要安装运行库。
 
-Windows 10 20H1 or later, or Windows 11, 64-bit. Administrator rights are needed for system-level operations; without them MemWise runs and those operations stay unavailable. The program folder must be writable. The single executable is about 9.9 MB with no third-party dependencies and no runtime to install.
+Windows 10 20H1 or later, or Windows 11, 64-bit. Administrator rights are needed for system-level operations; without them MemWise runs and those operations stay unavailable. The program folder must be writable. The single executable is about 10 MB with no third-party dependencies and no runtime to install.
 
 ---
 
@@ -379,7 +379,7 @@ Logs and learning data live in the data folder next to the program, and settings
 技术细节单独成文，点开即可查看：
 
 - [附录 A：机制细节](docs/appendix.md#a)：执行顺序、守护节奏、窗口闭合、日志字段、界面实现口径
-- [附录 B：决策与自适应](docs/appendix.md#b)：认知引擎、EFIS 参数表、效率评分
+- [附录 B：决策与自适应](docs/appendix.md#b)：判定与学习、EFIS 参数表、效率评分
 - [附录 C：文件结构](docs/appendix.md#c)
 - [附录 D：构建与自检](docs/appendix.md#d)
 - [日志规范](docs/log-schema.md)：T1 / C / B / O / S / R / L / P 字段与原因码
@@ -388,7 +388,7 @@ Logs and learning data live in the data folder next to the program, and settings
 The technical detail lives in a separate file:
 
 - [Appendix A: How It Works Internally](docs/appendix.md#a): execution order, guard rhythm, window closure, log fields, interface internals
-- [Appendix B: Decision Making and Adaptation](docs/appendix.md#b): cognitive engine, EFIS parameters, efficiency scoring
+- [Appendix B: Decision Making and Adaptation](docs/appendix.md#b): decision making and learning, EFIS parameters, efficiency scoring
 - [Appendix C: File Structure](docs/appendix.md#c)
 - [Appendix D: Building and Self-Check](docs/appendix.md#d)
 - [Log schema](docs/log-schema.md): T1 / C / B / O / S / R / L / P fields and reason codes

@@ -1,6 +1,6 @@
 # 附录 · *Appendices*
 
-> 适用版本：**6.0.065**（6.0 系列累计 65 条；当前本地构建 6.0.065.beta，尚未发布）。
+> 适用版本：**6.0.065**（6.0 系列累计 65 条，含上一轮待发 3 条；当前本地构建 6.0.065.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 本文件是 README 的技术附录，四个部分各自独立；从 README 里的链接可以直接跳到对应小节。
 
@@ -19,7 +19,7 @@ This file holds the technical appendices for the README. Each part stands alone,
 
 - **窗口起点**：读取当前模式与操作、抓取快照、同步游戏状态并检查紧急条件；提交进程主轮；提交 IO lane（volume→filecache，已授权且非游戏）；提交 Combine lane（仅 full/extreme、非游戏且通过节流）。主轮完成后立即提交基础覆盖。
 - **进程主轮（process lane）**：L2 判定/试探/清理 → L3 深度聚合（normal 按 `layer3_agg_gate` 与压力触发；deep、full、extreme 每轮执行；`ws` 未授权时进程域零动作，extreme 恒授权）→ full/extreme 回弹二轮（最多 40 个候选）。只做进程，不做系统操作。
-- **基础覆盖（main 后）**：normal/deep 在 Memory lane 依次执行 self→modified→standby（全量失败回退低优先）→registry；full/extreme 先在 Memory lane 执行 self→registry，再在 reclaim lane 执行 modified→standby（失败回退低优先）。游戏模式下只做 self→低优先待机页→registry。
+- **基础覆盖（main 后）**：normal/deep 在 Memory lane 依次执行 self→modified→standby（全量失败回退低优先）→registry；full/extreme 先在 Memory lane 执行 self→registry，再在 reclaim lane 执行 modified→standby（失败回退低优先）。游戏模式下只做 self→低优先待机页→registry。self 属系统操作：至少授权 modified/standby/volume/filecache/registry 之一才执行（extreme 恒执行）；仅授权 ws 时跳过 self。
 - **目标事务（主轮与基础均无挂起后，由 1 秒控制器单飞提交）**：full/extreme 在 reclaim lane 执行 global（`ws` 与 `modified` 同时授权）→失败回退壳层→modified→standby；normal/deep 在 memory lane 执行 modified→standby，deep 可在 modified 前逐进程清壳层（`ws` 与 `modified` 同时授权、距上次壳层完成 ≥5 秒、保护前台、跳过 dwm）。normal/deep 不执行 global。提交时置 target 在途标记、回调结束后清除；完成后记录完成时点并计算冷却与低产退避；报告前静默期、游戏、手动优化与鼠标拖拽期间不提交。
 - **辅助 lane**：IO（volume→filecache）与 Combine 不持 Memory Gate、不计入 `cycle_freed`；Combine 仅 full/extreme（full 遵守 `combine_enabled`，extreme 强制），按模式最小间隔与无收益/慢调用退避；二者记录进入 O 行，并通过可用内存变化反映在 `netMB`。
 - **紧急清理**：见「游戏与紧急」。
@@ -106,26 +106,26 @@ The statistics cycle length is always the configured value (60 s by default; T1/
 ### 手动优化
 
 - 通道：未运行守护时，主界面「优化」与热键执行三轮进程清理（轮间 2 秒，每轮重新抓快照）后接一次系统事务；守护运行中执行一轮进程清理后接一次系统事务；CLI `optimize` 执行一轮进程清理后接一次系统事务。
-- 互斥与调度：手动开始即暂停守护调度、报告与目标提交，等待全部 lane 空闲后独占 Memory Gate；`_manual_run` 跳过保守门（前台冷却、连续确认、锚点、回弹）但保留实时安全门（CPU/IO、游戏、硬保护）；结束后守护开启新窗口。守护运行中检测到游戏时，GUI 跳过手动优化。
+- 互斥与调度：手动开始即暂停守护调度、报告与目标提交，等待全部 lane 空闲后独占 Memory Gate；`_manual_run` 跳过保守门（前台冷却、连续确认、锚点、回弹）；游戏与硬保护始终保留，CPU/IO 实时门在 normal/deep 保留、full/extreme 按模式不设；结束后守护开启新窗口。守护运行中检测到游戏时，GUI 跳过手动优化。
 - 系统事务（`ops.manual_round`，只执行一次）：normal/deep 为 Memory 基础（self→modified→standby→registry）加 IO（volume→filecache）；full/extreme 为 Memory 基础（self→registry）、Reclaim 事务（global→失败回退壳层→modified→standby）、IO 与 Combine（仅 full/extreme，遵守 `combine_enabled`/extreme 强制）。游戏期间跳过 Reclaim、IO、Combine 与 modified/全量 standby，Memory 基础只做 self、低优先待机页与 registry。
 - 结果独立：手动结果以 `opt_done` 事件返回（模式、释放、净下降、前后占用百分比、进程/试探列表），不写入周期账本，不计入 T1/C/B/O 的 `cycle_freed`；结束后重置 `_prev_stats`，若守护在运行则开启新窗口，避免把手动释放算进下一周期。
 
 ### Manual optimization
 
 - Paths: with Guard off, Optimize and the global hotkey run three process rounds (2 seconds apart, re-snapshotting each round) followed by one system transaction; with Guard running they run one process round followed by one system transaction; the CLI `optimize` runs one process round followed by one system transaction.
-- Exclusion and scheduling: manual work immediately pauses guard scheduling, reporting and target submission, waits for all lanes to drain and then holds the Memory Gate exclusively; `_manual_run` bypasses conservative gates (foreground cooldown, consecutive confirmation, anchors, rebound) while keeping real-time safety gates (CPU/IO, games, hard protections); Guard, if running, starts a new window afterwards. The GUI skips manual optimization while Guard is running and a game is detected.
+- Exclusion and scheduling: manual work immediately pauses guard scheduling, reporting and target submission, waits for all lanes to drain and then holds the Memory Gate exclusively; `_manual_run` bypasses conservative gates (foreground cooldown, consecutive confirmation, anchors, rebound) while keeping game and hard protections; the CPU/IO real-time gates still apply in normal/deep but are not applied in full/extreme, matching their guard behaviour; Guard, if running, starts a new window afterwards. The GUI skips manual optimization while Guard is running and a game is detected.
 - System transaction (`ops.manual_round`, executed once): normal/deep run the Memory base (self→modified→standby→registry) plus IO (volume→filecache); full/extreme run the Memory base (self→registry), a Reclaim transaction (global→shell fallback on failure→modified→standby), IO and Combine (full/extreme only, honouring `combine_enabled` and forced in extreme). During a game, Reclaim, IO, Combine, modified and full standby are skipped and the Memory base runs only self, low-priority standby purge and registry cache.
 - Independent results: manual results are returned through the `opt_done` event (mode, release, net drop, before/after usage, process/probe lists); they enter neither the cycle ledger nor the `cycle_freed` of T1/C/B/O, and `_prev_stats` is reset afterwards (with Guard running, a new window starts) so manual release is not counted in the next cycle.
 
 ### 内存优先级
 
 - 每轮进程清理（L2）为符合条件且不在前台或保护名单中的进程设置内存提示：normal/deep 设置 `MemoryPriority=1`（VERY_LOW）并附加 EcoQoS；full/extreme 只设 `MemoryPriority=1`，同时撤销此前施加的 EcoQoS。条件：θ ≥ 0.3（full/extreme）或 0.5（normal/deep），且工作集 ≥ 50MB（full/extreme）或 100MB（normal/deep；均按内存规模缩放）。
-- 设置前读取当前 MemoryPriority 原值；条件不再满足、进入游戏/前台、纳入保护名单或进程退出时恢复读取到的原值（通常 5=NORMAL）；已退出 PID 只清簿记。`set_memory_priority` 只接受 1..5（1=VERY_LOW … 5=NORMAL），0 与 6 会被拒绝；设置后回读校验，失败不写缓存。K32 官方通道优先，失败回退 Nt 类 42（保留一次性语义）。
+- 设置前读取当前 MemoryPriority 原值；条件不再满足、进入游戏/前台或纳入保护名单时恢复读取到的原值（通常 5=NORMAL）；进程退出时只清簿记。`set_memory_priority` 只接受 1..5（1=VERY_LOW … 5=NORMAL），0 与 6 会被拒绝；设置后回读校验，失败不写缓存。K32 官方通道优先，失败回退 Nt 类 42（保留一次性语义）。
 
 ### Memory priority
 
 - Each L2 process round sets memory hints for qualifying processes that are neither foreground nor protected: normal/deep set `MemoryPriority=1` (VERY_LOW) and add EcoQoS; full/extreme set `MemoryPriority=1` only and clear any EcoQoS previously applied. Qualification: θ ≥ 0.3 (full/extreme) or 0.5 (normal/deep), and working set ≥ 50MB (full/extreme) or 100MB (normal/deep; both scaled by machine memory).
-- The current MemoryPriority is read before lowering; the original value (normally 5=NORMAL) is restored when the condition no longer holds, on entering a game or the foreground, on entering a protection list or when the process exits; exited PIDs are dropped from bookkeeping. `set_memory_priority` accepts only 1..5 (1=VERY_LOW … 5=NORMAL) and rejects 0 and 6; it verifies the value by reading it back and does not cache a failure. The K32 channel is preferred, falling back to Nt class 42 (keeping its one-shot semantics).
+- The current MemoryPriority is read before lowering; the original value (normally 5=NORMAL) is restored when the condition no longer holds, on entering a game or the foreground, or on entering a protection list; exited PIDs are dropped from bookkeeping. `set_memory_priority` accepts only 1..5 (1=VERY_LOW … 5=NORMAL) and rejects 0 and 6; it verifies the value by reading it back and does not cache a failure. The K32 channel is preferred, falling back to Nt class 42 (keeping its one-shot semantics).
 
 ### 日志字段
 
@@ -159,7 +159,7 @@ Block reasons use short codes: core for system-critical processes, dir for insuf
 
 ### 界面实现口径
 
-日志区每条消息固定占一个图标位，图标统一使用程序自绘的默认图标，正文原样保留。面板按组写入：组内完整显示，组与组之间按 7 行判定，新组放不下就先清旧内容，因此只显示最近一组。
+日志区每条消息固定占一个图标位，图标统一使用程序自绘的默认图标，正文原样保留。面板按组写入：组内完整显示，组与组之间按 7 行判定，新组放不下就先清旧内容，因此最近一组总是完整显示。
 
 进程排行打开时即时采集一次，之后每 10 秒刷新；守护运行中直接复用守护线程的快照，不产生额外采样开销。图表、汇总与统计栏读取同一份窗口账本与 ERIS 结果：未闭合窗口按 pending 标记、不计算效率，游戏窗口不计算效率；效率只在闭合且非游戏的窗口产生。
 
@@ -167,7 +167,7 @@ Block reasons use short codes: core for system-critical processes, dir for insuf
 
 ### Interface internals
 
-Every log line reserves one icon slot; icons always use the program-drawn default icon and the text is kept as written. The panel writes in groups: a group appears in full, while the space between groups follows a seven-line rule, so a new group clears the old content first, which is why it shows only the most recent group.
+Every log line reserves one icon slot; icons always use the program-drawn default icon and the text is kept as written. The panel writes in groups: a group appears in full, while the space between groups follows a seven-line rule; if the new group does not fit, older content is cleared first, so the most recent group is always shown in full.
 
 Process Ranking samples once on open and refreshes every 10 seconds; while Guard runs it reuses the daemon snapshots and adds no sampling cost. The chart, summary and statistics row read the same window ledger and ERIS results: unclosed windows are marked pending and compute no efficiency, game windows compute no efficiency, and efficiency exists only for closed, non-game windows.
 
@@ -260,7 +260,7 @@ Diagnosis evidence:
 
 每种清理模式各有一套标尺与自校准数据（同一维度在各模式间的口径与量级差异很大，例如「优化代价」与「优化量」在四种模式里并不在同一水平），校准数据按模式分别积累、互不污染。
 
-**自标定基线（冻结后不再漂移）**：每台机器、每种清理模式在跳过前 200 轮预热后，再积累 300 轮标定窗口，用**自己的分位**建立基线并**冻结**——因此同一个表现**永远得到同一个分数**，读数不随使用时段或当天做什么而变。标定期间基线先以出厂种子起步，随窗口实测逐步混合收敛（标定窗口前 30 轮仍用种子，30 到 150 轮线性掺入实测分位，150 轮后完全使用窗口实测），冻结瞬间不跳变。基线存放在 `memwise_eris_calib.json`（schema v6）：不随配置包导出（机器相关）、恢复默认时清除；删除该文件即重新自标定；旧版校准文件会先备份为 `.bak` 后忽略并重建。**长期偏离自检**：冻结时记录窗口总分中位对应的期望读数，之后近 200 轮总分中位与期望值相差超过 15 个百分点（说明基线不再描述这台机器）时，自动重标一次并在日志诊断行留痕。**四种清理模式彼此独立**：各自持有冻结基线、参与合成的维度、平滑窗口与上一轮判定基线——切换模式不会把上一模式的数值带进新模式，也不会破坏另一个模式已积累的窗口（切换后的第一轮只提示「分析中」，从下一轮起用新模式自己的数据比较）。平滑窗口文件为 `memwise_eris_ewma.json`（schema v9）；旧版文件先备份为 `.vN.bak` 后忽略重建。
+**自标定基线（冻结后不再漂移）**：每台机器、每种清理模式在跳过前 200 轮预热后，再积累 300 轮标定窗口，用**自己的分位**建立基线并**冻结**——因此同一个表现**永远得到同一个分数**，读数不随使用时段或当天做什么而变。标定期间基线先以出厂种子起步，随窗口实测逐步混合收敛（标定窗口前 30 轮仍用种子，30 到 150 轮线性掺入实测分位，150 轮后完全使用窗口实测），冻结瞬间不跳变。基线存放在 `memwise_eris_calib.json`（schema v6）：不随配置包导出（机器相关）、恢复默认时清除；删除该文件即重新自标定；旧版校准文件会先备份为 `.vN.bak`（无版本号时为 `.old.bak`）后忽略并重建。**长期偏离自检**：冻结时记录窗口总分中位对应的期望读数，之后近 200 轮总分中位与期望值相差超过 15 个百分点（说明基线不再描述这台机器）时，自动重标一次并在日志诊断行留痕。**四种清理模式彼此独立**：各自持有冻结基线、参与合成的维度、平滑窗口与上一轮判定基线——切换模式不会把上一模式的数值带进新模式，也不会破坏另一个模式已积累的窗口（切换后的第一轮只提示「分析中」，从下一轮起用新模式自己的数据比较）。平滑窗口文件为 `memwise_eris_ewma.json`（schema v9）；旧版文件先备份为 `.vN.bak` 后忽略重建。
 
 未闭合窗口与游戏窗口不计算效率，也不进入标定或平滑；它们的完成量计入后续窗口。闭合窗口的 ERIS 结果同时写入 C 行与图表；C 行在未闭合时把效率总分与 K 记为 0、五维分/原始值/有效维/校准样本记为 `-`。
 
@@ -272,7 +272,7 @@ The efficiency score spans five dimensions, each scored 0–140: **net optimizat
 
 Each cleaning mode has its own baseline and calibration data (the same dimension's scale differs markedly between modes — optimization cost and optimization volume are not on the same level across the four modes), so calibration accumulates per mode without cross-contamination.
 
-Self-calibrated baseline (frozen, no drift) — after skipping the first 200 warm-up rounds, each mode accumulates a 300-round calibration window and builds its baseline from **this machine's own measured quantiles**, then freezes it: the same behaviour **always** scores the same, unaffected by time of day or by what else you were doing. During calibration the baseline starts from factory seeds and blends in the window's measured quantiles (seeds only for the calibration window's first 30 rounds, linear blending from 30 to 150 rounds, and pure window measurements after 150), so there is no jump at freeze time. The baseline lives in `memwise_eris_calib.json` (schema v6): excluded from config packages (machine-specific) and cleared by factory reset — deleting that file triggers a fresh self-calibration; an old calibration file is backed up as `.bak` and ignored for a rebuild. **Drift check**: at freeze time the program records the expected reading for the window's median total score; if the median of the last 200 rounds deviates from that value by more than 15 points (the baseline no longer describes this machine), it re-calibrates once and records it in the diagnostic log line. **The four cleaning modes are independent**: each keeps its own frozen baseline, participating dimensions, smoothing window and previous-round baseline; switching modes never pulls one mode's values into another, and never discards what another mode has accumulated (the first cycle after a switch only reports 'analysing', and comparisons resume from the next cycle). The smoothing window file is `memwise_eris_ewma.json` (schema v9); an old file is backed up as `.vN.bak` and ignored for a rebuild.
+Self-calibrated baseline (frozen, no drift) — after skipping the first 200 warm-up rounds, each mode accumulates a 300-round calibration window and builds its baseline from **this machine's own measured quantiles**, then freezes it: the same behaviour **always** scores the same, unaffected by time of day or by what else you were doing. During calibration the baseline starts from factory seeds and blends in the window's measured quantiles (seeds only for the calibration window's first 30 rounds, linear blending from 30 to 150 rounds, and pure window measurements after 150), so there is no jump at freeze time. The baseline lives in `memwise_eris_calib.json` (schema v6): excluded from config packages (machine-specific) and cleared by factory reset — deleting that file triggers a fresh self-calibration; an old calibration file is backed up as `.vN.bak` (or `.old.bak` when unversioned) and ignored for a rebuild. **Drift check**: at freeze time the program records the expected reading for the window's median total score; if the median of the last 200 rounds deviates from that value by more than 15 points (the baseline no longer describes this machine), it re-calibrates once and records it in the diagnostic log line. **The four cleaning modes are independent**: each keeps its own frozen baseline, participating dimensions, smoothing window and previous-round baseline; switching modes never pulls one mode's values into another, and never discards what another mode has accumulated (the first cycle after a switch only reports 'analysing', and comparisons resume from the next cycle). The smoothing window file is `memwise_eris_ewma.json` (schema v9); an old file is backed up as `.vN.bak` and ignored for a rebuild.
 
 Unclosed windows and game windows compute no efficiency and feed neither calibration nor smoothing; their completed work counts in a later window. Closed windows write their ERIS result to the C line and the chart; on an unclosed window the C line records efficiency total and K as 0 and the five scores/raws/valid dimensions/calibration samples as `-`.
 
