@@ -16,7 +16,7 @@
   "build_tool": "PyInstaller 6.21.0",
   "url": "https://github.com/fuguangbeta/MemWise/releases/tag/v5.10.154",
   "asset_verified": "GitHub API size 10,428,356 + digest sha256:eca21a9e…568da86 与本地一致；body 275 字符 / 1 条；tag 指向 7622ca5",
-  "old_assets": "旧 63 个 release（含 v5.10.153 资产 10,418,924 B）未替换、未重启；仅新增 v5.10.154 release",
+  "old_assets": "旧资产核验：历史档案 39 行中 38 现存（v4.6.020 已撤）、24 个未登记（21 有 exe、3 无 exe），38+24=62 闭合；本次发布前旧 63 个 release（含 v5.10.153）与旧 tag 未动，仅新增 v5.10.154（release 487549579），24 个未登记闭合；v5.10.153 资产 10,418,924 B / tag db4e528 原样保留。",
   "smoke": "5.10.154 热补丁：启动正常；5 次任务栏最小化→恢复 alpha 0→255、位置恢复 750,450；关闭到托盘后托盘恢复成功；回归 1065",
   "entry_rule": "行为变更计条（2026-12-10 用户确认）；5.10.154 热补丁 1 条，系列累计 78 条",
   "series_rule": "5.10 系列补丁延续：第三位=系列累计 76+78=154 条",
