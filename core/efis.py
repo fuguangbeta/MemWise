@@ -68,10 +68,10 @@ MODE_DEFAULTS = {
         "cooloff_base": 180, "learning_rate": 0.70,
     },
     # Extreme 独立组：状态/调参桶完全独立；在安全边界内放开响应与活跃门。
-    # target 20 由 ModePolicy 固定，保持 best-effort；EFIS 不再改目标。
+    # target 20 由 ModePolicy 固定，保持 best-effort；extreme 的 main/gap 都走 full 守卫，
+    # pid/cpu_gate/io_gate 在 extreme 无消费方，故不在白名单、也不设模式初值。
     "extreme": {
-        "cooloff_base": 60, "learning_rate": 0.85, "pid_kp": 0.90, "pid_kd": 0.15,
-        "cpu_gate": 4.0, "io_gate": 2.0,
+        "cooloff_base": 60, "learning_rate": 0.85,
     },
 }
 
@@ -84,7 +84,8 @@ MODE_TUNE_WHITELIST = {
     "normal": list(PARAMS.keys()),
     "deep": [k for k in PARAMS if k not in ("layer3_agg_gate", "anchor_margin")],
     "full": [k for k in PARAMS if k not in ("layer3_agg_gate", "anchor_margin", "deepen_theta")],
-    "extreme": [k for k in PARAMS if k not in ("layer3_agg_gate", "anchor_margin", "deepen_theta")],
+    # extreme：main/gap 均走 full 守卫，L3 门/锚点/深清/PID/CPU/IO 门无消费方；只调 3 项有消费参数。
+    "extreme": [k for k in PARAMS if k in ("cooloff_base", "learning_rate", "composite_kalman_w")],
 }
 
 
@@ -243,6 +244,16 @@ class EfisController:
                 self.current_mode = "normal"
             self._cycle = efis.get("cycle_count", 0)
             self._adjust_log = efis.get("adjust_log", [])[-50:]
+            # 非白名单参数在本模式无消费方：加载时归一为 PARAMS 默认，防旧状态残留伪调参值。
+            for _m, g in self.mode_params.items():
+                _allow = set(MODE_TUNE_WHITELIST.get(_m, []))
+                _p = g.get("params", {})
+                for _k in list(_p.keys()):
+                    if _k not in _allow and _k in PARAMS:
+                        _p[_k] = PARAMS[_k]["default"]
+                        _syms = g.get("symptoms", {})
+                        _syms.pop(_k + "+", None)
+                        _syms.pop(_k + "-", None)
             # 顶格症状清洗（逐模式组）
             for _m, g in self.mode_params.items():
                 syms = g.get("symptoms", {})

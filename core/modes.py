@@ -20,13 +20,14 @@ class ModePolicy:
     shell_interval_s: float    # 壳层逐进程清理的最小间隔（仅 deep/回退）
     drag_guard: bool           # 鼠标左键拖拽时跳过目标提交（不是 idle）
     ignore_operations: bool = False  # extreme 忽略 clean_operations 勾选
+    target_b_first: bool = False     # extreme：目标未达时不因“完成后仍高于目标”退避（B 优先）
 
 
 MODE_POLICIES = {
-    "normal":  ModePolicy("normal",  50.0, 0.0, 30.0, 5.0, False, False, True,  0.0, True, False),
-    "deep":    ModePolicy("deep",    40.0, 0.0, 3.0,  4.0, False, True,  True,  5.0, True, False),
-    "full":    ModePolicy("full",    30.0, 2.0, 6.0,  3.0, True,  True,  False, 2.0, True, False),
-    "extreme": ModePolicy("extreme", 20.0, 2.0, 3.0,  2.0, True,  True,  False, 1.0, True, True),
+    "normal":  ModePolicy("normal",  50.0, 0.0, 30.0, 5.0, False, False, True,  0.0, True, False, False),
+    "deep":    ModePolicy("deep",    40.0, 0.0, 3.0,  4.0, False, True,  True,  5.0, True, False, False),
+    "full":    ModePolicy("full",    30.0, 2.0, 6.0,  3.0, True,  True,  False, 2.0, True, False, False),
+    "extreme": ModePolicy("extreme", 20.0, 2.0, 3.0,  2.0, True,  True,  False, 1.0, True, True,  True),
 }
 
 

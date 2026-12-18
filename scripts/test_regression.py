@@ -787,15 +787,20 @@ check("模式目标/卡尔曼初值单一来源（normal50/deep40/full30/extreme
       and [get_policy(m).kalman_r for m in ("normal", "deep", "full", "extreme")] == [5.0, 4.0, 3.0, 2.0]
       and effective_target("full", 35) == 30 and effective_target("extreme", 35) == 20
       and all(get_policy(m).target == get_policy(m).target for m in ("normal", "deep", "full", "extreme")))
-check("白名单仅含消费参数：normal10 / deep8 / full7 / extreme7；无 target/kalman",
+check("白名单仅含消费参数：normal10 / deep8 / full7 / extreme3；无 target/kalman/pid/门",
       MODE_TUNE_WHITELIST["normal"] == list(PARAMS.keys())
       and len(MODE_TUNE_WHITELIST["normal"]) == 10
       and len(MODE_TUNE_WHITELIST["deep"]) == 8 and len(MODE_TUNE_WHITELIST["full"]) == 7
-      and MODE_TUNE_WHITELIST["extreme"] == MODE_TUNE_WHITELIST["full"]
+      and MODE_TUNE_WHITELIST["extreme"] == ["cooloff_base", "learning_rate", "composite_kalman_w"]
       and "target_usage" not in MODE_TUNE_WHITELIST["normal"]
       and "kalman_r" not in MODE_TUNE_WHITELIST["full"]
       and "layer3_agg_gate" not in MODE_TUNE_WHITELIST["deep"]
-      and "anchor_margin" not in MODE_TUNE_WHITELIST["deep"] and "deepen_theta" not in MODE_TUNE_WHITELIST["full"])
+      and "anchor_margin" not in MODE_TUNE_WHITELIST["deep"] and "deepen_theta" not in MODE_TUNE_WHITELIST["full"]
+      and "pid_kp" not in MODE_TUNE_WHITELIST["extreme"] and "cpu_gate" not in MODE_TUNE_WHITELIST["extreme"]
+      and "pid_kp" not in MODE_DEFAULTS["extreme"] and "cpu_gate" not in MODE_DEFAULTS["extreme"]
+      and get_policy("extreme").target_b_first is True
+      and not get_policy("normal").target_b_first and not get_policy("deep").target_b_first
+      and not get_policy("full").target_b_first)
 check("EFIS v6：get_params 注入 target/kalman facade；无状态 target",
       STATE_VERSION == 6 and not hasattr(EfisController(state_path=None), "current_scene")
       and EfisController(state_path=None).get_params("normal")["target_usage"] == 50
@@ -870,6 +875,23 @@ check("v6 往返：10 参数/cycle 保留，target/kalman 仍由策略给值",
 check("场景维度已删除:控制器不再持有场景属性",
       not hasattr(_efm25b, "current_scene") and not hasattr(_efm25b, "_scene_stable")
       and not hasattr(_efm25b, "_last_scene"))
+# v6 加载归一：非白名单参数回默认（extreme 的 pid/门无消费方，不保留旧伪调参值）
+_tmpn25 = os.path.join(tempfile.mkdtemp(), "memwise_state.json")
+_tmpn25e = os.path.join(os.path.dirname(_tmpn25), "memwise_efis_state.json")
+with open(_tmpn25e, "w", encoding="utf-8") as f:
+    json.dump({"efis": {"version": 6, "current_mode": "extreme", "cycle_count": 5,
+                        "mode_params": {"extreme": {"params": {"pid_kp": 0.9, "pid_kd": 0.15,
+                                                                   "cpu_gate": 4.0, "io_gate": 2.0,
+                                                                   "cooloff_base": 90.0, "learning_rate": 0.85},
+                                                   "symptoms": {}}, "full": {"params": {"deepen_theta": 0.55, "pid_kp": 0.8}, "symptoms": {}}}}}, f)
+_efn25 = EfisController(_tmpn25)
+check("v6 加载归一：extreme 白名单外 pid/cpu/io 回默认，白名单内 cooloff 保留",
+      _efn25.get_params("extreme")["pid_kp"] == 0.6 and _efn25.get_params("extreme")["cpu_gate"] == 8.0
+      and _efn25.get_params("extreme")["io_gate"] == 4.0
+      and _efn25.get_params("extreme")["cooloff_base"] == 90.0
+      and _efn25.get_params("full")["deepen_theta"] == 0.6
+      and _efn25.get_params("full")["pid_kp"] == 0.8,
+      str(_efn25.get_params("extreme")))
 os.remove(_tmp25e); os.remove(_tmp26e)
 
 # ── 在线权重学习已移除（2026-11-10，测试保留防回潮；投票层 2026-12-10 删除）──
@@ -5222,18 +5244,41 @@ _cde2 = _p63f.cooldown_for("extreme")
 _low_ev = _p63f._low_events
 _p63f.note_target_result("extreme", 200 << 20, now=3002.0, pct=20.0)
 _cde3 = _p63f.cooldown_for("extreme")
-check("K20 结果低产：extreme20 完成后 27/25.5 ⇒ 退避 3→6→…；回到 20 ⇒ 重置",
-      LOW_YIELD_OVER_MARGIN == 1.0 and _cde1 == 3.0 and _cde2 == 6.0 and _cde3 == 3.0
-      and _low_ev == 2, str((_cde1, _cde2, _cde3, _low_ev)))
+check("K20 extreme B 优先：完成后 27/25.5/20 均不因结果超目标退避（冷却 3、低产 0）",
+      LOW_YIELD_OVER_MARGIN == 1.0 and _cde1 == 3.0 and _cde2 == 3.0 and _cde3 == 3.0
+      and _low_ev == 0, str((_cde1, _cde2, _cde3, _low_ev)))
+_p63f.note_target_result("extreme", 10 << 20, now=3003.0, pct=27.0)
+_cdx1 = _p63f.cooldown_for("extreme")
+_p63f.note_target_result("extreme", 0, now=3004.0, pct=27.0)
+_cdx2 = _p63f.cooldown_for("extreme")
+check("K20a extreme 释放不足仍是低产（3→6s）；B 优先不等于取消无收益门槛",
+      _cdx1 == 3.0 and _cdx2 == 6.0 and _p63f._low_events == 2,
+      str((_cdx1, _cdx2, _p63f._low_events)))
 _c63g, _eng63g, _p63g = _mk63("full", 30)
 _p63g.note_target_result("full", 200 << 20, now=4000.0, pct=26.5)
-check("K20b full 目标 30、完成后 26.5 ⇒ 不误判低产",
-      _p63g.cooldown_for("full") == 6.0 and _p63g._low_events == 0)
-_p63g.note_target_result("normal", 200 << 20, now=4001.0, pct=42.6)
-_p63g.note_target_result("deep", 200 << 20, now=4001.0, pct=38.8)
-check("K20c normal/deep 默认目标下不低产（目标 50/40）",
-      _p63g.cooldown_for("normal") == 30.0 and _p63g.cooldown_for("deep") == 3.0
-      and _p63g._low_events == 0)
+_cd_full_ok = _p63g.cooldown_for("full")
+_p63g.note_target_result("full", 200 << 20, now=4001.0, pct=33.0)
+_cd_full_low1 = _p63g.cooldown_for("full")
+_p63g.note_target_result("full", 200 << 20, now=4002.0, pct=33.0)
+check("K20b full 保持结果低产：26.5 不低产，33 连续两次 ⇒ 6→12s",
+      _cd_full_ok == 6.0 and _cd_full_low1 == 6.0 and _p63g.cooldown_for("full") == 12.0
+      and _p63g._low_events == 2)
+_c63h, _eng63h, _p63h = _mk63("normal", 50)
+_p63h.note_target_result("normal", 200 << 20, now=5000.0, pct=52.0)
+_p63h.note_target_result("normal", 200 << 20, now=5001.0, pct=52.0)
+_c63i, _eng63i, _p63i = _mk63("deep", 40)
+_p63i.note_target_result("deep", 200 << 20, now=5000.0, pct=45.0)
+_p63i.note_target_result("deep", 200 << 20, now=5001.0, pct=45.0)
+check("K20c normal/deep 保持结果低产（目标 50/40，完成后 51/45）",
+      _p63h.cooldown_for("normal") == 60.0 and _p63h._low_events == 2
+      and _p63i.cooldown_for("deep") == 6.0 and _p63i._low_events == 2)
+_c63j, _eng63j, _p63j = _mk63("normal", 50)
+_p63j.note_target_result("normal", 200 << 20, now=6000.0, pct=42.6)
+_c63k, _eng63k, _p63k = _mk63("deep", 40)
+_p63k.note_target_result("deep", 200 << 20, now=6000.0, pct=38.8)
+check("K20d normal/deep 默认目标下达标不低产",
+      _p63j.cooldown_for("normal") == 30.0 and _p63j._low_events == 0
+      and _p63k.cooldown_for("deep") == 3.0 and _p63k._low_events == 0)
 check("K17 模式策略单一来源（上限/提前量/目标完成冷却/拖拽守卫）",
       effective_target("full", 35) == 30 and effective_target("extreme", 35) == 20
       and MODE_POLICIES["normal"].target == 50.0 and MODE_POLICIES["deep"].target == 40.0
@@ -6652,6 +6697,11 @@ check("H10 L 诊断计数：priority/gap/fast/target（不改 T1 主格式）",
       and "_gap_rounds" in _src73e and "_fast_trims" in _src73e and "_target_tx_n" in _src73e
       and "_low_events" in _src73e
       and "L|%d|%d|%d|%d|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%d" in _src73e)
+check("H11 extreme gap 走 extreme 守卫/忽略勾选，且结果 B 优先不向上退避",
+      "_gap_mode = 'extreme' if mode == 'extreme' else 'normal'" in _src73e
+      and "submit(self._gap_job, snaps, ops, deadline, mode)" in _src73e
+      and "self._gap_mode = mode" in _src73e
+      and "getattr(self, '_gap_mode', 'normal') != 'extreme'" in _src73e)
 
 cnt = len(re.findall(r'^\s*check\(', open(__file__, encoding='utf-8').read(), re.MULTILINE))
 print(f"\n{'='*40}")

@@ -1181,6 +1181,7 @@ class MemWiseEngine:
         self._gap_rounds = 0        # 诊断计数：gap 进程轮提交数（累计）
         self._fast_trims = 0        # 诊断计数：fast retrim 成功次数（累计）
         self._target_tx_n = 0       # 诊断计数：目标事务提交数（累计）
+        self._gap_mode = 'normal'   # 最近一次 gap 轮的模式（extreme 用于 B 优先间隔策略）
         self._gap_seconds_eff = 12.0
         self._gap_prev_per_proc = 0.0
         self._snap_skip = 0
@@ -2180,14 +2181,17 @@ class MemWiseEngine:
                 return
             win = self._window_id
         deadline = time.time() + 5.0
-        fut = self._lanes['process'].submit(self._gap_job, snaps, ops, deadline)
+        self._gap_mode = mode
+        fut = self._lanes['process'].submit(self._gap_job, snaps, ops, deadline, mode)
         if fut is None:
             return
         self._gap_rounds += 1
         fut.add_done_callback(lambda f: self._on_gap_done(f))
 
-    def _gap_job(self, snaps, ops, deadline):
-        return self.cleaner.run_process(snaps, self.learner, 'normal', operations=ops,
+    def _gap_job(self, snaps, ops, deadline, mode='normal'):
+        # extreme 的 gap 轮也走 extreme 守卫（full 守卫、忽略勾选、满强度）；normal/deep/full 保持轻量 normal 守卫。
+        _gap_mode = 'extreme' if mode == 'extreme' else 'normal'
+        return self.cleaner.run_process(snaps, self.learner, _gap_mode, operations=ops,
                                         allow_layer3=False, deadline=deadline,
                                         set_mode=False, internal_gap=True)
 
@@ -2204,7 +2208,7 @@ class MemWiseEngine:
             if prev > 0 and trimmed_n > 0:
                 if per_proc > prev * 1.3:
                     gap = max(8.0, gap - 2)
-                elif per_proc < prev * 0.7:
+                elif per_proc < prev * 0.7 and getattr(self, '_gap_mode', 'normal') != 'extreme':
                     gap = min(20.0, gap + 3)
             self._gap_prev_per_proc = per_proc
             self._gap_seconds_eff = gap

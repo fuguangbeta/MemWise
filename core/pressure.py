@@ -104,7 +104,13 @@ class TargetController:
                     over = float(pct) > (self._target_for(mode) + LOW_YIELD_OVER_MARGIN)
                 except Exception:
                     over = False
-            if gain < LOW_YIELD_BYTES or over:
+            # B-first 模式（extreme）：完成后仍高于目标不触发结果低产；只保留释放不足的真实无收益门槛。
+            # normal/deep/full 保持成本优先：完成后仍高于目标+1 也退避。
+            try:
+                _b_first = bool(get_policy(mode).target_b_first)
+            except Exception:
+                _b_first = False
+            if gain < LOW_YIELD_BYTES or (over and not _b_first):
                 self._low_streak[mode] = int(self._low_streak.get(mode, 0) or 0) + 1
                 self._low_events += 1
             else:
