@@ -1,5 +1,7 @@
 # 附录 · *Appendices*
 
+> 适用版本：**6.0.000**（6.0 系列重构基线；当前本地构建 6.0.000.beta，尚未发布）。
+
 本文件是 README 的技术附录，四个部分各自独立；从 README 里的链接可以直接跳到对应小节。
 
 This file holds the technical appendices for the README. Each part stands alone, and the links in the README jump straight to the matching section.

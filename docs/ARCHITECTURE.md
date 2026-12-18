@@ -1,5 +1,7 @@
 # MemWise 架构说明
 
+> 适用版本：**6.0.000**（6.0 系列重构基线；当前本地构建 6.0.000.beta，尚未发布）。
+
 本文按仓库当前代码梳理。`core/engine.py` 是编排者，负责守护循环、固定报告 tick、窗口账本、事件队列、状态迁移与看门狗；`core/pressure.py` 的 `TargetController` 负责 1 秒触发决策；`core/lanes.py` 提供单飞异步 lane 与窗口账本；`core/ops.py` 是系统操作原语的唯一入口。
 
 ## 一、分层架构

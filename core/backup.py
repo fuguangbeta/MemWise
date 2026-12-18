@@ -25,16 +25,16 @@ class ExportBlocked(Exception):
 
 
 PACKAGE_VERSION = 2   # v2：manifest 增加 partial（仅配置/不含学习数据的包）；旧版读 v2 会拒绝导入（安全方向）
-APP_VERSION = "5.10.154"  # 最近一次**正式发布**的版本号（README/CHANGELOG/manifest/发布断言以此为唯一源）
-# 本地临时构建标识（2026-11-11 用户规则）：正式发布前，本地构建的版本号一律加 ".beta"
-# （如 "5.4.014.beta"）；正式发布时把本行置空、并把 APP_VERSION 升到该正式号。
+APP_VERSION = "6.0.000"  # 当前开发基线（README/CHANGELOG/manifest/发布断言以此为唯一源）；6.0.000 为重构基线，上一正式版 5.10.154 记录在 release_identity.json / 记忆库
+# 本地临时构建标识（2026-11-11 用户规则，2026-12-18 大版本基线沿用）：未正式发布前，本地构建显示号加 ".beta"
+# （如 "6.0.000.beta"）；正式发布时把本行置空。大版本基线的第三位固定 000；后续维护从 6.0.001 起按条目累计。
 # ⚠ 只有**运行时显示**（窗口标题/启动日志/单实例提示）用 display_version()；
-#   仓库文档与发布断言继续用 APP_VERSION —— beta 因此不会污染任何发布检查。
-BUILD_VERSION = "5.10.157.beta"   # 本地试用构建（2026-12-18 修正 full/deep 清理与模式切换日志）；发布时置空并升 APP_VERSION
+#   仓库文档与发布断言继续用 APP_VERSION —— beta 因此不会污染发布检查。
+BUILD_VERSION = "6.0.000.beta"   # 6.0.000 重构基线本地构建（2026-12-18）；发布时置空
 
 
 def display_version():
-    """运行时显示的版本号：有本地构建标识时返回它，否则回退最近一次正式发布号。"""
+    """运行时显示的版本号：有本地构建标识时返回它，否则回退当前版本基线。"""
     return BUILD_VERSION or APP_VERSION
 PACKAGE_FILE_MAX = 8 * 1024 * 1024    # 单个状态文件上限（2026-09-11 加固；2026-11-06 由 64MB 收紧：
                                        # 实际四文件约 1MB，64MB 只会让校验期多占 4×64MB 内存）
