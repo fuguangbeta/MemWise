@@ -245,12 +245,15 @@ class EfisController:
             self._cycle = efis.get("cycle_count", 0)
             self._adjust_log = efis.get("adjust_log", [])[-50:]
             # 非白名单参数在本模式无消费方：加载时归一为 PARAMS 默认，防旧状态残留伪调参值。
+            _norm_changed = False
             for _m, g in self.mode_params.items():
                 _allow = set(MODE_TUNE_WHITELIST.get(_m, []))
                 _p = g.get("params", {})
                 for _k in list(_p.keys()):
                     if _k not in _allow and _k in PARAMS:
-                        _p[_k] = PARAMS[_k]["default"]
+                        if _p[_k] != PARAMS[_k]["default"]:
+                            _p[_k] = PARAMS[_k]["default"]
+                            _norm_changed = True
                         _syms = g.get("symptoms", {})
                         _syms.pop(_k + "+", None)
                         _syms.pop(_k + "-", None)
@@ -267,6 +270,8 @@ class EfisController:
                         syms.pop(k, None)
                     elif k.endswith("-") and g["params"].get(base, 0) <= _lo + 1e-9:
                         syms.pop(k, None)
+            if _norm_changed:
+                self.save()
         except Exception as _e:
             try:
                 from core.engine import _event_log

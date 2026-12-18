@@ -892,6 +892,11 @@ check("v6 加载归一：extreme 白名单外 pid/cpu/io 回默认，白名单�
       and _efn25.get_params("full")["deepen_theta"] == 0.6
       and _efn25.get_params("full")["pid_kp"] == 0.8,
       str(_efn25.get_params("extreme")))
+_n25saved = json.load(open(_tmpn25e, encoding="utf-8"))["efis"]["mode_params"]["extreme"]["params"]
+check("v6 加载归一后立即落盘（不再把伪调参值留到下次保存）",
+      _n25saved.get("pid_kp") == 0.6 and _n25saved.get("cpu_gate") == 8.0
+      and _n25saved.get("io_gate") == 4.0 and _n25saved.get("cooloff_base") == 90.0,
+      str(_n25saved))
 os.remove(_tmp25e); os.remove(_tmp26e)
 
 # ── 在线权重学习已移除（2026-11-10，测试保留防回潮；投票层 2026-12-10 删除）──
