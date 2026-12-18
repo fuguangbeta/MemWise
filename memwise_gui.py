@@ -224,7 +224,6 @@ def _parse_delay_start(argv):
     except Exception:
         return 0.0
 
-
 def _upd_reason_text(why):
     """更新失败原因码 → 当前语言可读文本（UI 文案；日志仍记原始码）。
     P03：返回值必须已翻译——外层的 "更新失败：%s" 模板只负责外壳。"""
@@ -1547,8 +1546,13 @@ class MemWiseGUI:
         # 任务栏最小化→恢复：Tk 原生恢复不经过 _present_window；首次 Map 跳过，之后在空闲时补一次重绘。
         self._root_map_count = 0
         self._restore_repaint_id = None
+        self._taskbar_alpha_hidden = False
+        self._taskbar_restore_guard_id = None
+        self._taskbar_restore_retry = 0
         try:
             self.root.bind("<Map>", self._on_root_map, add="+")
+            self.root.bind("<Unmap>", self._on_root_unmap, add="+")
+            self.root.bind("<FocusIn>", self._on_root_focusin, add="+")
         except Exception:
             pass
         adm = "✓" if winapi.is_elevated() else "✗"
@@ -1881,6 +1885,14 @@ class MemWiseGUI:
     def _on_root_map(self, _event=None):
         """任务栏恢复补绘：跳过首次启动映射；托盘恢复由 _presenting 接管。"""
         try:
+            if _event is not None and getattr(_event, "widget", None) is not self.root:
+                return
+            if getattr(self, "_taskbar_alpha_hidden", False):
+                # 最小化前已置 alpha 0；恢复时等重绘完成后再显形，避免第一帧黑块。
+                if getattr(self, "_presenting", False):
+                    return
+                self._taskbar_present()
+                return
             self._root_map_count = int(getattr(self, "_root_map_count", 0)) + 1
             if self._root_map_count <= 1:
                 return
@@ -1898,6 +1910,17 @@ class MemWiseGUI:
         except Exception:
             pass
 
+    def _taskbar_present(self):
+        """任务栏恢复复用托盘呈现管线：隐藏态绘制→居中→淡入，避免首帧黑块/离屏。"""
+        if getattr(self, "_presenting", False):
+            return
+        now = time.time()
+        if now - getattr(self, "_last_present_ts", 0.0) < 0.3:
+            return
+        self._last_present_ts = now
+        self._taskbar_alpha_hidden = False
+        self._present_window()
+
     def _repaint_after_restore(self):
         """原生恢复后补一次轻量刷新，避免缓存/工作集被清后的黑色空帧。"""
         self._restore_repaint_id = None
@@ -1905,13 +1928,89 @@ class MemWiseGUI:
             if getattr(self, "_presenting", False) or not self.root.winfo_exists():
                 return
             if self.root.state() != "normal":
+                if self._taskbar_restore_retry < 20:
+                    self._taskbar_restore_retry += 1
+                    self._restore_repaint_id = self.root.after(25, self._repaint_after_restore)
+                    return
+                # 兜底：绝不能因状态未就绪把窗口永远留在 alpha 0
+                self._taskbar_alpha_hidden = False
+                self.root.attributes("-alpha", 1.0)
                 return
             self.root.update_idletasks()
             self._refresh_mem(animate=False)
             self._upd_stats(animate=False)
             self.root.update()
+            if getattr(self, "_taskbar_alpha_hidden", False):
+                self._taskbar_alpha_hidden = False
+                self.root.attributes("-alpha", 1.0)
+            self._cancel_taskbar_guard()
         except Exception:
             pass
+
+    def _on_root_unmap(self, _event=None):
+        """最小化到任务栏时先隐藏 surface，恢复时由 Map 重绘后再显形。"""
+        try:
+            if _event is not None and getattr(_event, "widget", None) is not self.root:
+                return
+            if getattr(self, "_presenting", False) or getattr(self, "_minimized_to_tray", False):
+                return
+            self.root.after_idle(self._arm_taskbar_hidden)
+        except Exception:
+            pass
+
+    def _arm_taskbar_hidden(self):
+        try:
+            if getattr(self, "_presenting", False) or getattr(self, "_minimized_to_tray", False):
+                return
+            if self.root.state() != "iconic":
+                return
+            self._taskbar_alpha_hidden = True
+            self._taskbar_restore_retry = 0
+            self.root.attributes("-alpha", 0.0)
+            self._schedule_taskbar_guard()
+        except Exception:
+            pass
+
+    def _on_root_focusin(self, _event=None):
+        try:
+            if _event is not None and getattr(_event, "widget", None) is not self.root:
+                return
+            if getattr(self, "_taskbar_alpha_hidden", False) and not getattr(self, "_presenting", False):
+                self._taskbar_present()
+        except Exception:
+            pass
+
+    def _schedule_taskbar_guard(self):
+        self._cancel_taskbar_guard()
+        try:
+            self._taskbar_restore_guard_id = self.root.after(200, self._taskbar_restore_guard)
+        except Exception:
+            self._taskbar_restore_guard_id = None
+
+    def _cancel_taskbar_guard(self):
+        _g = getattr(self, "_taskbar_restore_guard_id", None)
+        if _g is not None:
+            try:
+                self.root.after_cancel(_g)
+            except Exception:
+                pass
+        self._taskbar_restore_guard_id = None
+
+
+    def _taskbar_restore_guard(self):
+        """兜底：即使 Map/FocusIn 事件漏掉，任务栏恢复到 normal 后也会显形。"""
+        self._taskbar_restore_guard_id = None
+        try:
+            if not getattr(self, "_taskbar_alpha_hidden", False) or getattr(self, "_presenting", False):
+                return
+            if self.root.state() == "normal":
+                self._taskbar_restore_retry = 0
+                self._taskbar_present()
+            else:
+                self._taskbar_restore_guard_id = self.root.after(200, self._taskbar_restore_guard)
+        except Exception:
+            pass
+
 
     def _activate_main(self):
         """显式恢复：强制前台 + 短暂 topmost 兜底；不长期置顶。"""
@@ -1944,6 +2043,8 @@ class MemWiseGUI:
         关键：内容绘制后必须再做一次 update_idletasks，保证首个 alpha>0 帧不是旧 surface。"""
         self._presenting = True
         self._chart_present_lock = True
+        self._taskbar_alpha_hidden = False
+        self._cancel_taskbar_guard()
         self._presenting_since = time.time()
         try:
             self._drawing_chart = False

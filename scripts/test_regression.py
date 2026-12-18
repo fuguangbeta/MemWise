@@ -5563,6 +5563,9 @@ check("R5 恢复路径：Map 补绘 + 显式置前/短暂 topmost", all(x in _g7
     "self.root.bind(\"<Map>\", self._on_root_map", "def _on_root_map", "def _repaint_after_restore",
     "def _activate_main", "SetForegroundWindow", "BringWindowToTop",
     "attributes(\"-topmost\", True)", "after_idle(self._repaint_after_restore)")))
+check("R5b 任务栏恢复：最小化先 alpha 0，Map 重绘后再显形", all(x in _g73r for x in (
+    "self.root.bind(\"<Unmap>\", self._on_root_unmap", "def _on_root_unmap",
+    "_taskbar_alpha_hidden", "self.root.attributes(\"-alpha\", 0.0)")))
 from core.modes import MODE_POLICIES as _MP73
 check("R6 模式保护边界：normal/deep/full 保护前台，extreme 保持全面",
       all(_MP73[m].foreground_protect for m in ("normal", "deep", "full"))
