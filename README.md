@@ -1,6 +1,6 @@
-# MemWise v6.0.071
+# MemWise v6.0.077
 
-> 当前开发版本 **v6.0.071**（6.0 系列累计 71 条，含上一轮待发 3 条；本地构建 **6.0.071.beta**，尚未发布）。在 6.0.071 发布前，GitHub Releases 上的上一正式版仍是最新可下载版本，旧发布资产保持不变；本版为 6.0 系列重构基线，旧配置与学习数据可沿用（详见 [更新日志](CHANGELOG.md)）。
+> 当前开发版本 **v6.0.077**（6.0 系列累计 77 条，含上一轮待发 3 条；本地构建 **6.0.077.beta**，尚未发布）。在 6.0.077 发布前，GitHub Releases 上的上一正式版仍是最新可下载版本，旧发布资产保持不变；本版为 6.0 系列重构基线，旧配置与学习数据可沿用（详见 [更新日志](CHANGELOG.md)）。
 
 [![版本](https://img.shields.io/github/v/release/fuguangbeta/MemWise?label=%E7%89%88%E6%9C%AC&color=blue)](https://github.com/fuguangbeta/MemWise/releases) ![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2010%20%7C%2011-0078D4) ![依赖](https://img.shields.io/badge/%E4%BE%9D%E8%B5%96-%E9%9B%B6%E7%AC%AC%E4%B8%89%E6%96%B9-4CAF50) [![许可](https://img.shields.io/github/license/fuguangbeta/MemWise?label=%E8%AE%B8%E5%8F%AF)](https://github.com/fuguangbeta/MemWise/blob/main/LICENSE) [![Star](https://img.shields.io/github/stars/fuguangbeta/MemWise?label=Star&color=yellow)](https://github.com/fuguangbeta/MemWise/stargazers) [![总下载](https://img.shields.io/github/downloads/fuguangbeta/MemWise/total?label=%E6%80%BB%E4%B8%8B%E8%BD%BD&color=2ea44f)](https://github.com/fuguangbeta/MemWise/releases)
 
@@ -83,7 +83,7 @@ Guard mode uses a 1-second pressure controller to decide when reclaim runs, and 
 | **full** | 忙时强压缩：超过触发线执行配对 Reclaim（global→modified→standby，global 失败回退壳层）；主轮后基础覆盖（self/registry 后 modified→standby）；6 秒冷却；可清前台；目标 30%；按勾选 | 内存告急，需要持续压向目标 |
 | **extreme** | 最低内存优先：3 秒冷却、忽略勾选、无游戏模式；目标 20%；进入时二次确认（可勾选不再弹出）；可清前台；Combine 强制 | 只在意内存数字、接受卡顿/磁盘抖动的专家用户 |
 
-模式由「清理模式」下拉框切换，无需重启；当前窗口仍按旧模式完成并正常计算效率，下一报告窗口起按新模式执行，摘要会显示「下回合清理模式：旧→新」。手动优化按当前模式执行；内存达到紧急阈值时，程序自动执行一次紧急清理（进程按 full 参数，系统只做 self、modified、standby、registry，不做全局、IO 与 Combine）。normal/deep/full 的游戏模式启用期间，磁盘类系统操作、全局/壳层事务与 Combine 跳过，游戏进程树受保护；extreme 不启用游戏模式。表中的目标是模式上限，实际目标取 EFIS 自适应值与上限中的较小值（full/extreme 提前 2 个百分点触发）；目标是压力目标，不是物理硬保证。
+模式由「清理模式」下拉框切换，无需重启；当前窗口仍按旧模式完成并正常计算效率，下一报告窗口起按新模式执行，摘要会显示「下回合清理模式：旧→新」。手动优化按当前模式执行；内存达到紧急阈值时，程序自动执行一次紧急清理（进程按 full 参数，系统只做 self、modified、standby、registry，不做全局、IO 与 Combine）。normal/deep/full 的游戏模式启用期间，磁盘类系统操作、全局/壳层事务与 Combine 跳过，游戏进程树受保护；extreme 不启用游戏模式。表中的目标是**模式固定目标**（normal 50 / deep 40 / full 30 / extreme 20），由模式策略单一给值，EFIS 不再调整目标；full/extreme 提前 2 个百分点触发。目标是压力目标，不是物理硬保证；extreme 20 为 best-effort，实测可能高于目标。
 
 The four modes trade intervention depth, foreground disturbance and target usage. Reclaimed pages must be read back on their next access, which is the inherent cost; full/extreme trade high-frequency system reclaim for a lower used-memory figure, while normal/deep prioritise foreground smoothness.
 
@@ -94,7 +94,7 @@ The four modes trade intervention depth, foreground disturbance and target usage
 | **full** | Busy-time strong compression: paired Reclaim above the trigger (global→modified→standby, shell fallback if global fails); base coverage after the main round (self/registry, then modified→standby); 6 s cooldown; may trim foreground; target 30%; honours checkboxes | Memory is tight and needs to stay near the target |
 | **extreme** | Lowest memory first: 3 s cooldown, ignores checkboxes, no Game Mode; target 20%; confirmation on entry (can be suppressed with "don't show again"); may trim foreground; Combine forced | Expert users who care only about the number and accept stutter/disk churn |
 
-The mode is switched in the Mode dropdown; no restart is needed. The current window still finishes under the old mode and calculates efficiency normally; the new mode starts with the next report window, and the summary shows "Next cycle cleanup mode: old→new". Manual optimization uses the current mode; when memory reaches the emergency threshold the program runs an emergency cleanup (processes use full parameters; system work is limited to self, modified, standby and registry, with no global, IO or Combine). In normal/deep/full, while Game Mode is enabled, disk-class system operations, global/shell transactions and Combine are skipped and the game process tree is protected; extreme never enables Game Mode. The targets in the table are mode caps: the effective target is the lower of the EFIS-adapted value and the cap (full/extreme trigger 2 points early); a target is a pressure goal, not a physical guarantee.
+The mode is switched in the Mode dropdown; no restart is needed. The current window still finishes under the old mode and calculates efficiency normally; the new mode starts with the next report window, and the summary shows "Next cycle cleanup mode: old→new". Manual optimization uses the current mode; when memory reaches the emergency threshold the program runs an emergency cleanup (processes use full parameters; system work is limited to self, modified, standby and registry, with no global, IO or Combine). In normal/deep/full, while Game Mode is enabled, disk-class system operations, global/shell transactions and Combine are skipped and the game process tree is protected; extreme never enables Game Mode. The targets in the table are **fixed per mode** (normal 50 / deep 40 / full 30 / extreme 20) and are the single source in ModePolicy; EFIS no longer changes the target (full/extreme trigger 2 points early). A target is a pressure goal, not a physical guarantee; extreme 20 is best-effort and usage may stay above it.
 
 ---
 
@@ -326,7 +326,7 @@ The configuration file is config/config.yaml. It is read at startup, so manual e
 
 **效率评分一开始显示"分析中"，或者长期在 50 分上下。** 评分用本机自己的分位做刻度，需要先预热再标定一段周期，之后才稳定；这是设计使然，不是异常。未闭合窗口与游戏窗口不计算效率，也不参与学习。
 
-**清理后内存占用再次上升。** 这是系统的正常工作方式：被回收的页面在对应程序再次访问时将被重新读入，缓存亦会重建。normal/deep 更看重这次回收是否划算；full/extreme 会在忙时持续压向各自目标（30%/20%，EFIS 可在模式上限内下调），但目标是压力目标而非硬保证：物理底面、系统回涨、冷却/静默/游戏跳过都可能让占用高于目标。
+**清理后内存占用再次上升。** 这是系统的正常工作方式：被回收的页面在对应程序再次访问时将被重新读入，缓存亦会重建。normal/deep 更看重这次回收是否划算；full/extreme 会在忙时持续压向各自目标（30%/20%，目标由模式固定，EFIS 不再下调），但目标是压力目标而非硬保证：物理底面、系统回涨、冷却/静默/游戏跳过都可能让占用高于目标；extreme 20 为 best-effort。目标事务连续低产（释放 <64MB，或完成后占用仍高于目标 +1 个百分点）会按 2 倍退避、上限 60 秒，避免为目标反复空转。
 
 **为什么周期长度不会因为内存变紧张而缩短。** 周期是你设定的观察与执行节拍，日志和图表都按它输出；报告不等任何清理任务，未完成的窗口标为待定并把完成量计入后续窗口；内存紧张时程序在同一周期内加密处理（目标事务与 gap 进程轮），不改写节拍本身。
 
@@ -342,7 +342,7 @@ The configuration file is config/config.yaml. It is read at startup, so manual e
 
 **The efficiency score starts as "analysing", or hovers around 50 for a while.** The scale is built from this machine's own percentiles and needs a warm-up plus a calibration period before it settles. That is by design, not a fault. Unclosed windows and game windows do not compute efficiency and do not participate in learning.
 
-**Memory climbs back after cleaning.** This follows from normal system behaviour: reclaimed pages are read back when the corresponding program accesses them again, and caches rebuild. normal/deep weigh whether each reclamation is worthwhile; full/extreme press toward their targets (30%/20%, which EFIS may lower within the mode cap) while the memory is busy, but a target is a pressure goal rather than a hard guarantee: the physical floor, system refill, cooldown/quiet periods and game skips can all leave usage above it.
+**Memory climbs back after cleaning.** This follows from normal system behaviour: reclaimed pages are read back when the corresponding program accesses them again, and caches rebuild. normal/deep weigh whether each reclamation is worthwhile; full/extreme press toward their fixed mode targets (30%/20%; EFIS no longer lowers the target) while memory is busy, but a target is a pressure goal rather than a hard guarantee: the physical floor, system refill, cooldown/quiet periods and game skips can all leave usage above it; extreme 20 is best-effort. Target transactions that consecutively yield little (release <64MB, or usage still above target +1 point after completion) back off by ×2 up to 60 s instead of spinning on an unreachable target.
 
 **Why the cycle length does not shrink when memory gets tight.** The cycle is the observation and execution beat you configured, and both the log and the chart follow it; reports do not wait for cleanup jobs, unclosed windows are marked pending and their completed work counts in a later window; when memory is tight the program works denser inside the same cycle (target transactions and gap process rounds) and does not rewrite the beat itself.
 

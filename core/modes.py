@@ -10,9 +10,10 @@ MODE_ABBR = {"n": "normal", "d": "deep", "f": "full", "e": "extreme"}
 class ModePolicy:
     """模式清理哲学的唯一权威表（cleaner/engine/pressure/ops/UI 均读它）。"""
     name: str
-    target_cap: float          # 控制器目标上限；实际目标 = min(EFIS target_usage, cap)
+    target: float              # 模式目标（唯一来源；EFIS 不再保存/调整目标）
     trigger_margin: float      # 提前量：pct > target - margin 即触发（保住目标线以下）
     target_cooldown_s: float   # 目标事务完成后到下次可提交的最小冷却（秒）
+    kalman_r: float            # 学习器观测噪声初值（模式级固定；不参与 EFIS 自动调参）
     global_ws: bool            # 是否允许系统级 MemoryEmptyWorkingSets（仍需 ws+modified 授权）
     system_shell: bool         # 是否允许逐进程清系统壳层（normal 否；full/extreme 由全局覆盖）
     foreground_protect: bool   # 是否保护前台 PID 树（normal/deep 是；full/extreme 否）
@@ -22,10 +23,10 @@ class ModePolicy:
 
 
 MODE_POLICIES = {
-    "normal":  ModePolicy("normal",  50.0, 0.0, 30.0, False, False, True,  0.0, True, False),
-    "deep":    ModePolicy("deep",    40.0, 0.0, 3.0,  False, True,  True,  5.0, True, False),
-    "full":    ModePolicy("full",    30.0, 2.0, 6.0,  True,  True,  False, 2.0, True, False),
-    "extreme": ModePolicy("extreme", 20.0, 2.0, 3.0,  True,  True,  False, 1.0, True, True),
+    "normal":  ModePolicy("normal",  50.0, 0.0, 30.0, 5.0, False, False, True,  0.0, True, False),
+    "deep":    ModePolicy("deep",    40.0, 0.0, 3.0,  4.0, False, True,  True,  5.0, True, False),
+    "full":    ModePolicy("full",    30.0, 2.0, 6.0,  3.0, True,  True,  False, 2.0, True, False),
+    "extreme": ModePolicy("extreme", 20.0, 2.0, 3.0,  2.0, True,  True,  False, 1.0, True, True),
 }
 
 
@@ -34,10 +35,5 @@ def get_policy(mode):
 
 
 def effective_target(mode, efis_target=None):
-    """控制器目标：EFIS 自适应目标与模式上限取小；EFIS 缺失时用模式上限。"""
-    cap = get_policy(mode).target_cap
-    try:
-        t = float(efis_target)
-    except (TypeError, ValueError):
-        return cap
-    return max(0.0, min(t, cap))
+    """模式目标唯一来源；efis_target 参数仅为旧调用方兼容，不再参与计算。"""
+    return float(get_policy(mode).target)

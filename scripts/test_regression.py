@@ -197,7 +197,8 @@ c2 = config_load()
 check("默认列表不被污染", "zzz_test" not in c2["clean_operations"])
 
 print("\n[9] EFIS")
-check("PARAMS 12 keys", len(PARAMS)==12)
+check("PARAMS 10 keys（target/kalman_r 归 ModePolicy）", len(PARAMS)==10
+      and "target_usage" not in PARAMS and "kalman_r" not in PARAMS)
 for k,v in PARAMS.items():
     check(f"{k} valid range", v["min"]<=v["default"]<=v["max"])
 check("learning_rate 默认 0.5 且范围覆盖 0.1-0.9", PARAMS["learning_rate"]["default"] == 0.5 and PARAMS["learning_rate"]["min"] == 0.10 and PARAMS["learning_rate"]["max"] == 0.90)
@@ -772,20 +773,34 @@ check("T6 八分区键", "  · 窗口与托盘 — 关闭按钮行为、托盘�
 check("托盘初始 tip 键", "MemWise — 智能内存看护" in _EN_A)
 set_language("zh_CN")
 
-print("\n[23] 模式×场景参数组隔离（2026-08-16 用户定稿）")
-from core.efis import MODE_DEFAULTS, MODE_TUNE_WHITELIST, MODE_TARGET_MIN, PARAMS
-# ── 激进初始值与调参白名单 ──
-check("deep 初始 target_usage=40", MODE_DEFAULTS["deep"].get("target_usage") == 40)
-check("full 初始 target_usage=30", MODE_DEFAULTS["full"].get("target_usage") == 30)
-check("deep 初始 pid_kp=0.8", MODE_DEFAULTS["deep"].get("pid_kp") == 0.8)
-check("full 白名单 9 参数", MODE_TUNE_WHITELIST["full"] ==
-      ["pid_kp", "pid_kd", "target_usage", "cooloff_base", "learning_rate", "composite_kalman_w",
-       "kalman_r", "cpu_gate", "io_gate"])
-check("deep 白名单排除 L3 门与锚点", "layer3_agg_gate" not in MODE_TUNE_WHITELIST["deep"]
-      and "anchor_margin" not in MODE_TUNE_WHITELIST["deep"] and len(MODE_TUNE_WHITELIST["deep"]) == 10)
-check("extreme 白名单与 full 同维但独立组", MODE_TUNE_WHITELIST["extreme"] == MODE_TUNE_WHITELIST["full"])
-check("target 边界：全局30 / full20 / extreme15", PARAMS["target_usage"]["min"] == 30
-      and MODE_TARGET_MIN == {"full": 20, "extreme": 15})
+print("\n[23] EFIS 参数组/目标单一来源（6.0：ModePolicy target/kalman + EFIS v6 重置）")
+from core.efis import MODE_DEFAULTS, MODE_TUNE_WHITELIST, PARAMS, STATE_VERSION, EfisController
+from core.modes import MODE_POLICIES, effective_target, get_policy
+# ── 参数/白名单/模式策略 ──
+check("EFIS 10 个操作参数；target/kalman_r 已移出 EFIS", len(PARAMS) == 10
+      and "target_usage" not in PARAMS and "kalman_r" not in PARAMS
+      and "target_usage" not in MODE_DEFAULTS.get("normal", {})
+      and "target_usage" not in MODE_DEFAULTS.get("deep", {})
+      and "kalman_r" not in MODE_DEFAULTS.get("extreme", {}))
+check("模式目标/卡尔曼初值单一来源（normal50/deep40/full30/extreme20；kalman 5/4/3/2）",
+      [get_policy(m).target for m in ("normal", "deep", "full", "extreme")] == [50.0, 40.0, 30.0, 20.0]
+      and [get_policy(m).kalman_r for m in ("normal", "deep", "full", "extreme")] == [5.0, 4.0, 3.0, 2.0]
+      and effective_target("full", 35) == 30 and effective_target("extreme", 35) == 20
+      and all(get_policy(m).target == get_policy(m).target for m in ("normal", "deep", "full", "extreme")))
+check("白名单仅含消费参数：normal10 / deep8 / full7 / extreme7；无 target/kalman",
+      MODE_TUNE_WHITELIST["normal"] == list(PARAMS.keys())
+      and len(MODE_TUNE_WHITELIST["normal"]) == 10
+      and len(MODE_TUNE_WHITELIST["deep"]) == 8 and len(MODE_TUNE_WHITELIST["full"]) == 7
+      and MODE_TUNE_WHITELIST["extreme"] == MODE_TUNE_WHITELIST["full"]
+      and "target_usage" not in MODE_TUNE_WHITELIST["normal"]
+      and "kalman_r" not in MODE_TUNE_WHITELIST["full"]
+      and "layer3_agg_gate" not in MODE_TUNE_WHITELIST["deep"]
+      and "anchor_margin" not in MODE_TUNE_WHITELIST["deep"] and "deepen_theta" not in MODE_TUNE_WHITELIST["full"])
+check("EFIS v6：get_params 注入 target/kalman facade；无状态 target",
+      STATE_VERSION == 6 and not hasattr(EfisController(state_path=None), "current_scene")
+      and EfisController(state_path=None).get_params("normal")["target_usage"] == 50
+      and EfisController(state_path=None).get_params("full")["target_usage"] == 30
+      and EfisController(state_path=None).get_params("extreme")["kalman_r"] == 2.0)
 # ── 16 组隔离:normal 调参不污染 full、切回 normal 参数保持 ──
 _ef25 = EfisController(state_path=None)
 def _osc25(mode, i):
@@ -799,7 +814,6 @@ for i in range(10):
 _pid_n = _ef25.get_params("normal")["pid_kp"]
 check("normal 振荡后 pid_kp 下降", _pid_n < 0.6, f"pid_kp={_pid_n}")
 check("full 组初始 pid_kp 未被污染", _ef25.get_params("full")["pid_kp"] == 0.6, f"pid_kp={_ef25.get_params('full')['pid_kp']}")
-# full 低压振荡(30/40):只触发 pid_kp 症状,不与 full 组 target_usage=30 的反向调整冲突
 for i in range(10):
     s25 = _osc25("full", i)
     s25["mem_pct"] = 30 + (i % 2) * 10
@@ -810,59 +824,54 @@ check("full 组 pid_kp 可调(白名单内,gap 阶段消费)", _ef25.get_params(
       f"pid_kp={_ef25.get_params('full')['pid_kp']}")
 check("normal 组不受 full 调参影响", abs(_ef25.get_params("normal")["pid_kp"] - _pid_n) < 1e-9,
       f"normal pid_kp={_ef25.get_params('normal')['pid_kp']}")
-# ── v3 → v5 迁移（旧全局参数进 normal 组；场景维度已删）──
-_tmp25 = os.path.join(tempfile.mkdtemp(), "memwise_state.json")   # 与真实命名一致：EFIS/ERIS 状态由目录推导
+# ── 旧 schema → v6：先备份、整套重置；旧参数/症状/日志不延续 ──
+_tmp25 = os.path.join(tempfile.mkdtemp(), "memwise_state.json")
 _tmp25e = os.path.join(os.path.dirname(_tmp25), "memwise_efis_state.json")
 with open(_tmp25e, "w", encoding="utf-8") as f:
-    json.dump({"efis": {"version": 3, "params": {"pid_kp": 0.9, "target_usage": 55},
-                        "scene_params": {"general": {"pid_kp": 0.7}, "browser": {"pid_kp": 0.8}},
-                        "current_scene": "general", "scene_stable": 3, "cycle_count": 7,
-                        "symptoms": {}, "adjust_log": []}}, f)
+    json.dump({"efis": {"version": 5, "current_mode": "deep", "cycle_count": 7,
+                        "mode_params": {"deep": {"params": {"pid_kp": 0.9, "target_usage": 35, "cpu_gate": 3.0},
+                                                       "symptoms": {"pid_kp-": -1}}, "full": {"params": {"target_usage": 35}, "symptoms": {}}},
+                        "adjust_log": [{"cycle": 1, "param": "cpu_gate", "old": 8.0, "new": 7.0, "reason": "x"}]}}, f)
 _efm25 = EfisController(_tmp25)
-check("v3 迁移:normal 组用旧全局参数（target 受 normal 上限钳制）", _efm25.get_params("normal")["pid_kp"] == 0.9
-      and _efm25.get_params("normal")["target_usage"] == 50
-      and _efm25._group("normal")["params"]["target_usage"] == 55, str(_efm25.get_params("normal")))
-check("v3 迁移:deep 组用模式初始值", _efm25.get_params("deep")["target_usage"] == 40)
-check("v3 迁移:落盘为 v5 扁平结构", json.load(open(_tmp25e, encoding="utf-8"))["efis"]["version"] == 5,
-      str(json.load(open(_tmp25e, encoding="utf-8"))["efis"].get("version")))
-# ── v4 → v5 迁移：每模式保留"当前场景"那一组（重启后本应生效的组 ⇒ 行为零跳变），
-#    其余场景组（含旧版场景名遗留的孤儿组）丢弃；缺当前场景组时回退 general ──
+_v6_25 = json.load(open(_tmp25e, encoding="utf-8"))["efis"]
+check("v5 → v6：旧状态备份 .v5.bak，旧参数整套重置",
+      os.path.isfile(_tmp25e + ".v5.bak") and _v6_25.get("version") == 6
+      and _v6_25.get("mode_params") == {} and _v6_25.get("cycle_count") == 0
+      and _v6_25.get("adjust_log") == [] and _efm25.current_mode == "deep",
+      str(_v6_25))
+check("v6：normal/deep 取默认参数，target/kalman 取模式策略，不读旧值",
+      _efm25.get_params("deep")["pid_kp"] == 0.8 and _efm25.get_params("deep")["cpu_gate"] == 8.0
+      and _efm25.get_params("deep")["target_usage"] == 40 and _efm25.get_params("deep")["kalman_r"] == 4.0
+      and _efm25.get_params("normal")["target_usage"] == 50, str(_efm25.get_params("deep")))
+check("v6：状态无 target/kalman 键，只有 10 操作参数",
+      set(_v6_25.get("mode_params", {})) == set() and "target_usage" not in json.dumps(_v6_25)
+      and "kalman_r" not in json.dumps(_v6_25))
+# v3 旧全局参数同样重置（不沿用旧调参）
 _tmp26 = os.path.join(tempfile.mkdtemp(), "memwise_state.json")
 _tmp26e = os.path.join(os.path.dirname(_tmp26), "memwise_efis_state.json")
 with open(_tmp26e, "w", encoding="utf-8") as f:
-    json.dump({"efis": {"version": 4, "current_mode": "normal", "current_scene": "browser",
-                        "cycle_count": 11,
-                        "adjust_log": [{"cycle": 1, "param": "cpu_gate", "old": 8.0, "new": 7.0,
-                                        "reason": "symptom_x2"}],
-                        "mode_params": {
-                            "normal": {"browser": {"params": {"pid_kp": 0.5, "cpu_gate": 3.0},
-                                                   "symptoms": {"pid_kp-": -1}},
-                                       "general": {"params": {"pid_kp": 0.7}, "symptoms": {}},
-                                       "browser_heavy": {"params": {"pid_kp": 0.9}, "symptoms": {}}},
-                            "full": {"general": {"params": {"target_usage": 40}, "symptoms": {}}}}}}, f)
+    json.dump({"efis": {"version": 3, "params": {"pid_kp": 0.9, "target_usage": 55},
+                        "current_mode": "normal", "cycle_count": 11, "adjust_log": []}}, f)
 _efm26 = EfisController(_tmp26)
-check("v4 迁移:保留当前场景组参数（生效值不变）", _efm26.get_params("normal")["pid_kp"] == 0.5
-      and _efm26.get_params("normal")["cpu_gate"] == 3.0, str(_efm26.get_params("normal")))
-check("v4 迁移:保留当前场景组症状", _efm26._group("normal")["symptoms"].get("pid_kp-") == -1,
-      str(_efm26._group("normal")["symptoms"]))
-check("v4 迁移:非当前场景组与旧版孤儿组不进入新结构",
-      set(_efm26.mode_params.get("normal", {}).keys()) == {"params", "symptoms"},
-      str(list(_efm26.mode_params.get("normal", {}).keys())))
-check("v4 迁移:缺当前场景组时回退 general（target 受 full 上限钳制）",
-      _efm26._group("full")["params"]["target_usage"] == 40
-      and _efm26.get_params("full")["target_usage"] == 30,
-      str(_efm26.get_params("full")["target_usage"]))
-check("v4 迁移:模式/周期/调参记录保留", _efm26.current_mode == "normal" and _efm26._cycle == 11
-      and len(_efm26._adjust_log) == 1)
-check("v4 迁移:落盘为 v5 单层结构",
-      json.load(open(_tmp26e, encoding="utf-8"))["efis"]["mode_params"]["normal"]
-      .get("params", {}).get("pid_kp") == 0.5)
-_efm26b = EfisController(_tmp26)
-check("v4 迁移幂等:二次加载同值", _efm26b.get_params("normal")["pid_kp"] == 0.5 and _efm26b._cycle == 11)
+check("v3 → v6：备份 .v3.bak、整套重置、默认参数",
+      os.path.isfile(_tmp26e + ".v3.bak") and _efm26.get_params("normal")["pid_kp"] == 0.6
+      and _efm26.get_params("normal")["target_usage"] == 50 and _efm26._cycle == 0)
+# v6 往返：调参值保留；target/kalman facade 不进状态
+_efm25.set_mode("full")
+_efm25.params["pid_kp"] = 0.8
+_efm25._cycle = 42
+_efm25.save()
+_efm25b = EfisController(_tmp25)
+check("v6 往返：10 参数/cycle 保留，target/kalman 仍由策略给值",
+      _efm25b.get_params("full")["pid_kp"] == 0.8 and _efm25b._cycle == 42
+      and _efm25b.get_params("full")["target_usage"] == 30
+      and _efm25b.get_params("full")["kalman_r"] == 3.0,
+      str(_efm25b.get_params("full")))
 check("场景维度已删除:控制器不再持有场景属性",
-      not hasattr(_efm26b, "current_scene") and not hasattr(_efm26b, "_scene_stable")
-      and not hasattr(_efm26b, "_last_scene"))
+      not hasattr(_efm25b, "current_scene") and not hasattr(_efm25b, "_scene_stable")
+      and not hasattr(_efm25b, "_last_scene"))
 os.remove(_tmp25e); os.remove(_tmp26e)
+
 # ── 在线权重学习已移除（2026-11-10，测试保留防回潮；投票层 2026-12-10 删除）──
 _pv25 = ProbePolicy()
 check("权重学习已移除：ProbePolicy 无权重状态/方法",
@@ -5204,8 +5213,32 @@ check("K18c 连续低产退避：6→12→…→60s 上限；高产出重置",
 _p63b.reset_mode_state("full")
 check("K18d reset_mode_state 清空冷却与退避", _p63b.can_start("full", 2001.5) is True
       and _p63b.cooldown_for("full") == 6.0)
+from core.pressure import LOW_YIELD_OVER_MARGIN
+_c63f, _eng63f, _p63f = _mk63("extreme", 20)
+_p63f.note_target_result("extreme", 200 << 20, now=3000.0, pct=27.0)
+_cde1 = _p63f.cooldown_for("extreme")
+_p63f.note_target_result("extreme", 200 << 20, now=3001.0, pct=25.5)
+_cde2 = _p63f.cooldown_for("extreme")
+_low_ev = _p63f._low_events
+_p63f.note_target_result("extreme", 200 << 20, now=3002.0, pct=20.0)
+_cde3 = _p63f.cooldown_for("extreme")
+check("K20 结果低产：extreme20 完成后 27/25.5 ⇒ 退避 3→6→…；回到 20 ⇒ 重置",
+      LOW_YIELD_OVER_MARGIN == 1.0 and _cde1 == 3.0 and _cde2 == 6.0 and _cde3 == 3.0
+      and _low_ev == 2, str((_cde1, _cde2, _cde3, _low_ev)))
+_c63g, _eng63g, _p63g = _mk63("full", 30)
+_p63g.note_target_result("full", 200 << 20, now=4000.0, pct=26.5)
+check("K20b full 目标 30、完成后 26.5 ⇒ 不误判低产",
+      _p63g.cooldown_for("full") == 6.0 and _p63g._low_events == 0)
+_p63g.note_target_result("normal", 200 << 20, now=4001.0, pct=42.6)
+_p63g.note_target_result("deep", 200 << 20, now=4001.0, pct=38.8)
+check("K20c normal/deep 默认目标下不低产（目标 50/40）",
+      _p63g.cooldown_for("normal") == 30.0 and _p63g.cooldown_for("deep") == 3.0
+      and _p63g._low_events == 0)
 check("K17 模式策略单一来源（上限/提前量/目标完成冷却/拖拽守卫）",
       effective_target("full", 35) == 30 and effective_target("extreme", 35) == 20
+      and MODE_POLICIES["normal"].target == 50.0 and MODE_POLICIES["deep"].target == 40.0
+      and MODE_POLICIES["full"].target == 30.0 and MODE_POLICIES["extreme"].target == 20.0
+      and [MODE_POLICIES[m].kalman_r for m in ("normal", "deep", "full", "extreme")] == [5.0, 4.0, 3.0, 2.0]
       and MODE_POLICIES["full"].trigger_margin == 2.0 and MODE_POLICIES["extreme"].trigger_margin == 2.0
       and MODE_POLICIES["normal"].target_cooldown_s == 30.0
       and MODE_POLICIES["deep"].target_cooldown_s == 3.0
@@ -5824,12 +5857,14 @@ _app72 = open(os.path.join(_ROOT72, "docs", "appendix.md"), encoding="utf-8").re
 _arch72 = open(os.path.join(_ROOT72, "docs", "ARCHITECTURE.md"), encoding="utf-8").read()
 _readme72 = open(os.path.join(_ROOT72, "README.md"), encoding="utf-8").read()
 _c_line72 = [l for l in _schema72.splitlines() if l.startswith("C|")][0]
-check("D1-L1.1/L1.2/L3.1 中英附录周期/EFIS 数量与 README 同口径",
+check("D1-L1.1/L1.2/L3.1 中英附录周期/EFIS 10 参数+单一目标来源与 README 同口径",
       "周期长度恒为设定值" in _app72 and "always the configured value" in _app72
       and "shortens to" not in _app72
       and "周期长度不受内存波动影响" in _readme72 and "cycle length is unaffected by memory fluctuations" in _readme72
       and "九个" not in _app72 and "nine threshold" not in _app72
-      and "十二个" in _app72 and "twelve threshold" in _app72)
+      and "10 个有消费方" in _app72 and "10 operational parameters" in _app72
+      and "十二个" not in _app72 and "twelve threshold" not in _app72
+      and "EFIS 不再调整目标" in _readme72 and "fixed per mode" in _readme72)
 check("D1-L2.1 文件结构：policy.py 不再标为三棵策略树",
       "policy.py           三棵策略树" not in _app72 and "policy.py           试探策略" in _app72)
 check("D1-L1.1 报告节拍固定：无追加收割，回涨只收紧 gap/目标时机",
@@ -6074,11 +6109,15 @@ check("R7 手动/CLI = run_process + ops.manual_round（系统事务一次）；
       and "def run_process" in _src73c and "reclaim_transaction" in _src73o
       and "empty_all_working_sets" not in _src73c and "ws_global_rounds" not in _src73c
       and "system_ops.manual_round(self.cleaner, mode, ops" in _src73e)
-check("R8 设置自适应接口：target cap/冷却来自单一策略，EFIS 同口径钳制",
+check("R8 设置自适应接口：目标是模式策略单一来源，EFIS 无 target/kalman 调参",
       "MODE_POLICIES" in open(os.path.join(_ROOT72, "core", "modes.py"), encoding="utf-8").read()
       and "effective_target" in open(os.path.join(_ROOT72, "core", "modes.py"), encoding="utf-8").read()
-      and "get_policy(_m).target_cap" in open(os.path.join(_ROOT72, "core", "efis.py"), encoding="utf-8").read()
-      and "get_policy(self.current_mode).target_cap" in open(os.path.join(_ROOT72, "core", "efis.py"), encoding="utf-8").read())
+      and "get_policy(_m)" in open(os.path.join(_ROOT72, "core", "efis.py"), encoding="utf-8").read()
+      and "_pol.target" in open(os.path.join(_ROOT72, "core", "efis.py"), encoding="utf-8").read()
+      and "get_policy(self.current_mode).target" in open(os.path.join(_ROOT72, "core", "efis.py"), encoding="utf-8").read()
+      and "target_cap" not in open(os.path.join(_ROOT72, "core", "efis.py"), encoding="utf-8").read()
+      and "target_usage" not in MODE_TUNE_WHITELIST["normal"]
+      and "kalman_r" not in MODE_TUNE_WHITELIST["normal"])
 
 # ── FW-2.0 架构测试 A：source 账本与 O 新格式 ──
 _L73 = _ln73.WindowLedger()
@@ -6602,6 +6641,17 @@ check("H8 界面回调异常修复（规则窗树销毁/设置窗滚轮）",
       and "win.bind(\"<Destroy>\", _cancel_auto" in _gui73
       and "win.bind(\"<Destroy>\", _unbind_mw" in _gui73
       and "_auto_id = win.after(5000, _auto)" in _gui73)
+_efis73 = open(os.path.join(_ROOT72, "core", "efis.py"), encoding="utf-8").read()
+check("H9 EFIS 诊断改用 B 均值/极值；目标/卡尔曼不参与调参",
+      "b_avg" in _src73e and "b_min" in _src73e and "b_max" in _src73e
+      and "b_avg" in _efis73 and "get_policy(self.current_mode).target" in _efis73
+      and "target_usage" not in _efis73.split("def _diagnose", 1)[1].split("def ", 1)[0]
+      and "kalman_r" not in _efis73.split("def _diagnose", 1)[1].split("def ", 1)[0])
+check("H10 L 诊断计数：priority/gap/fast/target（不改 T1 主格式）",
+      "_prio_set_n" in _src73c and "_prio_restored_n" in _src73c
+      and "_gap_rounds" in _src73e and "_fast_trims" in _src73e and "_target_tx_n" in _src73e
+      and "_low_events" in _src73e
+      and "L|%d|%d|%d|%d|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%d" in _src73e)
 
 cnt = len(re.findall(r'^\s*check\(', open(__file__, encoding='utf-8').read(), re.MULTILINE))
 print(f"\n{'='*40}")

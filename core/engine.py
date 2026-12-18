@@ -1178,6 +1178,9 @@ class MemWiseEngine:
         self._last_process_ws = None
         self._last_shell_end = 0.0
         self._gap_next_mono = 0.0
+        self._gap_rounds = 0        # 诊断计数：gap 进程轮提交数（累计）
+        self._fast_trims = 0        # 诊断计数：fast retrim 成功次数（累计）
+        self._target_tx_n = 0       # 诊断计数：目标事务提交数（累计）
         self._gap_seconds_eff = 12.0
         self._gap_prev_per_proc = 0.0
         self._snap_skip = 0
@@ -1964,9 +1967,9 @@ class MemWiseEngine:
         except Exception:
             return False
         try:
-            tgt = self._target_controller._target_for(mode) if self._target_controller else policy.target_cap
+            tgt = self._target_controller._target_for(mode) if self._target_controller else policy.target
         except Exception:
-            tgt = policy.target_cap
+            tgt = policy.target
         trigger = max(0.0, tgt - policy.trigger_margin)
         if pct <= trigger:
             return False
@@ -2040,6 +2043,7 @@ class MemWiseEngine:
             with self._win_lock:
                 self._target_pending = False
             return False
+        self._target_tx_n += 1
         fut.add_done_callback(lambda f, m=mode, w=win: self._on_target_done(m, w, f))
         return True
 
@@ -2142,6 +2146,7 @@ class MemWiseEngine:
             return
         try:
             _f0 = int(self.cleaner.stats.get('freed_bytes', 0) or 0)
+            _ft_hits = 0
             for ft_pid in list(self.cleaner._fast_track)[:5]:
                 if ft_pid in self.cleaner.judger._game_pid_set:
                     self.cleaner._fast_track.pop(ft_pid, None)
@@ -2153,12 +2158,14 @@ class MemWiseEngine:
                 if not self.cleaner.fast_retrim(ft_pid, self.cleaner._fast_track.get(ft_pid), snap=_ft_snap):
                     self.cleaner._fast_track.pop(ft_pid, None)
                 else:
+                    _ft_hits += 1
                     _ft_map = self.cleaner._fast_track
                     if ft_pid in _ft_map:
                         _ft_map[ft_pid] = _ft_map.pop(ft_pid)
             _df = max(0, int(self.cleaner.stats.get('freed_bytes', 0) or 0) - _f0)
             if _df:
                 self._ledger.add_freed('proc', _df)
+            self._fast_trims += _ft_hits
         finally:
             gate.release()
 
@@ -2176,6 +2183,7 @@ class MemWiseEngine:
         fut = self._lanes['process'].submit(self._gap_job, snaps, ops, deadline)
         if fut is None:
             return
+        self._gap_rounds += 1
         fut.add_done_callback(lambda f: self._on_gap_done(f))
 
     def _gap_job(self, snaps, ops, deadline):
@@ -2452,6 +2460,12 @@ class MemWiseEngine:
             'cooldown_cnt': sum(1 for t in list(self.judger.cooldown.values()) if t > time.time()),
             'repeat_fail': self._cycle_failed,
             'suppress_cnt': self.judger.suppress_cnt,
+            'b_avg': tgt.get('avg', m.get('pct', 0)),
+            'b_min': tgt.get('min', m.get('pct', 0)),
+            'b_max': tgt.get('max', m.get('pct', 0)),
+            'b_over': tgt.get('above', 0),
+            'b_ticks': tgt.get('ticks', 0),
+            'b_target': tgt.get('target', 0.0),
         }
         self._cycle_stats = stats
         self.cleaner._last_mode = mode
@@ -2749,7 +2763,7 @@ class MemWiseEngine:
                 _ep = self.efis.get_params(CFG.get('clean_mode', 'normal')) or {}
             except Exception:
                 pass
-            _key = ('target_usage', 'pid_kp', 'pid_kd', 'learning_rate', 'anchor_margin',
+            _key = ('target_usage', 'kalman_r', 'pid_kp', 'pid_kd', 'learning_rate', 'anchor_margin',
                     'cpu_gate', 'io_gate', 'deepen_theta', 'cooloff_base')
             _ps = ' '.join('%s=%s' % (k, _ep.get(k)) for k in _key if k in _ep)
             _eb = '?'
@@ -2766,9 +2780,15 @@ class MemWiseEngine:
                                                        min(max(0, _n9 - _E9.CALIB_SKIP), _E9.CALIB_N), _E9.CALIB_N)
             except Exception:
                 _eb = '?'
-            _log_write('诊断', 'L|%d|%d|%d|%d|%s|%s|%s|%d|%d' % (
+            _log_write('诊断', 'L|%d|%d|%d|%d|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%d' % (
                 _prof, _anch, _back, _sup, CFG.get('clean_mode', 'normal'), _eb, _ps,
-                getattr(self.efis, '_dwell_skipped', 0), getattr(self.efis, '_freeze_count', 0)), raw=True)
+                getattr(self.efis, '_dwell_skipped', 0), getattr(self.efis, '_freeze_count', 0),
+                int(getattr(self.cleaner, '_prio_set_n', 0) or 0),
+                int(getattr(self.cleaner, '_prio_restored_n', 0) or 0),
+                int(getattr(self, '_gap_rounds', 0) or 0),
+                int(getattr(self, '_fast_trims', 0) or 0),
+                int(getattr(self, '_target_tx_n', 0) or 0),
+                int(getattr(getattr(self, '_target_controller', None), '_low_events', 0) or 0)), raw=True)
             _st = getattr(self.cleaner, 'stats', {}) or {}
             _pt = int(_st.get('probe', 0) or 0)
             _pf = int(_st.get('probe_pf_fail', 0) or 0)

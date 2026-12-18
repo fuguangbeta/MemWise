@@ -1,6 +1,6 @@
 # 附录 · *Appendices*
 
-> 适用版本：**6.0.071**（6.0 系列累计 71 条，含上一轮待发 3 条；当前本地构建 6.0.071.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.077**（6.0 系列累计 77 条，含上一轮待发 3 条；当前本地构建 6.0.077.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 本文件是 README 的技术附录，四个部分各自独立；从 README 里的链接可以直接跳到对应小节。
 
@@ -51,7 +51,7 @@ One complete pass consists of the process main round, base coverage and auxiliar
 **统计周期长度恒为设定值**（默认 60 秒；T1/C/B/O 与图表按此输出）；周期长度不受内存波动影响。回涨快时不改写报告节拍，只收紧 gap 间隔并让目标事务在满足条件时更早提交。
 
 - 目标触发：有效目标 = `min(EFIS target_usage, 模式上限)`（normal 50 / deep 40 / full 30 / extreme 20）；full/extreme 在占用超过目标减 2 个百分点时触发，normal/deep 在超过目标时触发；鼠标拖拽、游戏、手动优化与报告前静默期间跳过。
-- 目标冷却从**完成时**开始：full 6 秒、extreme 3 秒、deep 3 秒、normal 30 秒；连续 2 次目标事务释放 <64MB 后按 ×2 退避，上限 60 秒；释放 ≥64MB 清零连续计数；切换模式时只重置目标模式的冷却与低产状态。目标是压力目标，不提供物理硬保证；实际占用可能因物理底面、系统回涨、冷却/静默/游戏跳过而高于目标。
+- 目标冷却从**完成时**开始：full 6 秒、extreme 3 秒、deep 3 秒、normal 30 秒；目标事务释放 <64MB **或**完成后占用仍高于目标 +1 个百分点即记低产，连续 2 次后按 ×2 退避，上限 60 秒；完成后回到目标 +1 内才清零；切换模式时只重置目标模式的冷却与低产状态。目标是压力目标，不提供物理硬保证；extreme 20 为 best-effort，实际占用可能因物理底面、系统回涨、冷却/静默/游戏跳过而高于目标。
 - gap 间隔：初始取 `gap_seconds`（8 到 20 秒）；回涨超过上轮进程释放的 35%（压力偏紧）或 60%（充裕）时减 4 秒；gap 轮每进程释放 >1.3× 上次时减 2 秒、<0.7× 时加 3 秒；始终钳在 8 到 20 秒。游戏不改变间隔。gap 轮只做进程清理（`internal_gap=True`，不改变 `_last_mode`，不做系统操作）。
 - 主进程意外退出后，看门狗会在数秒内重启并恢复崩溃前的守护状态；单实例互斥保证不会同时存在两个实例。
 
@@ -186,35 +186,50 @@ A working-set cap limits physical usage rather than commit memory, with up to 32
 
 还有两个防抖机制。稳态锚点记录进程「清完又长回来」的自然基线，避免反复无效清理；回弹学习记录清理后的回填速度，回填快的进程被推迟。这两个机制在 deep、full 与 extreme 下不参与，因为这几个模式并不打算「省着清」；手动优化与高压让路时也跳过它们。
 
-EFIS 是参数自适应层，维护十二个参数，受上下限约束，并按清理模式分组（状态文件 schema v5）：
+EFIS 是参数自适应层，只调 **10 个有消费方、有白名单、有诊断规则的操作参数**（状态文件 schema **v6**）。目标与 `kalman_r` 由 `ModePolicy` 单一给值，**不在 EFIS 状态里、不参与自动调参**：
 
 | 参数 | 默认 | 范围 | 作用 |
 |---|---|---|---|
-| deepen_theta | 0.60 | 0.30 到 0.80 | 进程深清档位的价值门槛；超过门槛或大工作集进程执行满轮深清 |
+| deepen_theta | 0.60 | 0.30 到 0.80 | 进程深清档位的价值门槛 |
 | layer3_agg_gate | 0.60 | 0.30 到 0.70 | normal 触发深度聚合的压力门槛 |
-| pid_kp / pid_kd | 0.60 / 0.10 | 0.45 到 2.00 / 0.05 到 0.35 | 压力调节器的比例与微分系数 |
-| target_usage | 60 | 30 到 65（full 下限 20、extreme 下限 15） | 调节器目标；模式默认 normal 50 / deep 40 / full 30 / extreme 20，实际目标按模式上限钳制 |
-| cooloff_base | 360 | 60 到 360 | 失败冷却基准秒数 |
+| pid_kp / pid_kd | 0.60 / 0.10 | 0.45 到 2.00 / 0.05 到 0.35 | 压力调节器的比例与微分系数（gap 轻量阶段仍消费 PID） |
+| cooloff_base | 360 | 60 到 360 | 进程失败冷却基准秒数（**不是**目标事务冷却；目标冷却由 ModePolicy 给值） |
 | learning_rate | 0.50 | 0.10 到 0.90 | 反馈学习率 |
 | composite_kalman_w | 0.30 | 0.10 到 0.50 | 预测与实测的合成权重 |
-| kalman_r | 5.0 | 1 到 20 | 观测噪声；按模式初值下发并同步给学习器 |
-| anchor_margin | 0.15 | 0.05 到 0.30 | 稳态锚点抑制余量 |
+| anchor_margin | 0.15 | 0.05 到 0.30 | 稳态锚点抑制余量（仅 normal） |
 | cpu_gate / io_gate | 8.0 / 4.0 | 3 到 25 / 1 到 16 | 活跃门：CPU 占比与磁盘 MB/s |
 
-模式初始值（其余取默认）：normal 目标 50；deep 目标 40、cooloff 240、kalman_r 4.0、learning_rate 0.60、pid_kp 0.80、deepen_theta 0.50；full 目标 30、cooloff 180、kalman_r 3.0、learning_rate 0.70；extreme 目标 20、cooloff 60、kalman_r 2.0、learning_rate 0.85、pid_kp 0.90、pid_kd 0.15、cpu_gate 4.0、io_gate 2.0。每模式只调整有消费方的参数：normal 全部；deep 排除 `layer3_agg_gate` 与 `anchor_margin`；full/extreme 再排除 `deepen_theta`。游戏窗口清空评估窗口且不调参；评估每 5 轮一次、窗口满 5 轮才诊断；同一参数同向症状连续 2 次才走一步，最近 30 轮内不重复调整同一参数，反向症状按步长冻结较小者（`anchor_margin`、`cpu_gate`、`io_gate` 不参与冻结）；落盘后写回运行配置，并同步 PID 增益与 `kalman_r`。
+目标（`target_usage`）与 `kalman_r` 的**唯一来源**：`ModePolicy`
 
-调参依据（诊断信号）：
+| 模式 | target | kalman_r |
+|---|---:|---:|
+| normal | 50 | 5.0 |
+| deep | 40 | 4.0 |
+| full | 30 | 3.0 |
+| extreme | **20（保持）** | 2.0 |
 
-- `deepen_theta`：深清额外释放均值 <10MB×规模系数时上调（更少深清）；θ>0.6 的画像占比 <15% 且内存高于目标时下调（更多深清）。
-- `layer3_agg_gate`（仅 normal）：L3 触发率 <10% 且内存高于目标时下调（更易触发）；触发率 ≥90% 且 `deepen_extra / layer3_ran < 50MB×规模系数`（深度聚合收益不足，以 `deepen_extra` 衡量）时上调（更难触发）。
-- `pid_kp`：内存振幅 >10%，或压力强度波动 >0.2 且缺页/秒 >80 时下调；高于目标 5 个百分点以上且有成功清理时上调。`pid_kd`：振幅 >8% 时上调；振幅 <3% 且低于目标时下调。
-- `target_usage`：低于目标 10 个百分点以上时下调；高于目标 10 个百分点以上且有成功清理时上调。
-- `cooloff_base`：冷却计数 > 清理数×20% 时下调；重复失败 >max(清理数×5%, 2) 时上调。
-- `learning_rate`：振幅 >10%，或压力波动 >0.2 且缺页/秒 >80 时下调；振幅 <4%、低于目标、有清理且每进程释放 <60MB 时上调。
+`EfisController.get_params()` 仍输出这两个键（只读 facade），供 PID、cleaner、T1 P、CLI/GUI/learner 使用；目标不再被 EFIS 诊断/修改。extreme 20 为 best-effort：实测 B 均值可高于 20，不抬高目标；由结果低产退避控制目标事务频率（见下）。
+
+模式初始值（其余取默认）：normal 无额外覆盖；deep cooloff 240、learning_rate 0.60、pid_kp 0.80、deepen_theta 0.50；full cooloff 180、learning_rate 0.70；extreme cooloff 60、learning_rate 0.85、pid_kp 0.90、pid_kd 0.15、cpu_gate 4.0、io_gate 2.0。每模式只调整有消费方的参数：normal 全部 10 项；deep 排除 `layer3_agg_gate` 与 `anchor_margin`；full/extreme 再排除 `deepen_theta`。游戏窗口清空评估窗口且不调参；评估每 5 轮一次、窗口满 5 轮才诊断；同一参数同向症状连续 2 次才走一步，最近 30 轮内不重复调整同一参数，反向症状按步长冻结较小者（`anchor_margin`、`cpu_gate`、`io_gate` 不参与冻结）。落盘后写回运行配置，并同步 PID 增益与 `kalman_r`。
+
+**v6 迁移**：旧 v3/v4/v5 状态先备份为 `.vN.bak`（重名加序号），随后**整套重置**——旧参数、旧症状、旧调参日志、旧 cycle 全部丢弃，回到四模式默认基线，只保留合法的 `current_mode`；事件日志留痕；状态文件不写 `target_usage`/`kalman_r`。理由：旧参数来自旧引擎且多处贴边，与 6.0 的新目标/新事务语义不可混用。
+
+**诊断压力改用 B 行**：`mem_avg` 取该评估窗口的 B 行 1 秒均值（缺失时回退 T1 `mem_pct`）；`mem_hi/lo` 取 B 行 max/min；`mem_amp=(max-min)/avg`；目标取 ModePolicy。`b_avg/b_min/b_max/b_over/b_ticks/b_target` 进入 EFIS 的 stats。
+
+诊断依据（仅 10 个操作参数）：
+
+- `deepen_theta`：深清额外释放均值 <10MB×规模系数时上调；θ>0.6 的画像占比 <15% 且 B 均值高于目标时下调。
+- `layer3_agg_gate`（仅 normal）：L3 触发率 <10% 且 B 均值高于目标时下调；触发率 ≥90% 且 `deepen_extra / layer3_ran < 50MB×规模系数` 时上调。
+- `pid_kp`：B 振幅 >10%，或 agg 波动 >0.2 且缺页/秒 >80 时下调；B 均值高于目标 5 个百分点以上且有成功清理时上调。`pid_kd`：B 振幅 >8% 时上调；<3% 且 B 均值低于目标时下调。
+- `cooloff_base`：冷却计数 > 清理数×20% 时下调；重复失败 > max(清理数×5%, 2) 时上调。
+- `learning_rate`：B 振幅 >10%，或 agg 波动 >0.2 且缺页/秒 >80 时下调；B 振幅 <4%、低于目标、有清理且每进程释放 <60MB 时上调。
 - `composite_kalman_w`：每进程释放 <20MB 时下调；>100MB 时上调。
-- `anchor_margin`：有抑制且高于目标时下调（抑制更严）；无抑制且低于目标 5 个百分点以上时上调（抑制更宽）。
-- `cpu_gate` / `io_gate`：高于目标且清理进程数不足轮数时上调（放宽准入）；重复失败偏多时下调（收紧门槛）。
-- `kalman_r`：由模式初值与参数边界管理，并同步到学习器；诊断不直接改它。
+- `anchor_margin`：有抑制且 B 均值高于目标时下调；无抑制且低于目标 5 个百分点以上时上调。
+- `cpu_gate` / `io_gate`：B 均值高于目标且清理进程数不足轮数时上调；重复失败偏多时下调。
+
+**目标事务低产（TargetController）**：除释放 <64MB 外，目标完成后占用仍高于目标 +1 个百分点也记低产；连续 2 次后按 2 倍退避、上限 60 秒；完成后回到目标 +1 内才清零。extreme 20 保持，目标事务频率由该退避约束，不抬高目标。
+
+**L 诊断行**（约每 120 秒，不改 T1/C/B/O 主格式）：在原有 10 字段后追加 `prio_set|prio_restored|gap_rounds|fast_trims|target_tx|target_low`，用于验收优先级、间隙轮、快速重清、目标事务与低产事件。
 
 Each process carries a profile recording its release history, cost and stability. Before trimming a process, MemWise asks a series of questions. The hard protections come first, then whether the process has been active recently, whether it was trimmed moments ago, whether the last trim was worthwhile, and roughly how much this one would return.
 
@@ -222,35 +237,50 @@ Learning has three parts. Thompson sampling yields the probability that a proces
 
 Two damping mechanisms sit on top. A stable-state anchor records the natural baseline a process returns to after trimming, avoiding futile repetition; rebound learning records how quickly memory refills, deferring fast refillers. Neither participates in deep, full or extreme, since those modes are not trying to clean sparingly; manual optimization and high-pressure yielding skip them too.
 
-EFIS is the parameter adaptation layer and maintains twelve threshold-type parameters within fixed bounds, grouped per cleaning mode (state schema v5):
+EFIS is the parameter adaptation layer. It tunes only **10 operational parameters that each have a consumer, a mode whitelist and a diagnostic rule** (state schema **v6**). The target and `kalman_r` come solely from `ModePolicy`; they are not in EFIS state and are not auto-tuned:
 
 | Parameter | Default | Range | Purpose |
 |---|---|---|---|
-| deepen_theta | 0.60 | 0.30 to 0.80 | Value floor for deep per-process passes; a process above it or with a large working set gets the full multi-pass deep trim |
+| deepen_theta | 0.60 | 0.30 to 0.80 | Value floor for deep per-process passes |
 | layer3_agg_gate | 0.60 | 0.30 to 0.70 | Pressure gate for deep aggregation in normal |
-| pid_kp / pid_kd | 0.60 / 0.10 | 0.45 to 2.00 / 0.05 to 0.35 | Proportional and derivative gains |
-| target_usage | 60 | 30 to 65 (full floor 20, extreme floor 15) | Controller target; mode defaults normal 50 / deep 40 / full 30 / extreme 20, clamped to the mode cap at runtime |
-| cooloff_base | 360 | 60 to 360 | Base failure cooldown, seconds |
+| pid_kp / pid_kd | 0.60 / 0.10 | 0.45 to 2.00 / 0.05 to 0.35 | PID gains (still consumed by the gap PID stage) |
+| cooloff_base | 360 | 60 to 360 | Base failure cooldown for process trims (**not** target cooldown; target cooldown comes from ModePolicy) |
 | learning_rate | 0.50 | 0.10 to 0.90 | Feedback learning rate |
 | composite_kalman_w | 0.30 | 0.10 to 0.50 | Blend of prediction and measurement |
-| kalman_r | 5.0 | 1 to 20 | Observation noise; initialised per mode and synchronised to the learner |
-| anchor_margin | 0.15 | 0.05 to 0.30 | Margin for stable-state suppression |
+| anchor_margin | 0.15 | 0.05 to 0.30 | Stable-state suppression margin (normal only) |
 | cpu_gate / io_gate | 8.0 / 4.0 | 3 to 25 / 1 to 16 | Activity gates: CPU share and disk MB/s |
 
-Mode initial values (the rest use defaults): normal target 50; deep target 40, cooloff 240, kalman_r 4.0, learning_rate 0.60, pid_kp 0.80, deepen_theta 0.50; full target 30, cooloff 180, kalman_r 3.0, learning_rate 0.70; extreme target 20, cooloff 60, kalman_r 2.0, learning_rate 0.85, pid_kp 0.90, pid_kd 0.15, cpu_gate 4.0, io_gate 2.0. Each mode tunes only parameters with a consumer: normal tunes all; deep excludes `layer3_agg_gate` and `anchor_margin`; full/extreme also exclude `deepen_theta`. Game windows clear the evaluation window and tune nothing; evaluation runs every 5 rounds and diagnoses once the window has 5 rounds; a parameter changes one step only after the same symptom appears twice in the same direction, does not change again within 30 rounds, and reverse conflicts freeze the smaller step (`anchor_margin`, `cpu_gate` and `io_gate` are exempt). After saving, the running configuration is updated and PID gains plus `kalman_r` are synchronised.
+Single source for target (`target_usage`) and `kalman_r`: `ModePolicy`
 
-Diagnosis evidence:
+| Mode | target | kalman_r |
+|---|---:|---:|
+| normal | 50 | 5.0 |
+| deep | 40 | 4.0 |
+| full | 30 | 3.0 |
+| extreme | **20 (kept)** | 2.0 |
 
-- `deepen_theta`: raise (less deep trimming) when average deep extra release is <10MB × scale; lower (more deep trimming) when the share of profiles with θ>0.6 is <15% and memory is above target.
-- `layer3_agg_gate` (normal only): lower (easier to trigger) when L3 trigger rate is <10% and memory is above target; raise (harder to trigger) when the trigger rate is ≥90% and `deepen_extra / layer3_ran < 50MB × scale` (insufficient deep aggregation gain, measured by `deepen_extra`).
-- `pid_kp`: lower when memory amplitude is >10%, or pressure variation is >0.2 with page faults/second >80; raise when more than 5 points above target with successful trims. `pid_kd`: raise when amplitude is >8%; lower when amplitude is <3% and memory is below target.
-- `target_usage`: lower when memory is more than 10 points below target; raise when more than 10 points above target with successful trims.
-- `cooloff_base`: shorten when the cooldown count exceeds 20% of trims; lengthen when repeat failures exceed max(5% of trims, 2).
-- `learning_rate`: lower when amplitude >10% or variation >0.2 with page faults/second >80; raise when amplitude <4%, below target, with trims and <60MB released per process.
+`EfisController.get_params()` still emits these two keys as read-only facades for PID, cleaner, T1 P, CLI/GUI and learner; EFIS diagnosis never modifies the target. extreme 20 is best-effort: observed B average may stay above 20; the target is not raised. Target frequency is constrained by result-based low-yield backoff (below).
+
+Mode initial values (the rest use defaults): normal none; deep cooloff 240, learning_rate 0.60, pid_kp 0.80, deepen_theta 0.50; full cooloff 180, learning_rate 0.70; extreme cooloff 60, learning_rate 0.85, pid_kp 0.90, pid_kd 0.15, cpu_gate 4.0, io_gate 2.0. Each mode tunes only parameters with a consumer: normal tunes all 10; deep excludes `layer3_agg_gate` and `anchor_margin`; full/extreme also exclude `deepen_theta`. Game windows clear the evaluation window and tune nothing; evaluation runs every 5 rounds and diagnoses once the window has 5 rounds; a parameter changes one step only after the same symptom appears twice in the same direction, does not change again within 30 rounds, and reverse conflicts freeze the smaller step (`anchor_margin`, `cpu_gate`, `io_gate` exempt). After saving, the running configuration is updated and PID gains plus `kalman_r` are synchronised.
+
+**v6 migration**: old v3/v4/v5 state is backed up as `.vN.bak` (numbered if needed) and then **fully reset** — old params, symptoms, adjustment log and cycle are discarded; four-mode defaults apply; only a valid `current_mode` is kept; an event is logged; state never stores `target_usage`/`kalman_r`. Rationale: old parameters came from the old engine and sat at bounds; they are not compatible with 6.0 target/transaction semantics.
+
+**B-line pressure input**: `mem_avg` uses the 1-second B average of the evaluation window (falling back to T1 `mem_pct`); `mem_hi/lo` use B max/min; `mem_amp=(max-min)/avg`; target comes from ModePolicy. `b_avg/b_min/b_max/b_over/b_ticks/b_target` are passed into EFIS stats.
+
+Diagnosis evidence (10 operational parameters only):
+
+- `deepen_theta`: raise when average deep extra release is <10MB × scale; lower when the share of profiles with θ>0.6 is <15% and B average is above target.
+- `layer3_agg_gate` (normal only): lower when L3 trigger rate is <10% and B average is above target; raise when the trigger rate is ≥90% and `deepen_extra / layer3_ran < 50MB × scale`.
+- `pid_kp`: lower when B amplitude is >10%, or agg variation is >0.2 with page faults/second >80; raise when B average is more than 5 points above target with successful trims. `pid_kd`: raise when B amplitude is >8%; lower when <3% and B average is below target.
+- `cooloff_base`: shorten when cooldown count exceeds 20% of trims; lengthen when repeat failures exceed max(5% of trims, 2).
+- `learning_rate`: lower when B amplitude >10% or agg variation >0.2 with page faults/second >80; raise when B amplitude <4%, below target, with trims and <60MB released per process.
 - `composite_kalman_w`: lower when release per process is <20MB; raise when >100MB.
-- `anchor_margin`: lower (tighter suppression) when suppression occurs and memory is above target; raise (looser suppression) when suppression is zero and memory is more than 5 points below target.
-- `cpu_gate` / `io_gate`: raise (relax admission) when above target with fewer trims than rounds; lower (tighten the gate) when repeat failures are high.
-- `kalman_r`: managed by mode initial values and parameter bounds and synchronised to the learner; diagnosis does not change it directly.
+- `anchor_margin`: lower (tighter suppression) when suppression occurs and B average is above target; raise when suppression is zero and B average is more than 5 points below target.
+- `cpu_gate` / `io_gate`: raise (relax admission) when B average is above target with fewer trims than rounds; lower (tighten) when repeat failures are high.
+
+**Target transaction low yield (TargetController)**: in addition to release <64MB, a target transaction whose post-completion usage is still above target +1 point counts as low yield; two consecutive low results double the cooldown up to 60 s; only returning within target +1 clears it. extreme 20 is kept; the backoff constrains transaction frequency, not the target.
+
+**L diagnostic line** (about every 120 s; T1/C/B/O main format unchanged): after the original 10 fields it appends `prio_set|prio_restored|gap_rounds|fast_trims|target_tx|target_low` to validate priority, gap rounds, fast retrims, target transactions and low-yield events.
 
 ---
 
@@ -305,7 +335,7 @@ MemWise/
 │  ├─ lanes.py            异步单飞 lane 与窗口账本
 │  ├─ ops.py              系统操作执行器（唯一系统原语入口）
 │  ├─ pressure.py         1 秒目标控制器（只决策与提交）
-│  ├─ modes.py            模式策略与目标上限
+│  ├─ modes.py            模式策略与目标（target）/kalman_r 单一来源
 │  ├─ cleaner.py          进程清理、Memory Gate 与组合判定
 │  ├─ judger.py           候选判定与安全门
 │  ├─ learner.py          画像、先验与学习

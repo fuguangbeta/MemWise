@@ -15,6 +15,8 @@ COOLDOWN_AFTER_END = {m: get_policy(m).target_cooldown_s for m in ('normal', 'de
 # 连续低产退避：单次 <64MB 不触发（实验 B1 噪声），连续 2 次后按 2^(n-1) 放大，上限 60s。
 LOW_YIELD_BYTES = 64 << 20
 LOW_YIELD_MAX_COOLDOWN = 60.0
+# 结果低产线：完成后占用仍高于目标 +1 个百分点，也视为低产（释放了但没压到目标附近）。
+LOW_YIELD_OVER_MARGIN = 1.0
 
 
 class TargetController:
@@ -32,6 +34,8 @@ class TargetController:
         self._last_end = {}
         self._low_streak = {}
         self._mode_seen = None
+        self._last_pct = None
+        self._low_events = 0
 
     @staticmethod
     def _new_window():
@@ -63,11 +67,8 @@ class TargetController:
             self._stop.wait(_wait)
 
     def _target_for(self, mode):
-        try:
-            _ep = (self.efis.get_params(mode) or {}).get('target_usage')
-        except Exception:
-            _ep = None
-        return effective_target(mode, _ep)
+        # 目标单一来源：ModePolicy.target（EFIS 不再保存/调整目标）。
+        return effective_target(mode)
 
     def cooldown_for(self, mode):
         base = COOLDOWN_AFTER_END.get(mode, 30.0)
@@ -83,8 +84,11 @@ class TargetController:
             return True
         return (now - last) >= self.cooldown_for(mode)
 
-    def note_target_result(self, mode, gain_bytes, now=None):
-        """目标事务完成（含失败/低产）后的完成时点与退避；不改变任何现有统计。"""
+    def note_target_result(self, mode, gain_bytes, now=None, pct=None):
+        """目标事务完成后的完成时点与退避：释放 <64MB 或完成后占用仍高于目标+1 都算低产。
+
+        pct 缺省取控制器最近一次 1s 采样（生产路径）；不改变任何现有释放/账本统计。
+        """
         now = time.time() if now is None else float(now)
         with self._lock:
             self._last_end[mode] = now
@@ -92,8 +96,17 @@ class TargetController:
                 gain = int(gain_bytes or 0)
             except Exception:
                 gain = 0
-            if gain < LOW_YIELD_BYTES:
+            if pct is None:
+                pct = self._last_pct
+            over = False
+            if pct is not None:
+                try:
+                    over = float(pct) > (self._target_for(mode) + LOW_YIELD_OVER_MARGIN)
+                except Exception:
+                    over = False
+            if gain < LOW_YIELD_BYTES or over:
                 self._low_streak[mode] = int(self._low_streak.get(mode, 0) or 0) + 1
+                self._low_events += 1
             else:
                 self._low_streak[mode] = 0
 
@@ -137,6 +150,7 @@ class TargetController:
             w['pct_max'] = max(w['pct_max'], pct)
             if pct > target:
                 w['above'] += 1
+            self._last_pct = pct
         if pct <= trigger or game or manual:
             if pct > target and (game or manual):
                 with self._lock:

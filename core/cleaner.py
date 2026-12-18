@@ -68,6 +68,8 @@ class PareCleaner:
         self._low_pri_pids = set()
         self._mem_pri_set = set()  # 已设 MemoryPriority 的 PID（Nt 42 一次性特性：防重复无效调用）
         self._mem_pri_orig = {}    # {pid: 降低前读回的真实原值}（恢复用；通常 5=NORMAL）
+        self._prio_set_n = 0       # 诊断计数：MemoryPriority 降为 1 成功次数（累计）
+        self._prio_restored_n = 0  # 诊断计数：MemoryPriority 恢复成功次数（累计）
         self._fc_fail_streak = 0
         self._fc_backoff_until = 0.0
         self._fast_track = {}  # {pid: create} 高回填率进程，gap-fill 期间快速重清（create 供身份复检）
@@ -845,6 +847,7 @@ class PareCleaner:
                 if winapi.set_memory_priority(pid, _orig if _orig in (1, 2, 3, 4, 5) else 5):
                     self._mem_pri_set.discard(pid)
                     self._mem_pri_orig.pop(pid, None)
+                    self._prio_restored_n += 1
         except Exception:
             pass
 
@@ -896,6 +899,7 @@ class PareCleaner:
                 if winapi.set_memory_priority(pid, 1):
                     self._mem_pri_set.add(pid)
                     self._mem_pri_orig[pid] = int(_orig)
+                    self._prio_set_n += 1
         # 已退出 PID 清簿记（不尝试恢复不存在的进程）
         alive = {s.pid for s in snaps}
         self._low_pri_pids &= alive

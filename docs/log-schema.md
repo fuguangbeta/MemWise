@@ -1,6 +1,6 @@
 # MemWise 日志编码规范（T1 / C / B / O / S / R / L / P）
 
-> 适用版本：**6.0.071**（6.0 系列累计 71 条，含上一轮待发 3 条；当前本地构建 6.0.071.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.077**（6.0 系列累计 77 条，含上一轮待发 3 条；当前本地构建 6.0.077.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 > 高频周期日志采用位置编码：首字段标识类型，字段顺序固定；T1/C/B/O/R/L/P 行不带 `[时间][类别]` 前缀（raw 写出），时间由 T1 的 epoch 提供；`[启动]` 的 S 行带常规前缀。低频 `[启动]`/`[界面]`/`[异常]`/`[配置]` 保留可读文本。
 
@@ -34,7 +34,7 @@ T1|epoch|mode|G|mem%|availMB|dur|trim|fail|probe_ok/probe_total|cycle_freed|agg|
 - B抑制：`稳态抑制/回弹后退/WS未填满` 三项，每项为 `回涨样本/拦截样本`（回涨 ≥60% 计为回涨样本），逗号分隔。
 - M段：normal/deep 恒为 `-`；full/extreme 为 `G<全局轮数>/<全局释放MB>`，并按例外追加：`_c<combine页数>`（有合并产出）、`_f<硬缺页次数>`（>0）、`_r<回弹候选>h<回弹命中>`（有候选）。例：`G3/554.0_c3462_f1695_r40h12`。
 - K原因：本轮拦截原因 `code:count`，最多 5 项；无拦截时为空。
-- P参数：`target_usage/紧急阈值/cpu_gate/io_gate`（取自当前 EFIS 参数与配置）。
+- P参数：`target_usage/紧急阈值/cpu_gate/io_gate`（target 由模式策略给值，其余取自当前 EFIS 参数与配置）。
 - F前台：`F:<前台进程名>/<未变秒数>`；进程名截断 12 字符；无前台时进程名为 `-`（如 `F:-/123`），仅在取值异常时写 `F:-/-`。
 - pending：`-` 表示闭合；否则为未完成标记列表（见上节）。T1 不设单独的 closed 字段，`pending=-` 即闭合。
 
@@ -59,7 +59,7 @@ C|cycle_freed|netMB|sys|trim|probe_ok/probe_total|avg_pass|ops(5)|top|reasons|me
 B|mode|target|avg%|min%|max%|over_ticks/total_ticks|global_rounds/shell_rounds|guard_skips|controller_cpu_s
 
 - 由 1 秒压力控制器采样、报告时取窗并清零；窗口与 T1/C 对齐。
-- target：本窗口有效目标（EFIS 目标与模式上限取小）；avg/min/max：窗口内占用均值/最小/最大。
+- target：本窗口有效目标（模式固定目标；normal 50 / deep 40 / full 30 / extreme 20）；avg/min/max：窗口内占用均值/最小/最大。
 - over_ticks：占用 `> target` 的 tick 数；total_ticks：窗口采样 tick 数。
 - global_rounds：本窗口 Reclaim 目标事务的全局清除轮数；shell_rounds：deep 目标壳层与 Reclaim 全局失败回退壳层的轮数。
 - guard_skips：因游戏、手动优化或鼠标拖拽而跳过目标触发的 tick 数。
@@ -87,7 +87,7 @@ S|mode|interval|gap|em|passes|ops|log|lang|never|game
 ## R / L / P（辅助诊断行，raw）
 
 - `R|hot|refillMB|last_freeMB`：回涨状态翻转时写出；`hot` 为 1/0，`refillMB` 为回涨量（MB），`last_freeMB` 为上轮进程释放量（MB）。
-- `L|profiles|anchors|fallback|supp|mode|warm/calib|params|dwell_skip|freeze`：约每 120 秒写出；依次为画像数、锚点数、回弹条目数、抑制计数、模式、ERIS 预热/标定状态、当前 EFIS 参数、停留跳过次数、冲突冻结次数。
+- `L|profiles|anchors|fallback|supp|mode|warm/calib|params|dwell_skip|freeze|prio_set|prio_restored|gap_rounds|fast_trims|target_tx|target_low`：约每 120 秒写出；前 10 字段依次为画像数、锚点数、回弹条目数、抑制计数、模式、ERIS 预热/标定状态、当前 EFIS 参数（含 target/kalman 只读 facade）、停留跳过次数、冲突冻结次数；后 6 个为累计诊断计数：MemoryPriority 设置/恢复成功次数、gap 进程轮提交数、fast retrim 成功次数、目标事务提交数、目标事务低产事件数（含完成后仍高于目标+1 的结果低产）。不改 T1/C/B/O 主格式。
 - `P|probe_total|ok|pf_over|incomplete`：约每 120 秒写出；试探总数、合格数、缺页超预算数、未完成数。
 
 ## 原因记号

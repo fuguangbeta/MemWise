@@ -1,6 +1,7 @@
 """
-EFIS 调参器 —— 因果诊断驱动的 12 参数自适应
-按清理模式 4 组隔离（每组白名单见 MODE_TUNE_WHITELIST）；状态 schema v5（场景维度已删）
+EFIS 调参器 —— 因果诊断驱动的 10 参数自适应
+目标（target）与 kalman_r 由 ModePolicy 单一给值；EFIS 只调有消费方/规则的操作参数。
+按清理模式 4 组隔离（每组白名单见 MODE_TUNE_WHITELIST）；状态 schema v6（整套重置基线）
 """
 from core.modes import get_policy
 import os, time, json
@@ -27,11 +28,9 @@ PARAMS = {
     "layer3_agg_gate":    {"min": 0.30, "max": 0.70, "default": 0.60, "step": 0.05},
     "pid_kp":             {"min": 0.45, "max": 2.00, "default": 0.60, "step": 0.10},  # min 0.45：防漂移触底（0.30 时高压峰值 agg 仅 0.38，稳态豁免失效）
     "pid_kd":             {"min": 0.05, "max": 0.35, "default": 0.10, "step": 0.05},  # max 0.35：防漂移触顶（0.50 的 D 项振荡尖峰，90 分位失真）
-    "target_usage":       {"min": 30,   "max": 65,   "default": 60,   "step": 2},
     "cooloff_base":       {"min": 60,   "max": 360,  "default": 360,  "step": 30},
     "learning_rate":      {"min": 0.10, "max": 0.90, "default": 0.50, "step": 0.05},  # EWMA 反馈学习率（λ）：接入 record_clean 的 gain/cost EWMA 主通道，fast/slow 趋势通道固定
     "composite_kalman_w": {"min": 0.10, "max": 0.50, "default": 0.30, "step": 0.05},
-    "kalman_r":           {"min": 1.0,  "max": 20.0,  "default": 5.0,   "step": 1.0},
     "anchor_margin":      {"min": 0.05, "max": 0.30, "default": 0.15,  "step": 0.05},  # 稳态锚点抑制余量（P1-D：余量小=抑制更严/清理更多；余量大=更保守）
     # ── 活跃门（2026-09-11 审查 F22 新增）：原为硬编码常量，而这两个门是量化收益最大的单点
     #    （CPU 门在浏览器高峰/IDE 编译场景影响 18-26% 释放量、IO 门在下载/播放场景 4.9%），
@@ -40,18 +39,13 @@ PARAMS = {
     "io_gate":            {"min": 1.0,  "max": 16.0, "default": 4.0,   "step": 1.0},   # IO 活跃门（MB/s）
 }
 
-# target_usage 全局下限 30；full 允许下探到 20、extreme 到 15（仅这两种模式）
-MODE_TARGET_MIN = {"full": 20, "extreme": 15}
-
 def _param_bounds(mode, param):
     cfg = PARAMS[param]
-    lo = cfg["min"]
-    if param == "target_usage":
-        lo = MODE_TARGET_MIN.get(mode or "normal", lo)
-    return lo, cfg["max"]
+    return cfg["min"], cfg["max"]
 
 WINDOW = 5
 EVAL_INTERVAL = 5
+STATE_VERSION = 6   # v6：目标/kalman_r 迁入 ModePolicy；10 参数；旧状态备份后整套重置
 # 同参数两次调整之间的最小间隔（轮）。2026-10-16 依据实测取值：cooloff_base 中位停留仅 10 轮、
 # cpu_gate/io_gate 15 轮（其余参数 126~676 轮）——这三项被 _apply 的协方差冻结刻意豁免，
 # 于是"同向连续 2 次才调"挡不住 A→B→A 交替（方向一换计数器就清零重来）。本常量只**延迟**
@@ -63,25 +57,20 @@ MIN_ADJUST_DWELL = 30
 #    模式切换互不污染。原有"模式×场景 16 组"那一层只切参数、不切清理深度（深度由模式本身
 #    与用户设置决定），实测本机 16 组里 development 从未出现、还留有旧版场景名遗留的孤儿组，
 #    收益小于复杂度，故整体移除；状态升级时每个模式保留当时生效的场景组，行为零跳变 ──
-# 四模式目标梯度：normal 50 / deep 40 / full 30 / extreme 20；
-# full 下限 20、extreme 下限 15，target 只是压力目标，不保证物理占用达到该值；
-# 激进模式冷却更短、对新观测更敏感、反馈适应更快；其余无消费方逻辑/实验依据的
-# 参数保持 PARAMS 默认，靠 EFIS 在各自组内自适应）
+# 目标与 kalman_r 已迁入 ModePolicy（target / kalman_r），不再在 EFIS 状态/诊断里。
+# 下列仅保留有消费方、有诊断规则的操作参数初始值；其余取 PARAMS 默认。
 MODE_DEFAULTS = {
-    "normal": {"target_usage": 50},
+    "normal": {},
     "deep": {
-        "target_usage": 40, "cooloff_base": 240, "kalman_r": 4.0,
-        "learning_rate": 0.60, "pid_kp": 0.80, "deepen_theta": 0.50,
+        "cooloff_base": 240, "learning_rate": 0.60, "pid_kp": 0.80, "deepen_theta": 0.50,
     },
     "full": {
-        "target_usage": 30, "cooloff_base": 180, "kalman_r": 3.0,
-        "learning_rate": 0.70,
+        "cooloff_base": 180, "learning_rate": 0.70,
     },
     # Extreme 独立组：状态/调参桶完全独立；在安全边界内放开响应与活跃门。
-    # target 20 已贴近本机 Extreme floor（19–26%）；再低只是提高攻击性，不代表更多释放。
+    # target 20 由 ModePolicy 固定，保持 best-effort；EFIS 不再改目标。
     "extreme": {
-        "target_usage": 20, "cooloff_base": 60, "kalman_r": 2.0,
-        "learning_rate": 0.85, "pid_kp": 0.90, "pid_kd": 0.15,
+        "cooloff_base": 60, "learning_rate": 0.85, "pid_kp": 0.90, "pid_kd": 0.15,
         "cpu_gate": 4.0, "io_gate": 2.0,
     },
 }
@@ -89,7 +78,7 @@ MODE_DEFAULTS = {
 # 每模式参与调参的参数白名单（无消费方的参数不参与调参，防无效调参污染他模式）：
 # normal 全调；deep/full/extreme 恒触发 L3（gate 无消费）且跳过稳态锚点
 # 抑制（anchor_margin 无消费）；full 全档深清（deepen_theta 无消费）。
-# ⚠ 响应类参数（pid_kp/pid_kd/target_usage）在 gap 轻量阶段的 PID 输出真实生效
+# ⚠ 响应类参数（pid_kp/pid_kd）在 gap 轻量阶段的 PID 输出真实生效
 # （agg 强制 ≥0.8 仅作用于收割 optimize 分支）——full 必须保留调参（2026-08-16 实验实证）
 MODE_TUNE_WHITELIST = {
     "normal": list(PARAMS.keys()),
@@ -167,12 +156,13 @@ class EfisController:
             self._last_change.clear()   # 新模式=新上下文：不继承上一模式的停留计时钟
 
     def get_params(self, mode=None):
-        """返回指定（或当前）模式的参数快照（浅拷贝）；target_usage 受模式上限钳制。"""
+        """返回指定（或当前）模式的参数快照（浅拷贝）；target_usage/kalman_r 由 ModePolicy 只读注入。"""
         _m = mode or self.current_mode
-        _p = dict(self._group(mode)["params"])
+        _p = dict(self._group(_m)["params"])
         try:
-            _p["target_usage"] = min(float(_p.get("target_usage", 60)),
-                                    float(get_policy(_m).target_cap))
+            _pol = get_policy(_m)
+            _p["target_usage"] = float(_pol.target)
+            _p["kalman_r"] = float(_pol.kalman_r)
         except Exception:
             pass
         return _p
@@ -184,6 +174,22 @@ class EfisController:
         静默回退默认值（本次验收即因此暴露）。改为显式拼接，对真实路径行为逐字一致。"""
         return os.path.join(os.path.dirname(self.state_path), "memwise_efis_state.json")
 
+    def _backup_old_state(self, efis_path, version):
+        """旧调参状态先备份（.vN.bak / .old.bak；重名加序号），再重置——不丢旧证据。"""
+        import shutil
+        try:
+            v = str(version) if version is not None else None
+            dst = efis_path + (".v%s.bak" % v if v else ".old.bak")
+            if os.path.exists(dst):
+                i = 1
+                while os.path.exists(dst + ".%d" % i):
+                    i += 1
+                dst = dst + ".%d" % i
+            shutil.copy2(efis_path, dst)
+            return dst
+        except Exception:
+            return ""
+
     def load(self):
         if not self.state_path:
             return
@@ -193,7 +199,6 @@ class EfisController:
         try:
             with open(efis_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            # 2026-12-17（第5段 D3-L4.2）：顶层/版本类型异常不得静默清空调参成果。
             if not isinstance(data, dict):
                 raise ValueError("调参状态顶层不是对象")
             efis = data.get("efis", {})
@@ -202,53 +207,43 @@ class EfisController:
             version = efis.get("version", 3)
             if isinstance(version, bool) or not isinstance(version, (int, float)):
                 raise ValueError("调参状态 version 类型非法: %r" % (version,))
-            if isinstance(version, (int, float)) and version < 5:
-                # 2026-12-15（D3-L5.2）：旧调参 schema 的兼容迁移留痕（不静默）
-                try:
-                    from core.engine import _event_log
-                    _event_log("调参状态旧版(v%s)已兼容加载/迁移" % version)
-                except Exception:
-                    pass
-            if version >= 4:
-                if version >= 5:
-                    # v5：每模式一组（扁平）——mode_params[mode] = {"params":…, "symptoms":…}
-                    for mode, g in efis.get("mode_params", {}).items():
-                        if mode not in MODE_TUNE_WHITELIST or not isinstance(g, dict):
-                            continue
-                        if not isinstance(g.get("params"), dict):
-                            continue
-                        self._merge_group(self._group(mode), g, mode)
-                else:
-                    # v4 → v5 迁移（2026-09-26 删除场景维度）：每个模式保留"当前场景"那一组
-                    # ——即重启后本应生效的那组，故迁移不改变当下实际行为；其余场景组丢弃
-                    # （含旧版场景名遗留的孤儿组）。找不到当前场景组时依次回退 general、
-                    # 任一有效组，保证已有调参成果的模式组不空手而归。
-                    scene = efis.get("current_scene", "general")
-                    for mode, scenes in efis.get("mode_params", {}).items():
-                        if mode not in MODE_TUNE_WHITELIST or not isinstance(scenes, dict):
-                            continue
-                        g = scenes.get(scene)
-                        if not isinstance(g, dict):
-                            g = scenes.get("general")
-                        if not isinstance(g, dict):
-                            g = next((x for x in scenes.values() if isinstance(x, dict)), None)
-                        if not isinstance(g, dict) or not isinstance(g.get("params"), dict):
-                            continue
-                        self._merge_group(self._group(mode), g, mode)
+            try:
+                from core.engine import _event_log
+            except Exception:
+                _event_log = None
+            if version < STATE_VERSION:
+                # 6.0：整套 EFIS 重置。旧参数/症状/日志/cycle 不再沿用；
+                # 先备份再重置，避免旧引擎调参成果与新目标/新事务语义混用。
+                _dst = self._backup_old_state(efis_path, version)
+                self.mode_params = {}
                 self.current_mode = efis.get("current_mode", "normal")
                 if self.current_mode not in MODE_TUNE_WHITELIST:
                     self.current_mode = "normal"
-                self._cycle = efis.get("cycle_count", 0)
-                self._adjust_log = efis.get("adjust_log", [])[-50:]
-            else:
-                # v3 及更早迁移（2026-08-16）：旧全局 params → normal 组（含旧症状，调参成果零丢失）。
-                # 旧 scene_params 不再读取——场景维度已删，其内容本就是分组前的历史碎片。
-                self._cycle = efis.get("cycle_count", 0)
-                self._adjust_log = efis.get("adjust_log", [])[-50:]
-                ng = self._group("normal")
-                self._merge_group(ng, {"params": efis.get("params", {}),
-                                       "symptoms": efis.get("symptoms", {})}, "normal")
-            # 顶格症状清洗（沿用 v2.4 逻辑，逐模式组执行）
+                self._window.clear()
+                self._cycle = 0
+                self._adjust_log = []
+                self._last_change.clear()
+                if _event_log:
+                    _event_log("调参状态旧版(v%s)已备份%s并重置为 6.0 调参基线" % (version, ("为 " + os.path.basename(_dst)) if _dst else ""))
+                self.save()
+                return
+            if version > STATE_VERSION:
+                # 更高版本不静默覆盖：内存用默认，文件保留，等待新版本程序处理。
+                if _event_log:
+                    _event_log("调参状态版本(v%s)高于当前(v%s)，本次按默认调参且不覆盖文件" % (version, STATE_VERSION))
+                return
+            for mode, g in efis.get("mode_params", {}).items():
+                if mode not in MODE_TUNE_WHITELIST or not isinstance(g, dict):
+                    continue
+                if not isinstance(g.get("params"), dict):
+                    continue
+                self._merge_group(self._group(mode), g, mode)
+            self.current_mode = efis.get("current_mode", "normal")
+            if self.current_mode not in MODE_TUNE_WHITELIST:
+                self.current_mode = "normal"
+            self._cycle = efis.get("cycle_count", 0)
+            self._adjust_log = efis.get("adjust_log", [])[-50:]
+            # 顶格症状清洗（逐模式组）
             for _m, g in self.mode_params.items():
                 syms = g.get("symptoms", {})
                 for k in list(syms.keys()):
@@ -261,9 +256,6 @@ class EfisController:
                         syms.pop(k, None)
                     elif k.endswith("-") and g["params"].get(base, 0) <= _lo + 1e-9:
                         syms.pop(k, None)
-            # 旧结构迁移后立即按新结构落盘（幂等：v5 文件不会再触发）
-            if version < 5:
-                self.save()
         except Exception as _e:
             try:
                 from core.engine import _event_log
@@ -272,6 +264,9 @@ class EfisController:
                 pass
             self.mode_params = {}
             self.current_mode = "normal"
+            self._cycle = 0
+            self._adjust_log = []
+
 
     def save(self):
         if not self.state_path:
@@ -281,7 +276,7 @@ class EfisController:
         for mode, g in self.mode_params.items():
             mp[mode] = {"params": dict(g["params"]), "symptoms": dict(g.get("symptoms", {}))}
         data = {"efis": {
-            "version": 5,   # v5：删除场景维度后的扁平结构（每模式一组）；旧版读 v5 会回退模式默认值
+            "version": STATE_VERSION,   # v6：10 个操作参数；target/kalman_r 已迁入 ModePolicy
             "mode_params": mp,
             "current_mode": self.current_mode,
             "cycle_count": self._cycle,
@@ -339,9 +334,15 @@ class EfisController:
     def _diagnose(self):
         w = list(self._window)
         n = len(w)
-        mem_avg = sum(s["mem_pct"] for s in w) / n
-        mem_hi = max(s["mem_pct"] for s in w)
-        mem_lo = min(s["mem_pct"] for s in w)
+        # 压力取 B 窗口 1 秒采样（报告末值只作回退）；目标取 ModePolicy 单一来源。
+        if all(s.get("b_avg") is not None for s in w):
+            mem_avg = sum(float(s["b_avg"]) for s in w) / n
+            mem_hi = max(float(s.get("b_max", s["b_avg"])) for s in w)
+            mem_lo = min(float(s.get("b_min", s["b_avg"])) for s in w)
+        else:
+            mem_avg = sum(s["mem_pct"] for s in w) / n
+            mem_hi = max(s["mem_pct"] for s in w)
+            mem_lo = min(s["mem_pct"] for s in w)
         mem_amp = (mem_hi - mem_lo) / max(mem_avg, 1)
         freed_total = sum(s.get("cycle_freed", 0) for s in w)
         pf_total = sum(s.get("pf_delta", 0) for s in w)
@@ -358,8 +359,7 @@ class EfisController:
         agg_mean = sum(s.get("agg", 0.5) for s in w) / n
         agg_change = sum(abs(s.get("agg", 0.5) - agg_mean) for s in w) / n
         results = {}
-        target = min(float(self.params.get("target_usage", 60)),
-                     float(get_policy(self.current_mode).target_cap))
+        target = float(get_policy(self.current_mode).target)
         if deepen_waste and deepen_cnt > 0:
             results["deepen_theta"] = +1
         elif theta_above < 0.15 and mem_avg > target:
@@ -380,10 +380,6 @@ class EfisController:
         elif mem_amp < 0.03 and mem_avg < target:
             # 振幅极小且内存低于目标 → 系统稳定，降低微分阻尼（原只有 +1 单向爬升）
             results["pid_kd"] = -1
-        if mem_avg < target - 10:
-            results["target_usage"] = -1
-        elif mem_avg > target + 10 and trimmed_total > 0:
-            results["target_usage"] = +1
         if cool_cnt > trimmed_total * 0.2:
             results["cooloff_base"] = -1
         elif repeat_fail > max(trimmed_total * 0.05, 2):
@@ -419,7 +415,7 @@ class EfisController:
 
     def _apply(self, diag):
         # 协方差监控：检测参数反向调整，冻结变动幅度较小的一方
-        # 豁免：anchor_margin 的"-1"语义=收紧抑制=更激进（与 pid_kp+/target_usage+ 同向，符号相反
+        # 豁免：anchor_margin 的"-1"语义=收紧抑制=更激进（与 pid_kp+ 同向，符号相反
         # 但非补偿振荡）；cpu_gate/io_gate 是活跃准入量（放宽≠与 PID 反向调节）——一并排除防误冻结
         # （曾见抑制自平衡被 pid_kp 反向冻结失效）
         _no_freeze = ("anchor_margin", "cpu_gate", "io_gate")
@@ -486,10 +482,10 @@ class EfisController:
         if not self._adjust_log:
             return ""
         PARAM_CN = {"deepen_theta":"深度门槛","layer3_agg_gate":"深层清理","pid_kp":"响应速度",
-                    "pid_kd":"抑制震荡","target_usage":"目标内存",
+                    "pid_kd":"抑制震荡",
                     "cooloff_base":"失败冷却","composite_kalman_w":"卡尔曼权重",
                     "learning_rate":"学习速率",
-                    "kalman_r":"卡尔曼噪声","anchor_margin":"锚点余量",
+                    "anchor_margin":"锚点余量",
                     "cpu_gate":"CPU活跃门","io_gate":"IO活跃门"}
         last = self._adjust_log[-1]
         cn = PARAM_CN.get(last['param'], last['param'])
