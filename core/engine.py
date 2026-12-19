@@ -1409,15 +1409,26 @@ class MemWiseEngine:
         ok = False
         try:
             ok = bool(self.learner.save(self._state_file))
+            if not ok:
+                # 2026-12-19（D14-L4.4）：瞬时占用（杀软/并发）重试一次，不把一次失败误报为目录不可写
+                time.sleep(0.2)
+                ok = bool(self.learner.save(self._state_file))
         except Exception:
             ok = False
-        if not ok and not getattr(self, "_save_warned", False):
+        if ok:
+            self._save_warned = False  # 成功即清除警示，后续失败可再提示
+            return True
+        if not getattr(self, "_save_warned", False):
             self._save_warned = True
             try:
-                self.events.put(('log', "数据无法保存（程序所在目录可能不可写），本次运行的学习与设置不会落盘"))
+                _diag_log("学习数据保存失败：%r" % (getattr(self.learner, "_last_save_error", None),))
             except Exception:
                 pass
-        return ok
+            try:
+                self.events.put(('log', "学习数据保存失败（可能被短暂占用或程序目录不可写），稍后会自动重试"))
+            except Exception:
+                pass
+        return False
 
     def ensure_watchdog(self, daemon_flag=False):
         """看门狗存活自检/自愈（2026-11-06）。

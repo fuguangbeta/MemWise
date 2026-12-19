@@ -633,7 +633,12 @@ class PareLearner:
                     os.fsync(f.fileno())   # 原子替换 + 落盘（2026-11-20 审查 11.4）
                 os.replace(tmp, path)
                 return True
-            except Exception:
+            except Exception as _e:
+                self._last_save_error = "%s: %s" % (type(_e).__name__, _e)  # D14-L4.4：保留原因供诊断
+                try:
+                    os.remove(tmp)
+                except Exception:
+                    pass
                 return False
 
     @classmethod

@@ -34,6 +34,7 @@ _EN = {
     "」的规则吗？": "?",
     "界面回调异常，现场已写入崩溃日志": "UI callback error; details were written to the crash log",
     "优化进行中，无法恢复默认——请等待优化完成后再试": "Optimization in progress; cannot restore defaults — wait for it to finish",
+    "移除失败": "Failed to remove",
     "「启动时自动检查更新」": "“Check for updates at startup”",
     "1. 开启后每次启动都会自动查询一次": "1. When on, it queries once on every launch",
     "2. 手动检查不受此开关影响，随时可用": "2. Manual checks are always available regardless of this switch",

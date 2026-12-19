@@ -5664,8 +5664,11 @@ check("DPI：WM_DPICHANGED 分支 + 共享整树重建入口 + 启动缩放",
       "0x02E0" in _g72 and "def _on_dpi_changed" in _g72
       and "def _hard_rebuild_ui" in _g72 and '"tk", "scaling"' in _g72
       and "def get_window_dpi" in _w72)
-check("更新下载：require_sha 兜底下沉到 download 且 GUI 显式要求",
-      "require_sha=False" in _u72 and "require_sha=True" in _g72 and '"no_sha"' in _g72)
+check("更新下载：require_sha 兜底下沉到 download 且默认强制（D7-L2.1）",
+      "require_sha=True" in _u72 and "require_sha=True" in _g72 and '"no_sha"' in _g72)
+import core.update as _upB3
+_okB3, _whyB3 = _upB3.download("https://127.0.0.1:9/x", os.path.join(tempfile.gettempdir(), "mw_b3_nosha.exe"), sha256=None)
+check("D7-L2.1 无哈希下载默认拒绝（no_sha，不发起网络）", (_okB3, _whyB3) == (False, "no_sha"), "%r %r" % (_okB3, _whyB3))
 check("无 PyYAML 时禁止共享导出（本机备份允许未脱敏）",
       "class ExportBlocked" in _b72 and "allow_unredacted" in _b72
       and "except backup.ExportBlocked" in _g72

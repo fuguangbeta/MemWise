@@ -432,7 +432,7 @@ def _download_ranges(url, dest, total, proxy, progress, cancel):
             except Exception: pass
 
 def download(url, dest, sha256=None, size=None, proxy=None, progress=None, cancel=None,
-             require_sha=False):
+             require_sha=True):  # 2026-12-19 D7-L2.1：安全兜底默认强制哈希，调用方不传也拒绝无哈希下载
     """下载到 dest（内部先写 .part，校验通过后改名转正）。返回 (ok, reason)。
 
     progress(done, total) 每块回调一次；cancel() 返回 True 则中止。

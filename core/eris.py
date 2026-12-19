@@ -318,8 +318,9 @@ def calib_valid(calib):
                 k = b.get("k")
                 if not isinstance(k, (int, float)) or not (k > 0) or not math.isfinite(k):
                     return False
-                if not isinstance(b.get("med", 0.0), (int, float)) or not math.isfinite(b.get("med", 0.0)):
-                    return False
+                _med = b.get("med")
+                if not isinstance(_med, (int, float)) or not math.isfinite(_med) or not (_med > 0):
+                    return False  # 2026-12-19 D3-L4.1：缺 med/非正数视为无效校准（原默认 0 仍有效导致永不重标）
             if not isinstance(one.get("recalib", 0), int) or one.get("recalib", 0) < 0:
                 return False
         return True

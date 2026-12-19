@@ -27,14 +27,21 @@ set_language(CFG.get("language", "zh_CN"))
 _CLI_GUARD_HANDLE = None
 
 def _mutex_busy(name):
-    """只查占用，创建后立即关闭句柄（避免检查本身泄漏句柄）。"""
-    h = ctypes.windll.kernel32.CreateMutexW(None, False, name)
-    busy = ctypes.windll.kernel32.GetLastError() in (0xB7, 5)
+    """只查占用，创建后立即关闭句柄（避免检查本身泄漏句柄）。2026-12-19 D14-L4.2：显式 HANDLE/last_error。"""
     try:
-        ctypes.windll.kernel32.CloseHandle(h)
+        _k = ctypes.WinDLL("kernel32", use_last_error=True)
+        _k.CreateMutexW.restype = ctypes.c_void_p
+        _k.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        _k.CloseHandle.argtypes = [ctypes.c_void_p]
+        _k.CloseHandle.restype = ctypes.c_bool
+        h = _k.CreateMutexW(None, False, name)
+        _err = ctypes.get_last_error()
+        busy = _err in (0xB7, 5)
+        if h:
+            _k.CloseHandle(h)
+        return busy
     except Exception:
-        pass
-    return busy
+        return False
 
 def _acquire_cli_guard(label):
     """2026-12-17（第5段 D15-L2.1）：CLI 写路径（daemon/optimize/learn）与 GUI/其它实例互斥。"""
@@ -363,7 +370,12 @@ def cmd_reset(_):
 
 def cmd_export(args):
     from core import backup as _backup
-    include_learning = "--config-only" not in (args or [])
+    _args = list(args or [])
+    _unknown = [a for a in _args if a != "--config-only"]
+    if _unknown:
+        print(tr_msg("未知参数: ") + " ".join(_unknown))
+        return 2  # 2026-12-19 D14-L1.2：拼错参数必须拒绝，不能静默全量导出
+    include_learning = "--config-only" not in _args
     try:
         p, missing = _backup.export_state("export", include_learning=include_learning)
     except _backup.ExportBlocked as _ex:
@@ -425,10 +437,14 @@ def cmd_install_service(args):
     if args and args[0] == "remove":
         import subprocess
         # shell=False：列表直接传 schtasks，不经过 cmd.exe 二次解析（引号错乱隐患源）
-        subprocess.run(["schtasks", "/delete", "/tn", task_name, "/f"],
-                       capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
-        print(tr("Scheduled Task 已移除"))
-        return
+        _sr = subprocess.run(["schtasks", "/delete", "/tn", task_name, "/f"],
+                             capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        if _sr.returncode == 0:
+            print(tr("Scheduled Task 已移除"))
+            return 0
+        _se = (_sr.stderr or b"").decode("utf-8", "ignore").strip() or (_sr.stdout or b"").decode("utf-8", "ignore").strip()
+        print(tr("移除失败") + (("：" + _se[:160]) if _se else ""))  # 2026-12-19 D14-L1.3：不把失败报成成功
+        return 1
     ok = winapi.set_service_task(task_name, sys.executable, _service_action())
     if ok:
         print(tr("✓ Scheduled Task 已安装 (系统启动时自动运行)"))
