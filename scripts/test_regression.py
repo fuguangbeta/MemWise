@@ -6991,6 +6991,20 @@ finally:
     except Exception: pass
 check("D8-L1.2 悬停仅影响当前按钮，离开恢复且不改 TButton 基样式", _okH, "%r/%r/%r" % (_st1H, _st2H, _fgH))
 
+# 下拉框选中后清除蓝色选区（保留值）
+try:
+    from tkinter import ttk as _ttkC
+    _rcC = _tk51.Tk(); _rcC.withdraw()
+    _ccC = _ttkC.Combobox(_rcC, values=["normal", "full"], state="readonly"); _ccC.set("full"); _ccC.pack()
+    _G72._hook_combobox_ux(_rcC)
+    _ccC.selection_range(0, "end"); _ccC.event_generate("<<ComboboxSelected>>")
+    for _iC in range(5): _rcC.update(); time.sleep(0.01)
+    _okC = (not _ccC.selection_present()) and _ccC.get() == "full"
+finally:
+    try: _rcC.destroy()
+    except Exception: pass
+check("D8/UX 下拉框选中后蓝色选区清除（保留选中值）", _okC)
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:

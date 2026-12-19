@@ -772,6 +772,36 @@ def _hook_button_hover(win):
             pass
     walk(win)
 
+
+def _hook_combobox_ux(win):
+    """2026-12-19：下拉框选中后清除文本选区——否则只读 Combobox 的蓝底高亮会一直保留。
+    只在选中/失焦时清 selection，不改其既有 <<ComboboxSelected>> 业务回调。"""
+    def _clear(e):
+        try:
+            w = e.widget
+            w.selection_clear()
+            try:
+                w.icursor("end")
+            except Exception:
+                pass
+            try:
+                w.after_idle(lambda ww=w: (ww.selection_clear() if ww.winfo_exists() else None))
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+    def walk(w):
+        try:
+            for c in w.winfo_children():
+                if isinstance(c, ttk.Combobox):
+                    c.bind("<<ComboboxSelected>>", _clear, add="+")
+                    c.bind("<FocusOut>", _clear, add="+")
+                walk(c)
+        except Exception:
+            pass
+    walk(win)
+
 def _virtual_screen_rect():
     """D11：虚拟桌面 (left, top, width, height)；多屏/负坐标时不再按主屏夹取。"""
     try:
@@ -1583,6 +1613,7 @@ class MemWiseGUI:
             self._dpi_cur = 96
         self._build_ui()
         _hook_button_hover(self.root)  # 2026-12-19 修复：按按钮独立样式悬停变色（不污染 TButton 基样式）
+        _hook_combobox_ux(self.root)  # 下拉框选中后清除蓝底选区
         self._extreme_startup_checked = False
         self._refresh_mem()
         self._start_mem_bar()   # 内存条独立 300ms 实时刷新（2026-11-20）
@@ -3316,6 +3347,8 @@ class MemWiseGUI:
             try: child.destroy()
             except Exception: pass
         self._build_ui()
+        _hook_button_hover(self.root)  # 重建后重新挂按钮悬停/下拉框 UX
+        _hook_combobox_ux(self.root)
         self._refresh_mem()          # 重启 5s 刷新链（新控件树）
         self._upd_stats()
         self._rerender_log()         # 历史日志按原文缓存重渲染
@@ -3405,6 +3438,8 @@ class MemWiseGUI:
                 # 尽力恢复界面：旧控件树已销毁，重建为新语言界面（2026-08-15 审查：
                 # 原实现只打日志，界面实际已损坏，"已保留原界面"名不副实）
                 self._build_ui()
+                _hook_button_hover(self.root)
+                _hook_combobox_ux(self.root)
                 self._refresh_mem()
                 self._upd_stats()
                 self._log_op("语言已切换")
