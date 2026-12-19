@@ -2801,13 +2801,14 @@ class MemWiseEngine:
     def _write_aux_diag(self):
         try:
             _lr = self.learner
+            _wm = getattr(self, '_window_mode', None) or CFG.get('clean_mode', 'normal')  # D10-L1.2：L 行模式/参数取当前窗口状态，不取下一窗
             _prof = len(_lr.profiles)
             _anch = len(getattr(_lr.stable_anchors, 'anchors', {}) or {})
             _back = len(getattr(_lr.rebound, 'ewma', {}) or {})
             _sup = getattr(self.judger, 'suppress_cnt', 0)
             _ep = {}
             try:
-                _ep = self.efis.get_params(CFG.get('clean_mode', 'normal')) or {}
+                _ep = self.efis.get_params(_wm) or {}
             except Exception:
                 pass
             _key = ('target_usage', 'kalman_r', 'pid_kp', 'pid_kd', 'learning_rate', 'anchor_margin',
@@ -2816,7 +2817,7 @@ class MemWiseEngine:
             _eb = '?'
             try:
                 from core import eris as _E9
-                _m9 = CFG.get('clean_mode', 'normal')
+                _m9 = _wm
                 if _E9.calibrated(self._eris_calib, _m9):
                     _eb = '已标定 K=%.0f' % _E9.k_value(self._eris_calib, _m9)
                     if _E9.recalib_count(self._eris_calib, _m9):
@@ -2828,7 +2829,7 @@ class MemWiseEngine:
             except Exception:
                 _eb = '?'
             _log_write('诊断', 'L|%d|%d|%d|%d|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%d|%d' % (
-                _prof, _anch, _back, _sup, CFG.get('clean_mode', 'normal'), _eb, _ps,
+                _prof, _anch, _back, _sup, _wm, _eb, _ps,
                 getattr(self.efis, '_dwell_skipped', 0), getattr(self.efis, '_freeze_count', 0),
                 int(getattr(self.cleaner, '_prio_set_n', 0) or 0),
                 int(getattr(self.cleaner, '_prio_restored_n', 0) or 0),

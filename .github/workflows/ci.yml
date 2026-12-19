@@ -20,3 +20,5 @@ jobs:
         run: python -B -c "import ast,io,glob;[ast.parse(io.open(p,encoding='utf-8').read()) for p in glob.glob('**/*.py',recursive=True)]"
       - name: regression
         run: python -B scripts/test_regression.py
+      - name: version audit
+        run: python -B scripts/version_audit.py --strict

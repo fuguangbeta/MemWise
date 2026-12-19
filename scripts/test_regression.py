@@ -37,7 +37,10 @@ _tf_mod.mkdtemp = _mkdtemp_tracked
 _atexit.register(lambda: [_shutil.rmtree(_d, ignore_errors=True) for _d in _TEST_TMP_DIRS])
 
 errors = []
+_CHECK_N = 0
 def check(name, cond, detail=""):
+    global _CHECK_N
+    _CHECK_N += 1  # D10-L1.1：实际执行断言计数（非源码行数）
     if not cond:
         print(f"  [FAIL] {name}" + (f"  {detail}" if detail else ""))
         errors.append(name)
@@ -2808,9 +2811,14 @@ _s44 = {"standby": 1, "modified": 2, "filecache": 3, "registry": 4, "volume": 5,
 _m44 = {"pct": 70}
 set_language("zh_CN")
 _stub44._upd_dae_ui(_s44, _m44)
+_f2zh = _stub44.lbl_sb.text
 set_language("en")
 _stub44._upd_dae_ui(_s44, _m44)
+_f2en = _stub44.lbl_sb.text
 set_language("zh_CN")
+check("D10-L2.2 F2 状态栏中英均渲染，英文无中文残留",
+      ("系统杂项" in str(_f2zh)) and ("System" in str(_f2en)) and not any("\u4e00" <= _c <= "\u9fff" for _c in str(_f2en)),
+      "%r / %r" % (_f2zh, _f2en))
 _root44.destroy()
 # ── F3 导入结果检查（失败有提示且不重启；backup 层零改动）──
 check("F3 GUI 接住 import_state 结果且失败不重启",
@@ -5820,8 +5828,8 @@ check("D5-L2.2 超时分支不再抢先写冷却（L3 同理；真实结果由 s
       and "self.judger.mark_failed(_s.name.lower(), max(1, _tc))" not in _cl72
       and "不抢先写冷却" in _tr72)
 
-check("D13-L2.1 CI 不依赖未入库脚本，解释器统一 3.14",
-      "version_audit.py" not in _ci72 and "python-version: '3.14'" in _ci72)
+check("D13-L2.3 CI 运行版本审计，解释器统一 3.14",
+      "version_audit.py --strict" in _ci72 and "python-version: '3.14'" in _ci72)
 if _va72:
     check("D9-L2.1 版本/身份审计能力完整（本地工具；缺失时回归跳过）",
           "audit_release_identity" in _va72 and "def _excluded_modules_from_spec" in _va72)
@@ -5949,7 +5957,7 @@ if _dev72:
 if _sync72:
     check("D9-L3.1/L4.2/L4.3 发布同步：增量跳过、非 404 失败、缺文件提示",
           "内容未变，跳过" in _sync72 and "strict=True" in _sync72
-          and "本地文件缺失" in _sync72 and "NEWS = [" not in _sync72)
+          and "git show HEAD 失败" in _sync72 and "未提交内容不得同步" in _sync72 and "NEWS = [" not in _sync72)
 if _rep72:
     check("D7-L2.1 旧资产无哈希时做 PE 形态校验并提示有限校验",
           "仅做大小 + PE 头校验（有限校验）" in _rep72)
@@ -6923,7 +6931,13 @@ try:
 finally:
     _shB1.rmtree(_tB3c, ignore_errors=True)
 
-cnt = len(re.findall(r'^\s*check\(', open(__file__, encoding='utf-8').read(), re.MULTILINE))
+_eB4 = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core", "engine.py"), encoding="utf-8").read()
+check("D10-L5.1 B/L/P 规范列数（B=10 / L=17 / P=5）与实现一致",
+      "B|%s|%.0f|%.1f|%.1f|%.1f|%d/%d|%d/%d|%d|%.2f" in _eB4
+      and "L|%d|%d|%d|%d|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%d|%d" in _eB4
+      and "P|%d|%d|%d|%d" in _eB4)
+
+cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:
     print(f"FAIL: {len(errors)}")
