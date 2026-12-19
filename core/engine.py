@@ -547,8 +547,16 @@ def _spawn_watchdog(daemon_flag=False):
             os.replace(_wd_tmp, wd_path)
         except Exception:
             pass
+        try:
+            _event_log("看门狗已拉起 wd_pid=%d" % int(_proc.pid))
+        except Exception:
+            pass
         return True
-    except Exception:
+    except Exception as _e:
+        try:
+            _event_log("看门狗拉起异常：%r" % (_e,))
+        except Exception:
+            pass
         # 2026-12-17（第5段 D5-L4.2）：Popen 失败时清掉“只写 pid、无 wd_pid”的中间态，
         # 否则下一次 ensure_watchdog 会把它当旧格式判 ok，本次会话不再重试。
         if _proc is None and wd_path:

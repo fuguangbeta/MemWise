@@ -1664,6 +1664,8 @@ class MemWiseGUI:
             self.root.after(800, self._maybe_restore_daemon)
         # 看门狗存活自检：启动 5s 后一次 + 每 10 分钟一次（_check_watchdog 自续）
         self.root.after(5000, self._check_watchdog)
+        if not self._restored:
+            self.root.after(2500, self._watchdog_early_check)  # 启动早期静默自检：首次 spawn 未就绪时先补拉，避免 5s 时误报
         if winapi.is_elevated():
             winapi.enable_reduct_privileges()
         # 升级迁移（2026-08-15）：普通自启功能已移除，启动文件夹旧快捷方式
@@ -6580,6 +6582,18 @@ class MemWiseGUI:
                     tr("以管理员权限运行"),
                     tr("程序当前以标准权限运行，待机缓存、脏页写回、卷缓存、注册表缓存与文件缓存类清理不可用。\n\n是否以管理员权限重新启动？")):
                 self._relaunch_elevated_and_exit()
+        except Exception:
+            pass
+
+    def _watchdog_early_check(self):
+        """启动 2.5s 时静默确认看门狗；未就绪就补拉（随后 5s 的常规自检将看到 ok，不再播报异常）。"""
+        try:
+            _st = self.engine.ensure_watchdog(self.engine.daemon_running)
+            if _st == "restarted":
+                try:
+                    _event_log("看门狗自检：启动早期未就绪，已静默补拉")
+                except Exception:
+                    pass
         except Exception:
             pass
 
