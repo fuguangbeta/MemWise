@@ -6850,8 +6850,24 @@ _egm73.CFG["clean_mode"] = "normal"; _egm73.set_cli_mode_override("deep")
 check("D2-L1.1 CLI --mode 运行时覆盖不改用户配置", _E73p._mode_now() == "deep" and _egm73.CFG.get("clean_mode") == "normal")
 _egm73.set_cli_mode_override(None); _egm73.CFG["clean_mode"] = _oldcm73
 _gb2 = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "memwise_gui.py"), encoding="utf-8").read()
-check("D8-L1.1 托盘/热键/菜单统一顶层句柄（D8-L1.1）", "def _top_window_hwnd(root)" in _gb2
-      and "tray_remove(self.root.winfo_id()" not in _gb2 and _gb2.count("_top_window_hwnd(self.root)") >= 8)
+check("D8-L1.1 托盘/热键/菜单统一顶层句柄，缓存 add 句柄并失败重试", "def _top_window_hwnd(root)" in _gb2
+      and "tray_remove(self.root.winfo_id()" not in _gb2 and "_tray_hwnd" in _gb2)
+check("D8-L1.2 悬停改为每按钮独立样式（不污染 TButton 基样式）", "MwHv_" in _gb2 and "st.configure(name, foreground=_rgb_hex" in _gb2 and ".MwH" not in _gb2)
+class _TrB:
+    class _E: daemon_running = True
+    engine = _E(); _BAKED_ICON = {}; _icon_cache = {}; _tray_hwnd = 123; root = None
+    def _get_colored_icon(self, n, c): return 999
+import memwise_gui as _mbB2
+import core.winapi as _wbB2
+_omB2, _oaB2 = _wbB2.tray_modify, _wbB2.tray_add
+try:
+    _wbB2.tray_modify = lambda *a, **k: False; _wbB2.tray_add = lambda *a, **k: False
+    _tbB2 = _TrB(); _mbB2.MemWiseGUI._update_tray_status(_tbB2, 80); _okfB2 = getattr(_tbB2, "_tray_state", None) is None
+    _wbB2.tray_modify = lambda *a, **k: True
+    _mbB2.MemWiseGUI._update_tray_status(_tbB2, 80); _oksB2 = getattr(_tbB2, "_tray_state", None) is not None
+finally:
+    _wbB2.tray_modify, _wbB2.tray_add = _omB2, _oaB2
+check("D8-L1.1 托盘状态仅在 MODIFY 成功后缓存（失败会重试）", _okfB2 and _oksB2, "%r/%r" % (_okfB2, _oksB2))
 
 # ── B2b（2026-12-19）：动态翻译 / 匿名化 / 本机偏好 / 备份清理兜底 / 悬停样式 ──
 from core import i18n as _i18B2
@@ -6897,7 +6913,6 @@ try:
 finally:
     _shB1.rmtree(_tB2, ignore_errors=True)
 _gB2 = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "memwise_gui.py"), encoding="utf-8").read()
-check("D8-L1.2 悬停样式全局污染修复：已移除悬停变色钩子与相关样式", "_hook_button_hover" not in _gB2 and ".MwH" not in _gB2 and "_ui_fg" not in _gB2)
 
 # ── B3b（2026-12-19）：高版只读 / 备份代理 / 临时目录拒绝 ──
 import core.learner as _lrnB3
@@ -6955,6 +6970,26 @@ _lB4 = [x for x in _capB4 if x.startswith("L|")]
 _pB4 = [x for x in _capB4 if x.startswith("P|")]
 check("D10-L2.1 B 行为：10 列且 avg/min/max 顺序正确", bool(_bB4) and _bB4[0].split("|") == ["B","full","30","27.5","24.0","32.0","8/62","2/1","3","1.20"], str(_bB4[:1]))
 check("D10-L2.1 L/P 行为：L 17 列、模式取当前窗口 deep、P 5 列", bool(_lB4) and len(_lB4[0].split("|")) == 17 and _lB4[0].split("|")[5] == "deep" and bool(_pB4) and len(_pB4[0].split("|")) == 5, str((_lB4[:1], _pB4[:1])))
+
+# D8-L1.2 行为：悬停仅影响当前按钮（Tk 真实事件）
+try:
+    from tkinter import ttk as _ttkH
+    _rhH = _tk51.Tk(); _rhH.withdraw()
+    _bh1 = _ttkH.Button(_rhH, text="a"); _bh2 = _ttkH.Button(_rhH, text="b"); _bh1.pack(); _bh2.pack()
+    _shH = _ttkH.Style(); _fg0H = _shH.lookup("TButton", "foreground")
+    _G72._hook_button_hover(_rhH)
+    _bh1.event_generate("<Enter>")
+    for _iH in range(30): _rhH.update(); time.sleep(0.01)
+    _st1H = str(_bh1.cget("style") or ""); _st2H = str(_bh2.cget("style") or "")
+    _fgH = _shH.lookup("TButton", "foreground")
+    _bh1.event_generate("<Leave>")
+    for _iH in range(30): _rhH.update(); time.sleep(0.01)
+    _afterH = str(_bh1.cget("style") or "")
+    _okH = _st1H.startswith("MwHv_") and _st2H == "" and _fgH == _fg0H and _afterH == ""
+finally:
+    try: _rhH.destroy()
+    except Exception: pass
+check("D8-L1.2 悬停仅影响当前按钮，离开恢复且不改 TButton 基样式", _okH, "%r/%r/%r" % (_st1H, _st2H, _fgH))
 
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")

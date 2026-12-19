@@ -643,6 +643,135 @@ def _tree_sort_toggle(state, cols, col):
     return state["idx"], state["rev"]
 
 
+def _rgb_hex(rgb):
+    return "#%02x%02x%02x" % tuple(max(0, min(255, int(round(v)))) for v in rgb)
+
+
+def _lerp_rgb(a, b, k):
+    return tuple(a[i] + (b[i] - a[i]) * k for i in range(3))
+
+
+def _resolve_color(w, c):
+    """把 Tk 颜色名/十六进制解析为 RGB（winfo_rgb 支持命名色与系统色）。"""
+    if c:
+        s = str(c).strip()
+        if s.startswith("#") and len(s) == 7:
+            try:
+                return tuple(int(s[i:i+2], 16) for i in (1, 3, 5))
+            except Exception:
+                pass
+        try:
+            r, g, b = w.winfo_rgb(str(c))
+            return (r >> 8, g >> 8, b >> 8)
+        except Exception:
+            pass
+    return None
+
+
+def _ui_fg(w, style_name):
+    """解析控件前景色；系统色名解析失败时按背景明暗回退黑/白。"""
+    st = ttk.Style()
+    try:
+        c = st.lookup(style_name, "foreground")
+    except Exception:
+        c = None
+    rgb = _resolve_color(w, c)
+    if rgb:
+        return rgb
+    bg = _resolve_color(w, w.winfo_toplevel().cget("background")) or (240, 240, 240)
+    return (0, 0, 0) if sum(bg) > 384 else (224, 224, 224)
+
+
+def _hook_button_hover(win):
+    """按钮文字 140ms 悬停变色。
+
+    2026-12-19 修复：旧实现用共享的 TButton 派生样式 → ttk 回落到 TButton 基样式，
+    改一处前景色会让所有按钮文字变蓝。现改为每个按钮一个独立前缀样式（MwHv_<控件路径>_<基色>.TButton），
+    只在该按钮上生效；离开后恢复原 style，不触碰 TButton 基样式。"""
+    if not ANIM_ENABLED:
+        return
+    st = ttk.Style()
+
+    def _hook(btn):
+        if getattr(btn, "_mw_hover", False):
+            return
+        try:
+            orig_style = str(btn.cget("style") or "")
+            base_style = orig_style or "TButton"
+            typ = base_style.rsplit(".", 1)[-1]
+            if not typ.startswith("T"):
+                typ = "TButton"
+            base = _ui_fg(btn, base_style)
+            safe = "".join(ch if (ch.isalnum() or ch == "_") else "_" for ch in str(btn))[:90]
+            name = "MwHv_%s_%s.%s" % (safe, _rgb_hex(base).lstrip("#"), typ)
+            st.configure(name, foreground=_rgb_hex(base))
+            btn._mw_orig_style = orig_style
+            btn._mw_style = name
+        except Exception:
+            return
+        btn._mw_hover = True
+        cur = {"c": base, "id": None}
+
+        def _to(target, restore=None):
+            try:
+                if cur["id"]:
+                    btn.after_cancel(cur["id"])
+            except Exception:
+                pass
+            start = cur["c"]
+            t0 = time.perf_counter()
+            if restore is not None:
+                try:
+                    btn.configure(style=name)
+                except Exception:
+                    pass
+
+            def step():
+                cur["id"] = None
+                if not btn.winfo_exists():
+                    return
+                p = min(1.0, (time.perf_counter() - t0) / 0.14)
+                cur["c"] = _lerp_rgb(start, target, _motion.EASE_OUT(p))
+                try:
+                    st.configure(name, foreground=_rgb_hex(cur["c"]))
+                except Exception:
+                    return
+                if p < 1.0:
+                    try:
+                        cur["id"] = btn.after(8, step)
+                    except Exception:
+                        cur["id"] = None
+                elif restore is not None:
+                    try:
+                        btn.configure(style=restore)
+                    except Exception:
+                        pass
+
+            step()
+
+        def _enter(_e):
+            try:
+                btn.configure(style=name)
+            except Exception:
+                pass
+            _to((74, 163, 255))
+
+        def _leave(_e):
+            _to(base, restore=orig_style)
+
+        btn.bind("<Enter>", _enter, add="+")
+        btn.bind("<Leave>", _leave, add="+")
+
+    def walk(w):
+        try:
+            for c in w.winfo_children():
+                if isinstance(c, ttk.Button):
+                    _hook(c)
+                walk(c)
+        except Exception:
+            pass
+    walk(win)
+
 def _virtual_screen_rect():
     """D11：虚拟桌面 (left, top, width, height)；多屏/负坐标时不再按主屏夹取。"""
     try:
@@ -654,22 +783,31 @@ def _virtual_screen_rect():
 
 
 def _top_window_hwnd(root):
-    """D8-L1.1：托盘/热键/菜单统一用顶层窗口句柄（TkChild 的 winfo_id 收不到顶层消息）。"""
+    """D8-L1.1：托盘/热键/菜单统一用顶层窗口句柄（TkChild 的 winfo_id 收不到顶层消息）。
+    2026-12-19 修复托盘不更新：启动早期 wrapper 可能尚未就绪 → 先 update_idletasks 重试，
+    确保 tray_add/tray_modify 拿到的始终是同一顶层句柄。"""
     try:
         wid = int(root.winfo_id())
     except Exception:
         return 0
-    try:
-        top = ctypes.windll.user32.GetAncestor(wid, 2) or ctypes.windll.user32.GetParent(wid) or wid
-    except Exception:
-        top = wid
-    if not top or top == wid:
+    top = wid
+    for _ in range(3):
         try:
-            fw = ctypes.windll.user32.FindWindowExW(None, None, "TkTopLevel", _APP_TITLE)
-            if fw:
-                top = int(fw)
+            top = ctypes.windll.user32.GetAncestor(wid, 2) or ctypes.windll.user32.GetParent(wid) or wid
+        except Exception:
+            top = wid
+        if top and top != wid:
+            return int(top)
+        try:
+            root.update_idletasks()
         except Exception:
             pass
+    try:
+        fw = ctypes.windll.user32.FindWindowExW(None, None, "TkTopLevel", _APP_TITLE)
+        if fw:
+            return int(fw)
+    except Exception:
+        pass
     return int(top or wid)
 
 
@@ -1444,6 +1582,7 @@ class MemWiseGUI:
         except Exception:
             self._dpi_cur = 96
         self._build_ui()
+        _hook_button_hover(self.root)  # 2026-12-19 修复：按按钮独立样式悬停变色（不污染 TButton 基样式）
         self._extreme_startup_checked = False
         self._refresh_mem()
         self._start_mem_bar()   # 内存条独立 300ms 实时刷新（2026-11-20）
@@ -1603,6 +1742,7 @@ class MemWiseGUI:
     def _setup_hotkey_and_tray(self):
         global _orig_wndproc
         hwnd = _top_window_hwnd(self.root)  # D8-L1.1：窗口过程/托盘/热键共用同一顶层句柄
+        self._tray_hwnd = int(hwnd)  # 2026-12-19：缓存 add 时句柄，后续 modify/remove/readd 必须用同一个
         # 子类化窗口过程
         _orig_wndproc = winapi.SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ctypes.cast(_wnd_proc, ctypes.c_void_p))
         # 注册全部全局热键（统一入口：解析/冲突/占用检测，失败提示不阻断运行）
@@ -1621,7 +1761,7 @@ class MemWiseGUI:
         initial=True 为启动路径静默；changed=本次实际变更的配置键集合——仅这些键注册
         成功后报"已设为"（2026-08-30 审查 C5：原对全部键重复播报，未变更键也报）"""
         try:
-            hwnd = _top_window_hwnd(self.root)  # D8-L1.1
+            hwnd = int(getattr(self, "_tray_hwnd", 0) or 0) or _top_window_hwnd(self.root)  # D8-L1.1 + 缓存一致
             changed = changed or set()
             for hk in HOTKEYS:
                 winapi.unregister_hotkey(hwnd, hk["id"])
@@ -1682,9 +1822,41 @@ class MemWiseGUI:
         # 18.8：同档位/同 tip 不重复 MODIFY（部分 shell 会闪托盘图标）
         if getattr(self, "_tray_state", None) == _state:
             return
+        # 2026-12-19 修复托盘不更新：MODIFY 用缓存的 add 句柄；失败不缓存状态（下次重试），
+        # 再试当前顶层/子句柄，必要时重挂一次；只有成功才记 _tray_state。
+        _hw = int(getattr(self, "_tray_hwnd", 0) or 0) or _top_window_hwnd(self.root)
+        _tray_ok = False
+        _cands = [_hw]
+        try:
+            _cands.append(_top_window_hwnd(self.root))
+        except Exception:
+            pass
+        try:
+            _cands.append(int(self.root.winfo_id()))
+        except Exception:
+            pass
+        for _h in _cands:
+            try:
+                if _h and winapi.tray_modify(_h, TRAY_UID, icon, f"MemWise — {tip}"):
+                    _tray_ok = True; self._tray_hwnd = int(_h); break
+            except Exception:
+                pass
+        if not _tray_ok:
+            _retry = [_hw]
+            try:
+                _retry.append(_top_window_hwnd(self.root))
+            except Exception:
+                pass
+            for _h in _retry:
+                try:
+                    if _h and winapi.tray_add(_h, TRAY_UID, icon, f"MemWise — {tip}"):
+                        _tray_ok = True; self._tray_hwnd = int(_h); break
+                except Exception:
+                    pass
+        if not _tray_ok:
+            return  # 不缓存失败状态
         self._tray_state = _state
         self._tray_icon_handle = icon
-        winapi.tray_modify(_top_window_hwnd(self.root), TRAY_UID, icon, f"MemWise — {tip}")  # D8-L1.1
 
     def _on_tray_left_click(self):
         """托盘左键单击 — 在 Tkinter 事件循环中安全处理"""
@@ -1709,7 +1881,7 @@ class MemWiseGUI:
         try:
             import ctypes, ctypes.wintypes as wt
             um = ctypes.windll.user32
-            hwnd = _top_window_hwnd(self.root)  # D8-L1.1
+            hwnd = int(getattr(self, "_tray_hwnd", 0) or 0) or _top_window_hwnd(self.root)  # D8-L1.1 缓存一致
             # 创建菜单
             hmenu = um.CreatePopupMenu()
             ID_SHOW = 1001
@@ -3444,7 +3616,7 @@ class MemWiseGUI:
             self.root.destroy()
             return False
         try:
-            winapi.tray_remove(_top_window_hwnd(self.root), TRAY_UID)
+            winapi.tray_remove((int(getattr(self, "_tray_hwnd", 0) or 0) or _top_window_hwnd(self.root)), TRAY_UID)
         except Exception:
             pass
         self.root.destroy()
@@ -4611,7 +4783,7 @@ class MemWiseGUI:
         """资源管理器重启后重挂托盘图标（2026-09-11 审查 F7）。
         复用已缓存的 HICON（零新增 GDI 对象），随后按当前内存状态刷新颜色与提示。"""
         try:
-            hwnd = _top_window_hwnd(self.root)  # D8-L1.1
+            hwnd = int(getattr(self, "_tray_hwnd", 0) or 0) or _top_window_hwnd(self.root)  # D8-L1.1 缓存一致
             self._tray_state = None   # 资源管理器重启后必须强制刷新一次
             if winapi.tray_add(hwnd, TRAY_UID, self._tray_icon_handle, tr("MemWise — 智能内存看护")):
                 self._update_tray_status(getattr(self, '_mem_pct', 0) or 50)
@@ -4917,7 +5089,7 @@ class MemWiseGUI:
         except Exception:
             pass
         try:
-            winapi.tray_remove(_top_window_hwnd(self.root), TRAY_UID)
+            winapi.tray_remove((int(getattr(self, "_tray_hwnd", 0) or 0) or _top_window_hwnd(self.root)), TRAY_UID)
         except Exception:
             pass
         # 与 _do_exit 完全一致的优雅收尾（侧视修正 2026-10-16：原先只 destroy ⇒ 会丢未落盘的
@@ -6436,7 +6608,7 @@ class MemWiseGUI:
         _log_write("系统", "程序退出")
         # 通知看门狗正常退出
         remove_watchdog()
-        try: winapi.tray_remove(_top_window_hwnd(self.root), TRAY_UID)
+        try: winapi.tray_remove((int(getattr(self, "_tray_hwnd", 0) or 0) or _top_window_hwnd(self.root)), TRAY_UID)
         except Exception:
             pass
         # P2/D8-L4.1：引擎收尾/落盘/关窗逐段兜底（原实现裸调 shutdown，抛错则后续全不执行）
