@@ -6897,7 +6897,7 @@ try:
 finally:
     _shB1.rmtree(_tB2, ignore_errors=True)
 _gB2 = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "memwise_gui.py"), encoding="utf-8").read()
-check("D8-L1.2 悬停派生样式复制 layout（不再被 TclError 吞掉）", "st.layout(name, _lay)" in _gB2 and "D8-L1.2" in _gB2)
+check("D8-L1.2 悬停样式全局污染修复：已移除悬停变色钩子与相关样式", "_hook_button_hover" not in _gB2 and ".MwH" not in _gB2 and "_ui_fg" not in _gB2)
 
 # ── B3b（2026-12-19）：高版只读 / 备份代理 / 临时目录拒绝 ──
 import core.learner as _lrnB3
