@@ -1,6 +1,6 @@
 # 附录 · *Appendices*
 
-> 适用版本：**6.0.142**（6.0 系列累计 142 条；当前本地构建 6.0.142.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.145**（6.0 系列累计 145 条；当前本地构建 6.0.145.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 本文件是 README 的技术附录，四个部分各自独立；从 README 里的链接可以直接跳到对应小节。
 
@@ -378,3 +378,6 @@ A config package contains only `config.yaml`, `memwise_state.json`, `memwise_efi
 There are no runtime dependencies; Python 3.14, PyYAML and PyInstaller 6.21.0 are only needed to build. The packaging command is python -m PyInstaller MemWise.spec --distpath dist --workpath build --noconfirm, producing a single executable in dist. Self-checks run through scripts/test_regression.py, which covers cleaning gradients, decision gates, interface wording and documentation sync as both static and behavioural assertions, and is worth running before and after any change. The version number has a single source of truth, APP_VERSION in core/backup.py; local test builds append a .beta suffix through BUILD_VERSION, and the two never overwrite each other.
 
 ---
+
+
+> 2026-12-19 6.0.145：full 的目标事务低产释放门槛降为 16MB（仍要求 >0），normal/deep 64MB、extreme 64MB 不变；D 行追加 `tx=`（本窗目标事务数/释放MB）与 `priof=`（MemoryPriority 失败进程）。

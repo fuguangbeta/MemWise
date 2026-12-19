@@ -77,6 +77,7 @@ class PareCleaner:
         self._mem_pri_set = set()  # 已设 MemoryPriority 的 PID（Nt 42 一次性特性：防重复无效调用）
         self._mem_pri_orig = {}    # {pid: 降低前读回的真实原值}（恢复用；通常 5=NORMAL）
         self._prio_set_n = 0       # 诊断计数：MemoryPriority 降为 1 成功次数（累计）
+        self._prio_fail_by_name = {}  # 6.0.145：失败进程名计数（D 行 priof=）
         self._prio_restored_n = 0  # 诊断计数：MemoryPriority 恢复成功次数（累计）
         self._prio_fail_n = 0      # 诊断计数：MemoryPriority 降为 1 失败次数（累计；区分“无候选”与“设置被拒”）
         self._fc_fail_streak = 0
@@ -937,6 +938,11 @@ class PareCleaner:
                     self._prio_set_n += 1
                 else:
                     self._prio_fail_n += 1
+                    try:
+                        _pn = name[:20]
+                        self._prio_fail_by_name[_pn] = int(self._prio_fail_by_name.get(_pn, 0)) + 1
+                    except Exception:
+                        pass
         # 已退出 PID 清簿记（不尝试恢复不存在的进程）
         alive = {s.pid for s in snaps}
         self._low_pri_pids &= alive
@@ -1284,7 +1290,7 @@ class PareCleaner:
             self._stats_inc("full_sweep_cand", len(cands))
             t0 = time.perf_counter(); hits = 0; freed = 0; tried = 0
             for sn in picked:
-                if time.perf_counter() - t0 > 0.35:
+                if time.perf_counter() - t0 > 0.50:
                     break
                 try:
                     _pre = winapi.get_process_memory(sn.pid)

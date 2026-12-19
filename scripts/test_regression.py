@@ -5299,6 +5299,10 @@ _p63g.note_target_result("full", 200 << 20, now=4002.0, pct=33.0)
 check("K20b full B 优先（6.0.142）：完成后仍超目标不低产，冷却保持 6s",
       _cd_full_ok == 6.0 and _cd_full_low1 == 6.0 and _p63g.cooldown_for("full") == 6.0
       and _p63g._low_events == 0)
+_c63g2, _eng63g2, _p63g2 = _mk63("full", 30)
+_p63g2.note_target_result("full", 20 << 20, now=4100.0, pct=33.0)
+check("K20b2 full 低产释放门槛 16MB（6.0.145）：20MB 不算低产，冷却 6s",
+      _p63g2.cooldown_for("full") == 6.0 and _p63g2._low_events == 0)
 _c63h, _eng63h, _p63h = _mk63("normal", 50)
 _p63h.note_target_result("normal", 200 << 20, now=5000.0, pct=52.0)
 _p63h.note_target_result("normal", 200 << 20, now=5001.0, pct=52.0)

@@ -14,6 +14,7 @@ from core.modes import effective_target, get_policy
 COOLDOWN_AFTER_END = {m: get_policy(m).target_cooldown_s for m in ('normal', 'deep', 'full', 'extreme')}
 # 连续低产退避：单次 <64MB 不触发（实验 B1 噪声），连续 2 次后按 2^(n-1) 放大，上限 60s。
 LOW_YIELD_BYTES = 64 << 20
+LOW_YIELD_BYTES_FULL = 16 << 20  # 6.0.145：full 目标事务低产释放门槛（仍保留 >0 才算有效）
 LOW_YIELD_MAX_COOLDOWN = 60.0
 # 结果低产线：完成后占用仍高于目标 +1 个百分点，也视为低产（释放了但没压到目标附近）。
 LOW_YIELD_OVER_MARGIN = 1.0
@@ -110,7 +111,8 @@ class TargetController:
                 _b_first = bool(get_policy(mode).target_b_first)
             except Exception:
                 _b_first = False
-            if gain < LOW_YIELD_BYTES or (over and not _b_first):
+            _low_bytes = LOW_YIELD_BYTES_FULL if mode == "full" else LOW_YIELD_BYTES
+            if gain < _low_bytes or (over and not _b_first):
                 self._low_streak[mode] = int(self._low_streak.get(mode, 0) or 0) + 1
                 self._low_events += 1
             else:

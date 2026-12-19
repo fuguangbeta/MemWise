@@ -1203,6 +1203,8 @@ class MemWiseEngine:
         self._gap_rounds = 0        # 诊断计数：gap 进程轮提交数（累计）
         self._fast_trims = 0        # 诊断计数：fast retrim 成功次数（累计）
         self._target_tx_n = 0       # 诊断计数：目标事务提交数（累计）
+        self._tx_win_n = 0          # 6.0.145：本窗目标事务完成数/释放（D 行 tx=）
+        self._tx_win_gain = 0
         self._gap_mode = 'normal'   # 最近一次 gap 轮的模式（extreme 用于 B 优先间隔策略）
         self._gap_seconds_eff = 12.0
         self._gap_prev_per_proc = 0.0
@@ -2122,6 +2124,11 @@ class MemWiseEngine:
                 self._target_controller.note_target_result(mode, gain)
         except Exception:
             pass
+        try:
+            self._tx_win_n = int(getattr(self, "_tx_win_n", 0) or 0) + 1
+            self._tx_win_gain = int(getattr(self, "_tx_win_gain", 0) or 0) + int(gain or 0)
+        except Exception:
+            pass
         with self._win_lock:
             self._target_pending = False
 
@@ -2447,7 +2454,9 @@ class MemWiseEngine:
             _t = tgt or {}
             _pr = self._cycle_probe or (0, 0)
             _bl = _sw.get("blocks") or {}
-            _d = "D|mode=%s|closed=%d|pending=%s|pct=%.1f|avail=%.2f|agg=%.2f|dur=%.0f|"                  "b=%.1f/%.1f/%.1f|over=%d/%d|target=%.0f|freed=%.0f|net=%.0f|src=%s|"                  "l2=%d|fail=%d|probe=%d/%d|rounds=%d|l3=%d|deepen=%d|rb=%d/%d|"                  "sweep=%d/%d/%d/%d/%.0f|block=%s|skip=%s|"                  "ops=%d,%d,%d,%d,%d|sys=%d/%d/%d|low=%d|cd=%.0f|theta=%.2f/%.2f|pf=%.0f|prio=%d/%d/%d" % (
+            _pfb = getattr(self.cleaner, "_prio_fail_by_name", {}) or {}
+            _pf_s = ",".join("%s:%d" % (k, v) for k, v in sorted(_pfb.items(), key=lambda kv: -kv[1])[:5]) or "-"
+            _d = "D|mode=%s|closed=%d|pending=%s|pct=%.1f|avail=%.2f|agg=%.2f|dur=%.0f|"                  "b=%.1f/%.1f/%.1f|over=%d/%d|target=%.0f|freed=%.0f|net=%.0f|src=%s|"                  "l2=%d|fail=%d|probe=%d/%d|rounds=%d|l3=%d|deepen=%d|rb=%d/%d|"                  "sweep=%d/%d/%d/%d/%.0f|block=%s|skip=%s|"                  "ops=%d,%d,%d,%d,%d|sys=%d/%d/%d|low=%d|cd=%.0f|theta=%.2f/%.2f|pf=%.0f|prio=%d/%d/%d|tx=%d/%.0f|priof=%s" % (
                 mode, 1 if closed else 0, pending_text or "-",
                 float(stats.get("mem_pct", 0)), float(stats.get("avail", 0)) / (1 << 30), float(stats.get("agg", 0)),
                 float(stats.get("cycle_duration", 0)), float(_t.get("avg", 0)), float(_t.get("min", 0)), float(_t.get("max", 0)),
@@ -2466,7 +2475,8 @@ class MemWiseEngine:
                 _ls, _cd, float(stats.get("theta_mean", 0)), float(stats.get("theta_above_06", 0)),
                 float(getattr(self, "_cycle_pf", 0.0)),
                 int(getattr(self.cleaner, "_prio_set_n", 0) or 0), int(getattr(self.cleaner, "_prio_restored_n", 0) or 0),
-                int(getattr(self.cleaner, "_prio_fail_n", 0) or 0))
+                int(getattr(self.cleaner, "_prio_fail_n", 0) or 0),
+                int(getattr(self, "_tx_win_n", 0) or 0), float(getattr(self, "_tx_win_gain", 0) or 0) / (1 << 20), _pf_s)
             _log_write("诊断", _d, raw=True)
         except Exception:
             pass
@@ -2598,6 +2608,8 @@ class MemWiseEngine:
                           'trim_rounds': delta['trim_rounds']}, m, closed, snap)
         self._log_b_line(mode, snap, tgt)
         self._log_win_diag(mode, closed, pending_text, delta, stats, tgt, snap, m, freed_mb, net_mb)
+        self._tx_win_n = 0
+        self._tx_win_gain = 0
         _log_write('诊断', self._build_o(snap), raw=True)
         # 汇总与事件（保持原有四段结构；pending/闭合按真值展示）
         probe_ok, probe_total = self._cycle_probe
