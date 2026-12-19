@@ -1,6 +1,6 @@
 # 附录 · *Appendices*
 
-> 适用版本：**6.0.148**（6.0 系列累计 148 条；当前本地构建 6.0.148.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.150**（6.0 系列累计 150 条；当前本地构建 6.0.150.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 本文件是 README 的技术附录，四个部分各自独立；从 README 里的链接可以直接跳到对应小节。
 
@@ -51,7 +51,7 @@ One complete pass consists of the process main round, base coverage and auxiliar
 **统计周期长度恒为设定值**（默认 60 秒；T1/C/B/O 与图表按此输出）；周期长度不受内存波动影响。回涨快时不改写报告节拍，只收紧 gap 间隔并让目标事务在满足条件时更早提交。
 
 - 目标触发：有效目标 = 模式固定目标（normal 50 / deep 40 / full 30 / extreme 20；EFIS 不再调整）；full/extreme 在占用超过目标减 2 个百分点时触发，normal/deep 在超过目标时触发；鼠标拖拽、游戏、手动优化与报告前静默期间跳过。
-- 目标冷却从**完成时**开始：full 6 秒、extreme 3 秒、deep 3 秒、normal 30 秒。normal/deep 的低产 = 释放 <64MB **或**完成后占用仍高于目标 +1 个百分点；**full/extreme 为 B 优先，只按释放 <64MB 低产，完成后仍高于 20 不触发结果退避**；连续 2 次后按 ×2 退避，上限 60 秒；释放 ≥64MB 且不再低产才清零；切换模式时只重置目标模式的冷却与低产状态。目标是压力目标，不提供物理硬保证；extreme 20 为 best-effort，实际占用可能因物理底面、系统回涨、冷却/静默/游戏跳过而高于目标。
+- 目标冷却从**完成时**开始：full 3 秒、extreme 3 秒、deep 3 秒、normal 30 秒。normal/deep 的低产 = 释放 <64MB **或**完成后占用仍高于目标 +1 个百分点；**full/extreme 为 B 优先，只按释放 <64MB 低产，完成后仍高于 20 不触发结果退避**；连续 2 次后按 ×2 退避，上限 60 秒；释放 ≥64MB 且不再低产才清零；切换模式时只重置目标模式的冷却与低产状态。目标是压力目标，不提供物理硬保证；extreme 20 为 best-effort，实际占用可能因物理底面、系统回涨、冷却/静默/游戏跳过而高于目标。
 - gap 间隔：初始取 `gap_seconds`（8 到 20 秒）；回涨超过上轮进程释放的 35%（压力偏紧）或 60%（充裕）时减 4 秒；gap 轮每进程释放 >1.3× 上次时减 2 秒、<0.7× 时加 3 秒；始终钳在 8 到 20 秒。游戏不改变间隔。gap 轮只做进程清理（`internal_gap=True`，不改变 `_last_mode`，不做系统操作）。**normal/deep/full 的 gap 轮是轻量补位（normal 守卫：锚点/回弹阻尼、CPU/IO 门、活动确认、PID 均生效，主轮按各自模式守卫）；extreme 的 gap 轮按 extreme 守卫执行（full 守卫、忽略勾选、满强度），且不因低产向上拉长间隔。**
 - 主进程意外退出后，看门狗会在数秒内重启并恢复崩溃前的守护状态；单实例互斥保证不会同时存在两个实例。
 
@@ -69,7 +69,7 @@ One complete pass consists of the process main round, base coverage and auxiliar
 The statistics cycle length is always the configured value (60 s by default; T1/C/B/O and the chart follow it); the cycle length is unaffected by memory fluctuations. Fast refill does not rewrite the report beat: it only tightens the gap interval and lets target transactions submit earlier when their conditions are met.
 
 - Target trigger: effective target = fixed mode target (normal 50 / deep 40 / full 30 / extreme 20; EFIS no longer changes it); full/extreme trigger above the target minus 2 points, normal/deep above the target; skipped during mouse drag, games, manual optimization and the pre-report quiet period.
-- The target cooldown starts at **completion**: full 6 s, extreme 3 s, deep 3 s, normal 30 s. For normal/deep/full low yield means release <64MB **or** usage still above target +1 point after completion; **extreme is B-first and counts only release <64MB as low yield, so being above 20 after a target does not trigger result backoff**; two consecutive low results double the cooldown up to 60 s; only release ≥64MB without a low result clears it; switching modes resets only the new mode's cooldown and low-yield state. A target is a pressure goal, not a physical guarantee: the physical floor, system refill, cooldown/quiet periods and game skips can leave usage above it.
+- The target cooldown starts at **completion**: full 3 s, extreme 3 s, deep 3 s, normal 30 s. For normal/deep/full low yield means release <64MB **or** usage still above target +1 point after completion; **extreme is B-first and counts only release <64MB as low yield, so being above 20 after a target does not trigger result backoff**; two consecutive low results double the cooldown up to 60 s; only release ≥64MB without a low result clears it; switching modes resets only the new mode's cooldown and low-yield state. A target is a pressure goal, not a physical guarantee: the physical floor, system refill, cooldown/quiet periods and game skips can leave usage above it.
 - Gap interval: starts from `gap_seconds` (8 to 20 s); refill above 35% (tighter pressure) or 60% (ample) of the last process release subtracts 4 s; a gap round whose per-process release is >1.3× the previous one subtracts 2 s, and <0.7× adds 3 s; it always stays within 8 to 20 s. A game does not change the interval. A gap round does process work only (`internal_gap=True`, leaving `_last_mode` unchanged and running no system operations). **normal/deep/full gap rounds are light top-ups (normal guard: anchor/rebound damping, CPU/IO gates, activity confirmation and PID all apply; main rounds use their mode guard); extreme gap rounds use the extreme guard (full guard, ignore checkboxes, full strength) and never lengthen the interval on low yield.**
 - If the main process exits unexpectedly the watchdog restarts it within seconds and restores the previous Guard state; a single-instance mutex prevents duplicates.
 
@@ -380,4 +380,7 @@ There are no runtime dependencies; Python 3.14, PyYAML and PyInstaller 6.21.0 ar
 ---
 
 
-> 2026-12-19 6.0.148：full 的目标事务低产释放门槛降为 16MB（仍要求 >0），normal/deep 64MB、extreme 64MB 不变；D 行追加 `tx=`（本窗目标事务数/释放MB）与 `priof=`（MemoryPriority 失败进程）。
+> 2026-12-19 6.0.150：full 的目标事务低产释放门槛降为 16MB（仍要求 >0），normal/deep 64MB、extreme 64MB 不变；D 行追加 `tx=`（本窗目标事务数/释放MB）与 `priof=`（MemoryPriority 失败进程）。
+
+
+> 2026-12-20 6.0.150：full 的 target 冷却 6→3 秒，低产退避上限 60→24 秒；sweep 时间预算 500→750ms（仍 2GB 每窗）。

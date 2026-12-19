@@ -16,6 +16,7 @@ COOLDOWN_AFTER_END = {m: get_policy(m).target_cooldown_s for m in ('normal', 'de
 LOW_YIELD_BYTES = 64 << 20
 LOW_YIELD_BYTES_FULL = 16 << 20  # 6.0.145：full 目标事务低产释放门槛（仍保留 >0 才算有效）
 LOW_YIELD_MAX_COOLDOWN = 60.0
+LOW_YIELD_MAX_COOLDOWN_FULL = 24.0  # 6.0.150：full 低产退避上限 24s（原 60s）
 # 结果低产线：完成后占用仍高于目标 +1 个百分点，也视为低产（释放了但没压到目标附近）。
 LOW_YIELD_OVER_MARGIN = 1.0
 
@@ -75,7 +76,8 @@ class TargetController:
         base = COOLDOWN_AFTER_END.get(mode, 30.0)
         n = int(self._low_streak.get(mode, 0) or 0)
         if n >= 2:
-            return min(LOW_YIELD_MAX_COOLDOWN, base * (2 ** (n - 1)))
+            _cap = LOW_YIELD_MAX_COOLDOWN_FULL if mode == "full" else LOW_YIELD_MAX_COOLDOWN
+            return min(_cap, base * (2 ** (n - 1)))
         return base
 
     def can_start(self, mode, now=None):

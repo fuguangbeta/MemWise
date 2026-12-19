@@ -26,7 +26,7 @@ class ModePolicy:
 MODE_POLICIES = {
     "normal":  ModePolicy("normal",  50.0, 0.0, 30.0, 5.0, False, False, True,  0.0, True, False, False),
     "deep":    ModePolicy("deep",    40.0, 0.0, 3.0,  4.0, False, True,  True,  5.0, True, False, False),
-    "full":    ModePolicy("full",    30.0, 2.0, 6.0,  3.0, False, True,  True,  2.0, True, False, True),  # 2026-12-19 D4-L1.3 保前台/不做全局；6.0.142 B-first
+    "full":    ModePolicy("full",    30.0, 2.0, 3.0,  3.0, False, True,  True,  2.0, True, False, True),  # 2026-12-20 6.0.150 冷却 6→3s；B-first
     "extreme": ModePolicy("extreme", 20.0, 2.0, 3.0,  2.0, True,  True,  False, 1.0, True, True,  True),
 }
 

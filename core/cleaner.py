@@ -1240,7 +1240,7 @@ class PareCleaner:
         """2026-12-19 用户批准：full 的『后台冷页定向 sweep』（6.0.138 调参：sweep 专用固定门 CPU<8 / IO<4MB/s）。
         补回 D4-L1.3 取消全局 EWS 的覆盖缺口，但不碰前台进程树；只选 CPU/IO 低于 sweep 专用门、
         已过 1 轮低活动确认、非保护/非游戏/非自/非硬上限，且本轮 L2/L3 尚未清过的后台进程；
-        按 WS 降序，单窗预算 ≤1.5GB / ≤250ms；直接 EWS 并记 freed；写诊断行便于验证。"""
+        按 WS 降序，单窗预算 ≤2GB / ≤750ms；直接 EWS 并记 freed；写诊断行便于验证。"""
         try:
             if getattr(self, "_manual_run", False):
                 return
@@ -1298,7 +1298,7 @@ class PareCleaner:
             self._stats_inc("full_sweep_cand", len(cands))
             t0 = time.perf_counter(); hits = 0; freed = 0; tried = 0
             for sn in picked:
-                if time.perf_counter() - t0 > 0.50:
+                if time.perf_counter() - t0 > 0.75:
                     break
                 try:
                     _pre_ws = int(getattr(sn, "ws", 0) or 0)

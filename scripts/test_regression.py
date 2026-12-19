@@ -5241,36 +5241,37 @@ check("K16b 取走后窗口清零", _w63["ticks"] == 3 and _p63.window_stats(res
 # 完成→下一次冷却（从完成时点起算）与连续低产退避
 _c63, _eng63, _p63 = _mk63("full", 30)
 _p63.note_target_result("full", 100 << 20, now=1000.0)
-check("K18 目标完成后冷却 6s（完成后起算，与开始时间无关）",
-      _p63.can_start("full", 1005.9) is False and _p63.can_start("full", 1006.0) is True)
+check("K18 目标完成后冷却 3s（完成后起算，与开始时间无关）",
+      _p63.can_start("full", 1002.9) is False and _p63.can_start("full", 1003.0) is True)
 _p63.note_target_result("deep", 100 << 20, now=1000.0)
 _p63.note_target_result("normal", 100 << 20, now=1000.0)
 _p63.note_target_result("extreme", 100 << 20, now=1000.0)
-check("K18b 四模式完成冷却：normal 30 / deep 3 / full 6 / extreme 3",
+check("K18b 四模式完成冷却：normal 30 / deep 3 / full 3 / extreme 3",
       _p63.can_start("deep", 1002.9) is False and _p63.can_start("deep", 1003.0) is True
+      and _p63.can_start("full", 1002.9) is False and _p63.can_start("full", 1003.0) is True
       and _p63.can_start("normal", 1029.9) is False and _p63.can_start("normal", 1030.0) is True
       and _p63.can_start("extreme", 1002.9) is False and _p63.can_start("extreme", 1003.0) is True
-      and COOLDOWN_AFTER_END == {"normal": 30.0, "deep": 3.0, "full": 6.0, "extreme": 3.0})
+      and COOLDOWN_AFTER_END == {"normal": 30.0, "deep": 3.0, "full": 3.0, "extreme": 3.0})
 _c63, _eng63, _p63b = _mk63("full", 30)
 _p63b.note_target_result("full", 0, now=2000.0)
 _cd1 = _p63b.cooldown_for("full")
 _p63b.note_target_result("full", 10 << 20, now=2001.0)
 _cd2 = _p63b.cooldown_for("full")
-_can_at_2012 = _p63b.can_start("full", 2012.9)
-_can_at_2013 = _p63b.can_start("full", 2013.0)
+_can_at_2012 = _p63b.can_start("full", 2006.9)
+_can_at_2013 = _p63b.can_start("full", 2007.0)
 for _i in range(3):
     _p63b.note_target_result("full", 0, now=2020.0 + _i)
 _cd5 = _p63b.cooldown_for("full")
 _p63b.note_target_result("full", 128 << 20, now=2100.0)
-check("K18c 连续低产退避：6→12→…→60s 上限；高产出重置",
-      _cd1 == 6.0 and _cd2 == 12.0 and _cd5 == 60.0
+check("K18c 连续低产退避：3→6→…→24s 上限（6.0.150 full）；高产出重置",
+      _cd1 == 3.0 and _cd2 == 6.0 and _cd5 == 24.0
       and _can_at_2012 is False and _can_at_2013 is True
-      and _p63b.cooldown_for("full") == 6.0
+      and _p63b.cooldown_for("full") == 3.0
       and LOW_YIELD_MAX_COOLDOWN == 60.0 and LOW_YIELD_BYTES == 64 << 20,
       "cd=%s/%s/%s" % (_cd1, _cd2, _cd5))
 _p63b.reset_mode_state("full")
 check("K18d reset_mode_state 清空冷却与退避", _p63b.can_start("full", 2001.5) is True
-      and _p63b.cooldown_for("full") == 6.0)
+      and _p63b.cooldown_for("full") == 3.0)
 from core.pressure import LOW_YIELD_OVER_MARGIN
 _c63f, _eng63f, _p63f = _mk63("extreme", 20)
 _p63f.note_target_result("extreme", 200 << 20, now=3000.0, pct=27.0)
@@ -5296,13 +5297,13 @@ _cd_full_ok = _p63g.cooldown_for("full")
 _p63g.note_target_result("full", 200 << 20, now=4001.0, pct=33.0)
 _cd_full_low1 = _p63g.cooldown_for("full")
 _p63g.note_target_result("full", 200 << 20, now=4002.0, pct=33.0)
-check("K20b full B 优先（6.0.142）：完成后仍超目标不低产，冷却保持 6s",
-      _cd_full_ok == 6.0 and _cd_full_low1 == 6.0 and _p63g.cooldown_for("full") == 6.0
+check("K20b full B 优先（6.0.142）：完成后仍超目标不低产，冷却保持 3s",
+      _cd_full_ok == 3.0 and _cd_full_low1 == 3.0 and _p63g.cooldown_for("full") == 3.0
       and _p63g._low_events == 0)
 _c63g2, _eng63g2, _p63g2 = _mk63("full", 30)
 _p63g2.note_target_result("full", 20 << 20, now=4100.0, pct=33.0)
-check("K20b2 full 低产释放门槛 16MB（6.0.145）：20MB 不算低产，冷却 6s",
-      _p63g2.cooldown_for("full") == 6.0 and _p63g2._low_events == 0)
+check("K20b2 full 低产释放门槛 16MB（6.0.145）：20MB 不算低产，冷却 3s",
+      _p63g2.cooldown_for("full") == 3.0 and _p63g2._low_events == 0)
 _c63h, _eng63h, _p63h = _mk63("normal", 50)
 _p63h.note_target_result("normal", 200 << 20, now=5000.0, pct=52.0)
 _p63h.note_target_result("normal", 200 << 20, now=5001.0, pct=52.0)
@@ -5327,7 +5328,7 @@ check("K17 模式策略单一来源（上限/提前量/目标完成冷却/拖拽
       and MODE_POLICIES["full"].trigger_margin == 2.0 and MODE_POLICIES["extreme"].trigger_margin == 2.0
       and MODE_POLICIES["normal"].target_cooldown_s == 30.0
       and MODE_POLICIES["deep"].target_cooldown_s == 3.0
-      and MODE_POLICIES["full"].target_cooldown_s == 6.0
+      and MODE_POLICIES["full"].target_cooldown_s == 3.0
       and MODE_POLICIES["extreme"].target_cooldown_s == 3.0
       and all(MODE_POLICIES[m].drag_guard for m in ("normal", "deep", "full", "extreme")))
 # 无 engine / request_target 抛异常时控制器不崩（引擎边界）
