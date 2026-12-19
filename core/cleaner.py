@@ -78,6 +78,7 @@ class PareCleaner:
         self._mem_pri_orig = {}    # {pid: 降低前读回的真实原值}（恢复用；通常 5=NORMAL）
         self._prio_set_n = 0       # 诊断计数：MemoryPriority 降为 1 成功次数（累计）
         self._prio_fail_by_name = {}  # 6.0.145：失败进程名计数（D 行 priof=）
+        self._prio_fail_until = {}    # 6.0.148：MemoryPriority 失败 PID 冷却（300s，避免每轮重试）
         self._prio_restored_n = 0  # 诊断计数：MemoryPriority 恢复成功次数（累计）
         self._prio_fail_n = 0      # 诊断计数：MemoryPriority 降为 1 失败次数（累计；区分“无候选”与“设置被拒”）
         self._fc_fail_streak = 0
@@ -925,6 +926,8 @@ class PareCleaner:
             if not _qual:
                 self._restore_priority(pid)
                 continue
+            if time.time() < float(self._prio_fail_until.get(pid, 0.0) or 0.0):
+                continue  # 6.0.148：失败 PID 冷却中（如 avp.exe），不每轮重试 syscall
             if not _is_extreme and pid not in self._low_pri_pids:
                 if winapi.set_eco_qos(pid, True):
                     self._low_pri_pids.add(pid)
@@ -936,8 +939,10 @@ class PareCleaner:
                     self._mem_pri_set.add(pid)
                     self._mem_pri_orig[pid] = int(_orig)
                     self._prio_set_n += 1
+                    self._prio_fail_until.pop(pid, None)
                 else:
                     self._prio_fail_n += 1
+                    self._prio_fail_until[pid] = time.time() + 300.0
                     try:
                         _pn = name[:20]
                         self._prio_fail_by_name[_pn] = int(self._prio_fail_by_name.get(_pn, 0)) + 1
@@ -953,6 +958,9 @@ class PareCleaner:
         for pid in list(self._mem_pri_orig):
             if pid not in alive:
                 self._mem_pri_orig.pop(pid, None)
+        for pid in list(self._prio_fail_until):
+            if pid not in alive:
+                self._prio_fail_until.pop(pid, None)
 
     def _l2_probe(self, probe_list, learner, deadline):
         """滑动窗口试探；超时记 probe_incomplete/skipped，返回 (snap, ok, freed)。"""
@@ -1293,10 +1301,10 @@ class PareCleaner:
                 if time.perf_counter() - t0 > 0.50:
                     break
                 try:
-                    _pre = winapi.get_process_memory(sn.pid)
-                    if _pre and winapi.empty_ws(sn.pid):
+                    _pre_ws = int(getattr(sn, "ws", 0) or 0)
+                    if _pre_ws and winapi.empty_ws(sn.pid):
                         _post = winapi.get_process_memory(sn.pid)
-                        _f = max(0, int((_pre or {}).get("ws", 0) or 0) - int((_post or {}).get("ws", 0) or 0)) if _post else 0
+                        _f = max(0, _pre_ws - int((_post or {}).get("ws", 0) or 0)) if _post else 0
                         tried += 1
                         if _f:
                             self._stats_inc("freed_bytes", _f)

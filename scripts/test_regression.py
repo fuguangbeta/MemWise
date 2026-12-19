@@ -7074,6 +7074,26 @@ check("D 行四模式每窗诊断字段齐（b/over/sweep/block/low/cd/prio）",
       "def _log_win_diag" in _dsrc142 and "D|mode=%s|closed=" in _dsrc142 and "sweep=%d/%d/%d/%d/%.0f" in _dsrc142
       and "block=%s" in _dsrc142 and "low=%d|cd=%.0f" in _dsrc142 and "prio=%d/%d/%d" in _dsrc142)
 
+# 6.0.148：MemoryPriority 失败 PID 冷却 300s（避免 avp.exe 每轮重试）
+_lrP=PareLearner(); _lrP.thompson_score=lambda n:0.9
+_jP=PareJudger(_lrP, {"never": [], "efis_params": {}}); _cP=PareCleaner(_jP)
+import core.winapi as _wpc
+_owpc=(_wpc.get_memory_priority,_wpc.set_memory_priority,_wpc.set_eco_qos)
+try:
+    _callsP=[]; _wpc.get_memory_priority=lambda pid:5
+    _wpc.set_memory_priority=lambda pid,lvl:(_callsP.append(pid),False)[1]
+    _wpc.set_eco_qos=lambda pid,on:True
+    _cP._mode_actual="normal"; _jP._mode_guard="normal"; _jP._fg_protect_pids=set()
+    _sP=_PFs(701,"avp.exe")
+    _cP._l2_priority([_sP],_lrP); _cP._l2_priority([_sP],_lrP)
+    _cdP_once = len(_callsP)==1 and _cP._prio_fail_n==1
+    _cP._prio_fail_until[701]=0.0; _cP._l2_priority([_sP],_lrP)
+    _cdP_retry = len(_callsP)==2 and _cP._prio_fail_n==2
+finally:
+    _wpc.get_memory_priority,_wpc.set_memory_priority,_wpc.set_eco_qos=_owpc
+_cP.shutdown()
+check("PF5 优先级失败 PID 冷却：同 PID 不每轮重试，冷却到期才再试", _cdP_once and _cdP_retry, "%r %r" % (len(_callsP),_cP._prio_fail_n))
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:
