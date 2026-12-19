@@ -158,7 +158,7 @@ class TargetController:
                 w['above'] += 1
             self._last_pct = pct
         if pct <= trigger or game or manual:
-            if pct > target and (game or manual):
+            if (game or manual) and pct > trigger:  # D4-L1.2：与拖拽守卫同口径（pct>trigger 才算跳过）
                 with self._lock:
                     self._win['guard_skips'] += 1
         elif policy.drag_guard and dragging:

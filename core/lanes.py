@@ -23,22 +23,16 @@ class Lane:
         with self._lock:
             return self._busy > 0
 
-    @property
-    def current_age(self):
-        with self._lock:
-            if not self._current_start:
-                return 0.0
-            return max(0.0, time.monotonic() - self._current_start)
-
     def submit(self, fn, *args, **kwargs):
         """返回 concurrent.futures.Future 兼容对象；lane 停止后返回 None。"""
-        if self._stop.is_set():
-            return None
         from concurrent.futures import Future
         fut = Future()
-        self._q.put((fn, args, kwargs, fut))
         with self._lock:
+            if self._stop.is_set():
+                return None
+            # 2026-12-19（D5-L1.1）：先登记 busy 再入队，且与 stop 同锁——防极快任务在入队→busy+1 间隙完成致 busy 卡 1
             self._busy += 1
+            self._q.put((fn, args, kwargs, fut))
         return fut
 
     def _run(self):
@@ -75,7 +69,26 @@ class Lane:
                 pass
 
     def stop(self):
-        self._stop.set()
+        """停止 worker：置位、排空未开始项并让对应 Future 有终态（D5-L4.2）；在途项仍会完成。"""
+        drain = []
+        with self._lock:
+            if self._stop.is_set():
+                return
+            self._stop.set()
+            while True:
+                try:
+                    item = self._q.get_nowait()
+                except queue.Empty:
+                    break
+                if item is None:
+                    continue
+                drain.append(item)
+            self._busy = max(0, self._busy - len(drain))
+        for _fn, _a, _k, _fut in drain:
+            try:
+                _fut.set_exception(RuntimeError("lane stopped"))
+            except Exception:
+                pass
 
     def join(self, timeout=1.0):
         if self._thread and self._thread.is_alive():

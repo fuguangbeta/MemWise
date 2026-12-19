@@ -79,16 +79,6 @@ def is_protected_system(name):
     return bool(n) and n in PROTECTED_SYSTEM
 
 
-def system_tier(name):
-    """诊断/接口用：hard/shell/service/support/compression/None。"""
-    n = _norm_sys_name(name)
-    if n in HARD_CRITICAL: return "hard"
-    if n in SYSTEM_SHELL: return "shell"
-    if n in SERVICE_HOSTS: return "service"
-    if n in SYSTEM_SUPPORT: return "support"
-    if n in MEMORY_COMPRESSION: return "compression"
-    return None
-
 _SELF_EXE_PATH = None   # 模块级缓存：本程序可执行文件的规范化路径
 
 def _is_self_path(path):

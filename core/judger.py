@@ -140,6 +140,7 @@ class PareJudger:
         #    normal 标准 / deep 减半 / full 跳过（极限=不等、立即清）；
         #    "效率类"守卫（锚点/回弹）模式无关——极限≠白忙 ──
         self._mode_guard = "normal"
+        self._protect_input = True  # 2026-12-19（D4-L1.3）：full 恢复保护前台；仅 extreme False（cleaner 按策略同步）
         # ── 并发锁（2026-08-14 审查）：trim 池线程（check_feedback 的 pf_delta_total 累加、
         #    can_trim 的 suppress_cnt 自增）与守护主线程（update_activity 重置）并发——
         #    无锁 += 会因 read-modify-write 交错丢更新（EFIS 诊断输入失真）──
@@ -337,8 +338,9 @@ class PareJudger:
         # （cleaner.run_process 在进 Layer2 之前设置）；预览时 judger.aggressiveness 仍是旧值，
         # 只看它会让候选预览漏掉前台进程、与实际清理名单不符（F53 同族遗漏面）。
         _eff_agg = FULL_AGG if _guard == "full" else self.aggressiveness
+        _protect_fg = (guard in ("normal", "deep", "full")) if guard in ("normal", "deep", "full", "extreme") else bool(getattr(self, "_protect_input", True))
         if is_fg:
-            if _eff_agg < fg_gate:
+            if _protect_fg or _eff_agg < fg_gate:
                 return False, "前台窗口"
 
         if snap.ws < MIN_WS_BYTES:
@@ -462,6 +464,7 @@ class PareJudger:
         if snap is None:
             return True, ""
         _g = "full" if guard == "extreme" else (guard if guard in ("normal", "deep", "full") else getattr(self, "_mode_guard", "normal"))
+        _protect_fg = (guard in ("normal", "deep", "full")) if guard in ("normal", "deep", "full", "extreme") else bool(getattr(self, "_protect_input", True))
         _mm = self._manual_mode if manual is None else bool(manual)
         if check_cooldown:
             # 与 can_trim 的冷却门**同源无条件**（那里也不因手动而跳过）：冷却语义是
@@ -482,8 +485,8 @@ class PareJudger:
             return False, "用户黑名单"
         if self.ws_cap_blocked(getattr(snap, "path", None)):
             return False, "已设硬上限"
-        if _g == "full":
-            return True, ""
+        if _g == "full" and not _protect_fg:
+            return True, "# D4-L1.3：仅 extreme 跳过活动/锚点回弹/CPU-IO 门；full 走下方安全门"
         _hp = self._high_pressure()
         if not (_mm or _hp):
             if check_activity:

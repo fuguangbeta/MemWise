@@ -230,6 +230,11 @@ class PareCleaner:
         self._cycle_any_trim = False
         _mode = mode if mode in CLEAN_MODES else "normal"
         self._last_mode = _mode
+        try:
+            from .modes import get_policy as _gp
+            self.judger._protect_input = bool(_gp(_mode).foreground_protect)  # D4-L1.3
+        except Exception:
+            pass
 
     def _combine_base_interval(self):
         """该模式的 combine 基准间隔（秒）：extreme 45 / full 90 / 其他 900（常量见文件头）。
@@ -423,11 +428,11 @@ class PareCleaner:
                     return False, "用户黑名单"
                 if pid == os.getpid() or pid in getattr(self.judger, "_self_pids", set()):
                     return False, "程序自身"
-            if self.judger.aggressiveness < 0.35 and winapi.get_foreground_pid() == pid:
+            if (getattr(self.judger, "_protect_input", False) or self.judger.aggressiveness < 0.35) and winapi.get_foreground_pid() == pid:
                 return False, "执行前转前台"
             if self.game_mode and pid in self.judger._game_pid_set:
                 return False, "执行前游戏启动"
-            if getattr(self.judger, "_mode_guard", "normal") != "full" and self.judger._io_active(pid):
+            if (getattr(self.judger, "_mode_guard", "normal") != "full" or getattr(self.judger, "_protect_input", False)) and self.judger._io_active(pid):
                 return False, "执行前IO活跃"
             # P10：执行前复检 CPU/活动（锚点/回弹在决策时刚判过，避免二次随机概率；IO 已判）
             _okx, _whyx = self.judger.execution_allowed(
@@ -778,7 +783,7 @@ class PareCleaner:
                     self._diag_note_reject(s, reason)   # D1/D6 只读
                 except Exception:
                     pass
-                if getattr(self.judger, "_mode_guard", "normal") != "full" and self.judger.can_probe(s):
+                if (getattr(self.judger, "_mode_guard", "normal") != "full" or getattr(self.judger, "_protect_input", False)) and self.judger.can_probe(s):
                     probe_list.append(s)
                 self._stats_inc("skipped")  # 锁内统计（与池线程同口径，防竞态丢计数）
 
@@ -1096,19 +1101,19 @@ class PareCleaner:
             if self.judger.ws_cap_blocked(getattr(s, "path", None)):
                 continue
             # 前台进程低压力不碰（与 can_trim 同规则——Layer2 有前台保护，深度聚合不得缺失）
-            if getattr(s, 'fg', False) and getattr(self.judger, 'aggressiveness', 0.0) < 0.35:
+            if getattr(s, 'fg', False) and (getattr(self.judger, '_protect_input', False) or getattr(self.judger, 'aggressiveness', 0.0) < 0.35):
                 continue
             # 深度聚合同样要求连续空闲确认（D 方案：与 Layer2 同口径按 PID 键，防深清活跃程序；
             # 确认轮数按模式梯度：normal 2 轮 / deep 1 轮 / full 跳过（2026-08-14 梯度修复）；
             # 手动优化跳过——用户主动深清）
-            if not self.judger._manual_mode and getattr(self.judger, "_mode_guard", "normal") != "full":
+            if not self.judger._manual_mode and (getattr(self.judger, "_mode_guard", "normal") != "full" or getattr(self.judger, "_protect_input", False)):
                 _need = 2 if getattr(self.judger, "_mode_guard", "normal") == "normal" else 1
                 _la = self.judger._low_activity.get(s.pid)
                 if _la is None or _la[0] < _need:
                     continue
             # 深度聚合同样执行 IO 活跃门（与 Layer2 同口径——CPU 低但 IO 密集的下载/播放进程不清；
             # full 跳过——极限模式与 can_trim 同口径，量化拖累 4.9%）
-            if getattr(self.judger, "_mode_guard", "normal") != "full" and self.judger._io_active(s.pid):
+            if (getattr(self.judger, "_mode_guard", "normal") != "full" or getattr(self.judger, "_protect_input", False)) and self.judger._io_active(s.pid):
                 continue
             # P10：L3 决策时未检查 CPU/锚点/回弹，执行前补齐（full 自动跳过；活动/IO 已在上方）
             _okx, _whyx = self.judger.execution_allowed(
@@ -1201,6 +1206,11 @@ class PareCleaner:
         self._cycle_reasons = {}
         _mode = mode if mode in CLEAN_MODES else "normal"
         self.judger._mode_guard = _guard_for_mode(_mode)
+        try:
+            from .modes import get_policy as _gp
+            self.judger._protect_input = bool(_gp(_mode).foreground_protect)  # D4-L1.3
+        except Exception:
+            pass
         if set_mode and not internal_gap:
             self._last_mode = _mode
         mem_before_opt = winapi.get_memory_used_bytes()

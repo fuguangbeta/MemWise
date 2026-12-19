@@ -98,7 +98,12 @@ def sweep_stale_mei_dirs(temp_dir=None, max_dirs=200, min_age_hours=24 * 7, coun
     pat = _re.compile(r"^_MEI\d+(?:\.del\.\d+)?$")
     cutoff = _time.time() - max(1, int(min_age_hours)) * 3600
     removed = skipped = freed = 0
-    for _d in _glob.glob(os.path.join(base, "_MEI*"))[:max_dirs * 10]:
+    _cands = _glob.glob(os.path.join(base, "_MEI*"))
+    try:
+        _cands.sort(key=os.path.getmtime)  # D6-L1.1：按年龄先到先清，避免新鲜项占满前 10×max_dirs 截断
+    except Exception:
+        pass
+    for _d in _cands[:max_dirs * 10]:
         if removed >= max_dirs:
             break
         try:
@@ -670,9 +675,12 @@ def _migrate_old_logs(path):
             continue
 
 
+_LOG_ROTATE_FAIL_UNTIL = 0.0  # D6-L4.1：轮转失败后退避，防每条日志重试轮转
+
+
 def _log_rotate():
     """锁内调用：memwise.log → memwise.log.1（删除最旧），重开 fd 并重绑 faulthandler"""
-    global _LOG_FD
+    global _LOG_FD, _LOG_ROTATE_FAIL_UNTIL
     p0 = os.path.join(_LOG_DIR, "memwise.log")
     p1 = os.path.join(_LOG_DIR, "memwise.log.1")
     try:
@@ -685,6 +693,7 @@ def _log_rotate():
             os.remove(p1)
         os.replace(p0, p1)
         _LOG_FD = open(p0, "a", encoding="utf-8", buffering=1)
+        _LOG_ROTATE_FAIL_UNTIL = 0.0
         import faulthandler
         try:
             if _CRASH_FD is None:  # 崩溃现场 fd 优先（_install_crash_sink 已接管时不重绑）
@@ -692,6 +701,7 @@ def _log_rotate():
         except Exception:
             pass
     except Exception as e:
+        _LOG_ROTATE_FAIL_UNTIL = time.time() + 60.0
         # 2026-12-10 B4-2：轮转失败不得让日志永久静默——重开原文件并写崩溃通道留痕。
         # 原实现异常吞掉后 _LOG_FD 停在已关闭对象，此后所有写盘静默失败。
         try:
@@ -712,7 +722,7 @@ def _log_write(cat, msg, raw=False):
     try:
         with _LOG_LOCK:
             try:
-                if _LOG_FD.tell() > _LOG_MAX:
+                if _LOG_FD.tell() > _LOG_MAX and time.time() >= _LOG_ROTATE_FAIL_UNTIL:
                     _log_rotate()
             except Exception:
                 pass
@@ -856,12 +866,30 @@ def _install_crash_sink():
 
 def _write_crash_text(text):
     """P13：把任意异常现场写入崩溃通道（独立于日志开关）。Tk 回调/线程钩子共用。
-    返回 True = 已落 crash 文件；False = 仅尽力写统一日志。"""
+    返回 True = 已落 crash 文件；False = 仅尽力写统一日志。
+    2026-12-19（D6-L4.1）：运行期也按 2MB 轮转（旧实现只在启动时轮转，异常风暴可撑大 crash 日志）。"""
+    global _CRASH_FD
     try:
         if _CRASH_FD is not None:
-            _CRASH_FD.write(str(text).rstrip() + "\n")
-            _CRASH_FD.flush()
-            return True
+            try:
+                if _CRASH_FD.tell() > _LOG_MAX:
+                    _cp = getattr(_CRASH_FD, "name", None)
+                    _CRASH_FD.close()
+                    _CRASH_FD = None
+                    if _cp:
+                        try:
+                            if os.path.exists(_cp + ".1"):
+                                os.remove(_cp + ".1")
+                            os.replace(_cp, _cp + ".1")
+                        except Exception:
+                            pass
+                        _CRASH_FD = open(_cp, "a", encoding="utf-8", buffering=1)
+            except Exception:
+                pass
+            if _CRASH_FD is not None:
+                _CRASH_FD.write(str(text).rstrip() + "\n")
+                _CRASH_FD.flush()
+                return True
     except Exception:
         pass
     try:
@@ -909,20 +937,6 @@ def _close_crash_sink():
             pass
         _CRASH_FD = None
 
-
-_SWALLOW_COUNT = {}
-
-
-def _swallow(where, exc=None):
-    """静默失败的最小留痕（2026-11-20 审查 11.2）：首次与每 100 次写一条诊断，带位置。
-    控制流不变（仍吞异常），只补可诊断性并限流防刷屏。"""
-    try:
-        n = _SWALLOW_COUNT.get(where, 0) + 1
-        _SWALLOW_COUNT[where] = n
-        if n == 1 or n % 100 == 0:
-            _diag_log("吞掉异常 @%s（第 %d 次）：%r" % (where, n, exc))
-    except Exception:
-        pass
 
 
 def _diag_log(msg):
@@ -1149,8 +1163,6 @@ class MemWiseEngine:
         self._window_ops = []
         self._window_start_wall = 0.0
         self._window_game_seen = False
-        self._window_mode_changed = False
-        self._window_ops_changed = False
         self._window_emergency_seen = False
         self._window_trim_deferred = False
         self._window_fault = None
@@ -1613,18 +1625,17 @@ class MemWiseEngine:
     def _ops_key_now(self):
         return (tuple(sorted(self._ops_now())), bool(CFG.get('combine_enabled', True)))
 
-    def _rotate_window(self, mono):
+    def _rotate_window(self, mono, reset_ledger=True):
         with self._win_lock:
             self._window_id += 1
-            self._ledger.reset()
+            if reset_ledger:
+                self._ledger.reset()
             self._window_start_mono = mono
             self._window_avail_start = 0.0
             self._window_mode = 'normal'
             self._window_ops = []
             self._window_ops_key = None
             self._window_game_seen = False
-            self._window_mode_changed = False
-            self._window_ops_changed = False
             self._window_emergency_seen = False
             self._window_trim_deferred = False
             self._window_fault = None
@@ -1675,6 +1686,15 @@ class MemWiseEngine:
             self.judger.cfg['efis_params'] = self.efis.get_params()
             self.judger.sync_pid_from_cfg()
             self.cleaner.begin_cycle(mode)
+            # 2026-12-19（D4-L5.1）：切模式同步 kalman_r 到学习器与既有画像（启动/换模式同源）
+            from core.modes import get_policy as _gp_k
+            _kr_k = float(_gp_k(mode).kalman_r)
+            self.learner._kalman_r = _kr_k
+            for _p_k in list(getattr(self.learner, "profiles", {}).values()):
+                try:
+                    _p_k.kalman.r = _kr_k
+                except Exception:
+                    pass
         except Exception:
             pass
         try:
@@ -1773,21 +1793,27 @@ class MemWiseEngine:
                     except Exception:
                         pass
                     self._main_done = True
+                else:
+                    # 2026-12-19（D5-L2.1）：旧窗主轮跨报告边界后完成——结果按完成时间已入本账本；
+                    # 本窗视为主轮已覆盖，避免「不补交 + _main_done 恒 False」→ main/base 恒 pending。
+                    self._main_done = True
             else:
                 if current:
                     self._window_fault = 'main:%r' % (err,)
-        if current and res is not None:
-            # 先占住 base，再放行 target（防 main→base 之间缝隙里 target 抢跑）
-            self._submit_base(win)
+                else:
+                    self._window_fault = 'main_carry:%r' % (err,)
+        if res is not None:
+            # 先占住 base，再放行 target；跨窗时把 base 提交给当前窗（结果按完成时间归属本账本）
+            self._submit_base(self._window_id)
             with self._win_lock:
                 self._main_pending = False
         else:
             with self._win_lock:
                 self._main_pending = False
-        if current and res is None:
-            with self._win_lock:
-                self._base_pending = False
-                self._base_done = False
+            if current:
+                with self._win_lock:
+                    self._base_pending = False
+                    self._base_done = False
 
     def _submit_base(self, win):
         with self._win_lock:
@@ -1838,7 +1864,7 @@ class MemWiseEngine:
                 return
             with self._win_lock:
                 self._window_fault = 'base_reclaim_submit'
-        self._finish_base(win)
+        self._finish_base(win, ok=(res is not None))
 
     def _on_base_reclaim_done(self, win, fut):
         try:
@@ -1848,16 +1874,21 @@ class MemWiseEngine:
             with self._win_lock:
                 if win == self._window_id:
                     self._window_fault = 'base_reclaim:%r' % (e,)
-        self._finish_base(win)
+        self._finish_base(win, ok=("res" in locals() and res is not None))
 
-    def _finish_base(self, win):
+    def _finish_base(self, win, ok=True):
         with self._win_lock:
             if win == self._window_id:
                 self._base_pending = False
                 self._base_done = True
             elif self._base_pending and self._base_window == win:
-                # 旧窗基础收尾：只放行闩锁，不把旧结果标成新窗 base_done
+                # 2026-12-19（D5-L2.1）：旧窗基础跨边界完成——成功则视本窗基础已完成（防 base 恒 pending）；
+                # 失败则记 fault（不学习但不留永久 pending）。
                 self._base_pending = False
+                if ok:
+                    self._base_done = True
+                else:
+                    self._window_fault = 'base_carry'
 
     def _submit_io(self, mode, ops):
         auth = system_ops.auth_ops(mode, ops)
@@ -2020,7 +2051,7 @@ class MemWiseEngine:
             return False
         from core.modes import get_policy as _get_policy
         policy = _get_policy(mode)
-        if mode in ('full', 'extreme'):
+        if mode == 'extreme':  # D4-L1.3：仅 extreme 走全局回收；full 改走保护前台的 memory_target
             lane = self._lanes['reclaim']
             if lane.busy:
                 return False
@@ -2032,7 +2063,7 @@ class MemWiseEngine:
             if lane.busy:
                 return False
             shell_due = False
-            if mode == 'deep':
+            if mode in ('deep', 'full'):  # D4-L1.3：full 也走保护前台的壳层（间隔 2s）
                 shell_due = (time.time() - float(getattr(self, '_last_shell_end', 0.0) or 0.0)) >= max(1.0, policy.shell_interval_s)
             fn = lambda: system_ops.memory_target(self.cleaner, mode, ops, game=False, shell_due=shell_due)
         def _job():
@@ -2173,7 +2204,7 @@ class MemWiseEngine:
 
     def _submit_gap(self, snaps, mode, ops):
         with self._win_lock:
-            if float(self._next_tick_mono) - time.monotonic() < 2.0:
+            if float(self._next_tick_mono) - time.monotonic() < 6.0:  # D4-L1.1：gap deadline 5s+1s 余量，防跨报告边界
                 return
         if self._lanes['process'].busy or self._target_priority_now(mode, float((winapi.get_memory_status() or {}).get('pct', 0.0))):
             return
@@ -2236,11 +2267,6 @@ class MemWiseEngine:
                 self.judger.cfg[_k] = list(_v) if isinstance(_v, list) else _v
             self.judger.cfg['efis_params'] = self.efis.get_params()
             self.judger.sync_pid_from_cfg()
-            with self._win_lock:
-                if self._mode_now() != self._window_mode:
-                    self._window_mode_changed = True
-                if self._ops_key_now() != self._window_ops_key:
-                    self._window_ops_changed = True
         except Exception as e:
             import sys; print(f"[MemWise] 配置加载异常: {e}", file=_ERR)
 
@@ -2383,20 +2409,14 @@ class MemWiseEngine:
 
     def _report_cycle(self, now_mono, now_wall):
         # 先对配置快照，保证 pending/closed 同源；防 GUI 直接改 CFG 或热加载漏判。
-        if self._mode_now() != self._window_mode:
-            with self._win_lock:
-                self._window_mode_changed = True
-        if self._ops_key_now() != self._window_ops_key:
-            with self._win_lock:
-                self._window_ops_changed = True
         with self._win_lock:
             mode = self._window_mode
             win = self._window_id
             snap = self._ledger.snapshot()
+            # D5-L4.1：同锁取快照并换新账本——报告收口期间完成的量归下一窗，不再被 2650 的 reset 吞掉
+            self._ledger = WindowLedger()
             win_start = self._window_avail_start
             game_seen = self._window_game_seen
-            mode_changed = self._window_mode_changed
-            ops_changed = self._window_ops_changed
             emergency_seen = self._window_emergency_seen
             deferred = self._window_trim_deferred
             fault = self._window_fault
@@ -2647,7 +2667,7 @@ class MemWiseEngine:
                     continue
                 if now_mono >= float(self._next_tick_mono):
                     self._report_cycle(now_mono, now_wall)
-                    self._rotate_window(now_mono)
+                    self._rotate_window(now_mono, reset_ledger=False)
                     self._start_window(time.monotonic(), time.time())
                     continue
                 self._sync_runtime_cfg(now_wall)

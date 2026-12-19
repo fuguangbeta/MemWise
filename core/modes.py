@@ -16,7 +16,7 @@ class ModePolicy:
     kalman_r: float            # 学习器观测噪声初值（模式级固定；不参与 EFIS 自动调参）
     global_ws: bool            # 是否允许系统级 MemoryEmptyWorkingSets（仍需 ws+modified 授权）
     system_shell: bool         # 是否允许逐进程清系统壳层（normal 否；full/extreme 由全局覆盖）
-    foreground_protect: bool   # 是否保护前台 PID 树（normal/deep 是；full/extreme 否）
+    foreground_protect: bool   # 是否保护前台/输入安全（normal/deep/full 是；extreme 否——2026-12-19 用户裁决 D4-L1.3）
     shell_interval_s: float    # 壳层逐进程清理的最小间隔（仅 deep/回退）
     drag_guard: bool           # 鼠标左键拖拽时跳过目标提交（不是 idle）
     ignore_operations: bool = False  # extreme 忽略 clean_operations 勾选
@@ -26,7 +26,7 @@ class ModePolicy:
 MODE_POLICIES = {
     "normal":  ModePolicy("normal",  50.0, 0.0, 30.0, 5.0, False, False, True,  0.0, True, False, False),
     "deep":    ModePolicy("deep",    40.0, 0.0, 3.0,  4.0, False, True,  True,  5.0, True, False, False),
-    "full":    ModePolicy("full",    30.0, 2.0, 6.0,  3.0, True,  True,  False, 2.0, True, False, False),
+    "full":    ModePolicy("full",    30.0, 2.0, 6.0,  3.0, False, True,  True,  2.0, True, False, False),  # 2026-12-19 D4-L1.3：保前台、不做全局回收
     "extreme": ModePolicy("extreme", 20.0, 2.0, 3.0,  2.0, True,  True,  False, 1.0, True, True,  True),
 }
 

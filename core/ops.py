@@ -45,7 +45,7 @@ def _new(source):
     return {'source': source, 'freed': 0, 'aux_freed': 0, 'records': [],
             'gain': 0, 'global_rounds': 0, 'global_freed': 0,
             'shell_rounds': 0, 'shell_freed': 0, 'combine_pages': 0,
-            'combine_ms': 0.0, 'ok': True, 'errors': []}
+            'combine_ms': 0.0}
 
 
 def _rec(result, op, count, total, last, elapsed, ok=True, success=None, pre_mb=None, extra=None):
@@ -64,7 +64,7 @@ def _status_avail():
         m = winapi.get_memory_status() or {}
         return int(m.get('avail') or 0)
     except Exception:
-        return 0
+        return None  # D4-L4.1：测量失败返回 None，不得当 0 记账
 
 
 def _run_avail(cleaner, fn, op, result, *, count_key=None, aux=False, success_always=False):
@@ -77,7 +77,8 @@ def _run_avail(cleaner, fn, op, result, *, count_key=None, aux=False, success_al
         ok = False
     el = time.perf_counter() - t0
     post = _status_avail()
-    freed = max(0, post - pre)
+    _meas = (pre is not None and post is not None)  # D4-L4.1：前后都有效才计 freed
+    freed = max(0, post - pre) if _meas else 0
     rec_ok = ok if not success_always else True
     _rec(result, op, 1, freed, freed, el, ok=rec_ok, success=1 if ok else 0,
          pre_mb=(pre / (1 << 20)) if pre else None)
@@ -99,15 +100,14 @@ def run_self(cleaner, result):
         ok = bool(winapi.empty_ws(os.getpid()))
         el = time.perf_counter() - t0
         post = _status_avail()
-        freed = max(0, post - pre)
+        freed = max(0, post - pre) if (pre is not None and post is not None) else 0  # D4-L4.1
         _rec(result, 'self', 1, freed, freed, el, ok=ok, success=1 if ok else 0,
              pre_mb=(pre / (1 << 20)) if pre else None)
         result['freed'] += freed
         if freed:
             cleaner._stats_inc('freed_bytes', freed)
     except Exception as e:
-        result['errors'].append('self:%r' % (e,))
-        result['ok'] = False
+        _rec(result, 'self', 1, 0, 0, 0.0, ok=False, success=0)  # D4-L2.1：失败可由 records 诊断
 
 
 def run_modified(cleaner, result, stats_key='modified'):
@@ -154,7 +154,7 @@ def run_global(cleaner, result):
         ok = False
     el = time.perf_counter() - t0
     post = _status_avail()
-    freed = max(0, post - pre)
+    freed = max(0, post - pre) if (pre is not None and post is not None) else 0  # D4-L4.1
     result['global_rounds'] += 1
     result['global_freed'] += freed
     result['freed'] += freed
@@ -162,8 +162,6 @@ def run_global(cleaner, result):
         cleaner._stats_inc('freed_bytes', freed)
     _rec(result, 'global', 1, freed, freed, el, ok=ok, success=1 if ok else 0,
          pre_mb=(pre / (1 << 20)) if pre else None)
-    if not ok:
-        result['ok'] = False
     return ok, freed, el
 
 
@@ -183,7 +181,7 @@ def run_shell(cleaner, result, source='reclaim', protect_foreground=True, includ
     except Exception:
         pre_used = 0
     t0 = time.perf_counter()
-    ok_n = 0; try_n = 0; skip_n = 0
+    ok_n = 0; try_n = 0; skip_n = 0; _had_err = False  # D4-L2.1：errors/ok 死字段移除，记录仍由 _rec 表达
     try:
         for pid, name, _ppid in winapi.enum_processes():
             if pid in (0, 4) or pid in self_pids or pid in game_pids:
@@ -203,8 +201,7 @@ def run_shell(cleaner, result, source='reclaim', protect_foreground=True, includ
             except Exception:
                 continue
     except Exception as e:
-        result['errors'].append('shell:%r' % (e,))
-        result['ok'] = False
+        _had_err = True
     el = time.perf_counter() - t0
     try:
         post_used = int(winapi.get_memory_used_bytes() or 0)
@@ -216,8 +213,8 @@ def run_shell(cleaner, result, source='reclaim', protect_foreground=True, includ
     result['freed'] += freed
     if freed:
         cleaner._stats_inc('freed_bytes', freed)
-    _rec(result, 'shell', 1, freed, freed, el, ok=(not result['errors']),
-         success=1 if not result['errors'] else 0,
+    _rec(result, 'shell', 1, freed, freed, el, ok=(not _had_err),
+         success=1 if not _had_err else 0,
      extra={'tried': try_n, 'ok_n': ok_n, 'skipped': skip_n})
     return freed
 
@@ -256,7 +253,6 @@ def run_filecache(cleaner, result):
                 cleaner._fc_backoff_until = now + 600.0
         return ok
     except Exception as e:
-        result['errors'].append('filecache:%r' % (e,))
         cleaner._fc_fail_streak = int(getattr(cleaner, '_fc_fail_streak', 0) or 0) + 1
         if cleaner._fc_fail_streak >= 3:
             cleaner._fc_backoff_until = now + 600.0
@@ -276,12 +272,8 @@ def run_combine(cleaner, result):
             pass
         _rec(result, 'combine', 1, 0, 0, el, ok=ok, success=1 if ok else 0,
              extra={'pages': int(pages or 0), 'combine_ms': float(ms or 0.0)})
-        if not ok:
-            result['ok'] = False
         return ok
     except Exception as e:
-        result['errors'].append('combine:%r' % (e,))
-        result['ok'] = False
         return False
 
 
@@ -358,7 +350,8 @@ def memory_target(cleaner, mode, operations, *, game=False, shell_due=False):
     want_mod = 'modified' in auth
     want_sb = 'standby' in auth
     _pol = get_policy(mode)
-    if mode == 'deep' and want_ws and want_mod and shell_due and _pol.system_shell:
+    if mode in ('deep', 'full') and want_ws and want_mod and shell_due and _pol.system_shell:
+        # D4-L1.3：full 的壳层路径（保护前台、include_dwm=False）；全局 EWS 只留 extreme
         run_shell(cleaner, r, source='mem', protect_foreground=_pol.foreground_protect, include_dwm=False)
     if want_mod:
         run_modified(cleaner, r)
@@ -387,7 +380,7 @@ def combine_round(cleaner, result, combine_enabled=True):
             if cleaner._combine_eligible():
                 run_combine(cleaner, result)
         except Exception as e:
-            result['errors'].append('combine_eligible:%r' % (e,))
+            pass
     return result
 
 
@@ -417,20 +410,21 @@ def manual_round(cleaner, mode, operations, *, game=False, combine_enabled=True)
     mem = memory_base(cleaner, mode, operations, game=game)
     out['records'].extend(mem['records'])
     out['freed'] += mem['freed']
-    out['errors'].extend(mem['errors'])
     if mode in ('full', 'extreme') and not game:
-        rec = reclaim_transaction(cleaner, mode, operations, base=False, game=False)
+        if mode == 'full':
+            # D4-L1.3：full 系统事务改走 memory_target（壳层保前台/跳 dwm + modified + standby），无 global
+            rec = memory_target(cleaner, mode, operations, game=False, shell_due=True)
+        else:
+            rec = reclaim_transaction(cleaner, mode, operations, base=False, game=False)
         out['records'].extend(rec['records'])
         out['freed'] += rec['freed']
         out['global_rounds'] += rec['global_rounds']
         out['global_freed'] += rec['global_freed']
         out['shell_rounds'] += rec['shell_rounds']
         out['shell_freed'] += rec['shell_freed']
-        out['errors'].extend(rec['errors'])
     io = io_round(cleaner, mode, operations, game=game)
     out['records'].extend(io['records'])
     out['aux_freed'] += io['aux_freed']
-    out['errors'].extend(io['errors'])
     if mode in ('full', 'extreme') and not (game or cleaner.game_mode):
         combine_round(cleaner, out, combine_enabled)
     return out
