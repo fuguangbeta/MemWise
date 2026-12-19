@@ -6855,7 +6855,7 @@ check("D8-L1.1 托盘/热键/菜单统一顶层句柄，缓存 add 句柄并失�
 check("D8-L1.2 悬停改为每按钮独立样式（不污染 TButton 基样式）", "MwHv_" in _gb2 and "st.configure(name, foreground=_rgb_hex" in _gb2 and ".MwH" not in _gb2)
 class _TrB:
     class _E: daemon_running = True
-    engine = _E(); _BAKED_ICON = {}; _icon_cache = {}; _tray_hwnd = 123; root = None
+    engine = _E(); _BAKED_ICON = {}; _icon_cache = {}; _tray_hwnd = 123; root = None; _tray_ready = True
     def _get_colored_icon(self, n, c): return 999
 import memwise_gui as _mbB2
 import core.winapi as _wbB2

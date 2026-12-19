@@ -1787,6 +1787,7 @@ class MemWiseGUI:
             self._log("托盘图标添加失败，重试...")
             time.sleep(0.5)
             ok = winapi.tray_add(hwnd, TRAY_UID, hIcon, tr("MemWise — 智能内存看护"))
+        self._tray_ready = True  # 托盘已初始化；此前的 _refresh_mem 不得提前 add
 
     def _apply_hotkeys(self, initial=False, changed=None):
         """按配置重注册全部全局热键（统一入口：注销→逐项解析→冲突检测→逐个注册）。
@@ -1830,6 +1831,8 @@ class MemWiseGUI:
     def _update_tray_status(self, pct):
         """根据内存使用率更新托盘图标颜色（4 档与内存条同口径；圆盘 M 形态——
         2026-10-25 用户裁定不做百分比数字图标，数字只在悬停提示里）"""
+        if not getattr(self, "_tray_ready", False):
+            return  # 2026-12-19：tray setup 之前的刷新不得 add（会先加出第二个图标）
         if self.engine.daemon_running:
             if pct >= 90:
                 _fb, _color, tip = "high", ICO_HIGH, tr_msg(f"🔴 守护中 {pct}% — 内存紧张")
@@ -1855,37 +1858,20 @@ class MemWiseGUI:
         # 18.8：同档位/同 tip 不重复 MODIFY（部分 shell 会闪托盘图标）
         if getattr(self, "_tray_state", None) == _state:
             return
-        # 2026-12-19 修复托盘不更新：MODIFY 用缓存的 add 句柄；失败不缓存状态（下次重试），
-        # 再试当前顶层/子句柄，必要时重挂一次；只有成功才记 _tray_state。
-        _hw = int(getattr(self, "_tray_hwnd", 0) or 0) or _top_window_hwnd(self.root)
+        # 2026-12-19 修复双图标：只用 setup 时缓存的同一 TkChild 句柄 MODIFY；
+        # 失败时在同一句柄上重挂一次（绝不换句柄另 add）；仍失败不缓存状态，下次再试。
+        _hw = int(getattr(self, "_tray_hwnd", 0) or 0)
         _tray_ok = False
-        _cands = [_hw]
-        try:
-            _cands.append(_top_window_hwnd(self.root))
-        except Exception:
-            pass
-        try:
-            _cands.append(int(self.root.winfo_id()))
-        except Exception:
-            pass
-        for _h in _cands:
+        if _hw:
             try:
-                if _h and winapi.tray_modify(_h, TRAY_UID, icon, f"MemWise — {tip}"):
-                    _tray_ok = True; self._tray_hwnd = int(_h); break
+                _tray_ok = bool(winapi.tray_modify(_hw, TRAY_UID, icon, f"MemWise — {tip}"))
             except Exception:
-                pass
-        if not _tray_ok:
-            _retry = [_hw]
-            try:
-                _retry.append(_top_window_hwnd(self.root))
-            except Exception:
-                pass
-            for _h in _retry:
+                _tray_ok = False
+            if not _tray_ok:
                 try:
-                    if _h and winapi.tray_add(_h, TRAY_UID, icon, f"MemWise — {tip}"):
-                        _tray_ok = True; self._tray_hwnd = int(_h); break
+                    _tray_ok = bool(winapi.tray_add(_hw, TRAY_UID, icon, f"MemWise — {tip}"))
                 except Exception:
-                    pass
+                    _tray_ok = False
         if not _tray_ok:
             return  # 不缓存失败状态
         self._tray_state = _state
