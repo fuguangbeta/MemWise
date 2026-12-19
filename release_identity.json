@@ -1,7 +1,7 @@
 {
   "version": "6.0.131",
-  "main_head": "dfe812b6f5730d765b3d275838b6c4f9e045315e",
-  "asset_commit": "dfe812b6f5730d765b3d275838b6c4f9e045315e",
+  "main_head": "97eaf2e57f9730ad75d7e8644bde7c199f655fc4",
+  "asset_commit": "97eaf2e57f9730ad75d7e8644bde7c199f655fc4",
   "exe_size": 10450892,
   "sha256": "1CF83C1DE695B5417ECC05F55827E20FE143A034698F3225877AF81A888FE60D",
   "body_length": 0,
@@ -11,7 +11,7 @@
   "tag": "v6.0.131",
   "tag_status": "local beta build; not released; no GitHub tag/release",
   "built_at": "2026-12-19T20:59:36+08:00",
-  "main_head_at_release": "dfe812b6f5730d765b3d275838b6c4f9e045315e",
+  "main_head_at_release": "97eaf2e57f9730ad75d7e8644bde7c199f655fc4",
   "head_note": "6.0.131：B1–B4 修复 + 移除失效按钮悬停样式（修复全按钮变蓝）；本地构建 6.0.131.beta，未发布",
   "build_tool": "PyInstaller 6.21.0",
   "url": null,
