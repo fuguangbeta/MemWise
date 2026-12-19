@@ -767,6 +767,26 @@ def _hook_button_hover(win):
 
 
 
+def _top_window_hwnd(root):
+    """D8-L1.1：托盘/热键/菜单统一用顶层窗口句柄（TkChild 的 winfo_id 收不到顶层消息）。"""
+    try:
+        wid = int(root.winfo_id())
+    except Exception:
+        return 0
+    try:
+        top = ctypes.windll.user32.GetAncestor(wid, 2) or ctypes.windll.user32.GetParent(wid) or wid
+    except Exception:
+        top = wid
+    if not top or top == wid:
+        try:
+            fw = ctypes.windll.user32.FindWindowExW(None, None, "TkTopLevel", _APP_TITLE)
+            if fw:
+                top = int(fw)
+        except Exception:
+            pass
+    return int(top or wid)
+
+
 class _SafeToplevel(tk.Toplevel):
     def __init__(self, master=None, **kw):
         super().__init__(master, **kw)
@@ -1642,16 +1662,7 @@ class MemWiseGUI:
                 _diag_log(f"主图标生成失败 big={big_h} sml={sml_h}")
                 return
             wid = int(self.root.winfo_id())
-            # wrapper = client 的父/祖先（标题栏所在）；GetAncestor 失败时退化到自身
-            top = ctypes.windll.user32.GetAncestor(wid, 2) or ctypes.windll.user32.GetParent(wid) or wid
-            # 启动早期 wrapper 可能尚未创建（GetAncestor 返回自身）：FindWindowExW 找隐藏 TkTopLevel（withdrawn 亦可）
-            if not top or top == wid:
-                try:
-                    fw = ctypes.windll.user32.FindWindowExW(None, None, "TkTopLevel", _APP_TITLE)
-                    if fw:
-                        top = fw
-                except Exception:
-                    pass
+            top = _top_window_hwnd(self.root)  # D8-L1.1：同一顶层句柄
             # 18.7：同一 wrapper/HICON 下重复设置无收益，且 FRAMECHANGED 会让标题栏/任务栏闪
             _applied = (top, wid, big_h, sml_h)
             if getattr(self, "_icon_applied", None) == _applied:
@@ -1706,17 +1717,7 @@ class MemWiseGUI:
 
     def _setup_hotkey_and_tray(self):
         global _orig_wndproc
-        wid = int(self.root.winfo_id())
-        # 2026-12-17（第5段 D11-L1.1）：winfo_id() 是 TkChild；TaskbarCreated/DPI/会话消息
-        # 发给顶层窗口，必须把窗口过程挂到 TkTopLevel（GetAncestor 优先，退化 FindWindowExW）。
-        hwnd = ctypes.windll.user32.GetAncestor(wid, 2) or ctypes.windll.user32.GetParent(wid) or wid
-        if not hwnd or hwnd == wid:
-            try:
-                _fw = ctypes.windll.user32.FindWindowExW(None, None, "TkTopLevel", _APP_TITLE)
-                if _fw:
-                    hwnd = int(_fw)
-            except Exception:
-                pass
+        hwnd = _top_window_hwnd(self.root)  # D8-L1.1：窗口过程/托盘/热键共用同一顶层句柄
         # 子类化窗口过程
         _orig_wndproc = winapi.SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ctypes.cast(_wnd_proc, ctypes.c_void_p))
         # 注册全部全局热键（统一入口：解析/冲突/占用检测，失败提示不阻断运行）
@@ -1735,7 +1736,7 @@ class MemWiseGUI:
         initial=True 为启动路径静默；changed=本次实际变更的配置键集合——仅这些键注册
         成功后报"已设为"（2026-08-30 审查 C5：原对全部键重复播报，未变更键也报）"""
         try:
-            hwnd = int(self.root.winfo_id())
+            hwnd = _top_window_hwnd(self.root)  # D8-L1.1
             changed = changed or set()
             for hk in HOTKEYS:
                 winapi.unregister_hotkey(hwnd, hk["id"])
@@ -1798,7 +1799,7 @@ class MemWiseGUI:
             return
         self._tray_state = _state
         self._tray_icon_handle = icon
-        winapi.tray_modify(self.root.winfo_id(), TRAY_UID, icon, f"MemWise — {tip}")
+        winapi.tray_modify(_top_window_hwnd(self.root), TRAY_UID, icon, f"MemWise — {tip}")  # D8-L1.1
 
     def _on_tray_left_click(self):
         """托盘左键单击 — 在 Tkinter 事件循环中安全处理"""
@@ -1823,7 +1824,7 @@ class MemWiseGUI:
         try:
             import ctypes, ctypes.wintypes as wt
             um = ctypes.windll.user32
-            hwnd = self.root.winfo_id()
+            hwnd = _top_window_hwnd(self.root)  # D8-L1.1
             # 创建菜单
             hmenu = um.CreatePopupMenu()
             ID_SHOW = 1001
@@ -2019,7 +2020,7 @@ class MemWiseGUI:
         except Exception:
             pass
         try:
-            _hwnd = int(self.root.winfo_id())
+            _hwnd = _top_window_hwnd(self.root)  # D8-L1.1
             _um = ctypes.windll.user32
             _um.BringWindowToTop(_hwnd)
             _um.SetForegroundWindow(_hwnd)
@@ -3547,7 +3548,7 @@ class MemWiseGUI:
             self.root.destroy()
             return False
         try:
-            winapi.tray_remove(self.root.winfo_id(), TRAY_UID)
+            winapi.tray_remove(_top_window_hwnd(self.root), TRAY_UID)
         except Exception:
             pass
         self.root.destroy()
@@ -4709,7 +4710,7 @@ class MemWiseGUI:
         """资源管理器重启后重挂托盘图标（2026-09-11 审查 F7）。
         复用已缓存的 HICON（零新增 GDI 对象），随后按当前内存状态刷新颜色与提示。"""
         try:
-            hwnd = int(self.root.winfo_id())
+            hwnd = _top_window_hwnd(self.root)  # D8-L1.1
             self._tray_state = None   # 资源管理器重启后必须强制刷新一次
             if winapi.tray_add(hwnd, TRAY_UID, self._tray_icon_handle, tr("MemWise — 智能内存看护")):
                 self._update_tray_status(getattr(self, '_mem_pct', 0) or 50)
@@ -4996,7 +4997,7 @@ class MemWiseGUI:
         except Exception:
             pass
         try:
-            winapi.tray_remove(self.root.winfo_id(), TRAY_UID)
+            winapi.tray_remove(_top_window_hwnd(self.root), TRAY_UID)
         except Exception:
             pass
         # 与 _do_exit 完全一致的优雅收尾（侧视修正 2026-10-16：原先只 destroy ⇒ 会丢未落盘的
@@ -6494,7 +6495,7 @@ class MemWiseGUI:
         _log_write("系统", "程序退出")
         # 通知看门狗正常退出
         remove_watchdog()
-        try: winapi.tray_remove(self.root.winfo_id(), TRAY_UID)
+        try: winapi.tray_remove(_top_window_hwnd(self.root), TRAY_UID)
         except Exception:
             pass
         # P2/D8-L4.1：引擎收尾/落盘/关窗逐段兜底（原实现裸调 shutdown，抛错则后续全不执行）

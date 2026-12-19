@@ -76,6 +76,14 @@ def _check_writable():
     return False
 
 
+_CLI_MODE_OVERRIDE = None  # D2-L1.1：CLI --mode 的运行时覆盖（不改 CFG、不被 EFIS 调参写回）
+
+
+def set_cli_mode_override(mode=None):
+    global _CLI_MODE_OVERRIDE
+    _CLI_MODE_OVERRIDE = mode if mode in CLEAN_MODES else None
+
+
 def sweep_stale_mei_dirs(temp_dir=None, max_dirs=200, min_age_hours=24 * 7, count_bytes=True):
     """清扫 PyInstaller onefile 的解包残留目录（形如 _MEI<数字>）。
 
@@ -1615,6 +1623,8 @@ class MemWiseEngine:
             self._target_controller.start()
 
     def _mode_now(self):
+        if _CLI_MODE_OVERRIDE in CLEAN_MODES:  # D2-L1.1：运行时覆盖优先，不改用户配置
+            return _CLI_MODE_OVERRIDE
         m = CFG.get('clean_mode', 'normal')
         return m if m in CLEAN_MODES else 'normal'
 

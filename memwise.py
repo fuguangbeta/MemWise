@@ -269,7 +269,8 @@ def cmd_daemon(args):
         mode = "normal"
     _cli_mode_override = mode != CFG.get("clean_mode", "normal")
     if _cli_mode_override:
-        _eng.CFG["clean_mode"] = mode
+        # 2026-12-19（D2-L1.1）：--mode 只设运行时覆盖，不改用户配置（防 EFIS 调参把覆盖写回 config）
+        _eng.set_cli_mode_override(mode)
         if _efis is not None:
             _efis.set_mode(mode)
             judger.cfg["efis_params"] = _efis.get_params()
@@ -283,7 +284,7 @@ def cmd_daemon(args):
         while engine.daemon_running:
             # --mode 显式覆盖优先于配置热加载（引擎每周期从 CFG 取模式）
             if _cli_mode_override:
-                _eng.CFG["clean_mode"] = mode
+                _eng.set_cli_mode_override(mode)  # D2-L1.1：仅运行时覆盖，不写用户配置
                 if _efis is not None:
                     _efis.set_mode(mode)
                     judger.cfg["efis_params"] = _efis.get_params()

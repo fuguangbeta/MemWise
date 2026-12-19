@@ -6803,6 +6803,15 @@ try:
 finally:
     _shB1.rmtree(_dB1b, ignore_errors=True)
 
+# ── B2a（2026-12-19）：CLI 临时模式不持久化 / 托盘热键同句柄 ──
+_oldov73 = getattr(_egm73, "_CLI_MODE_OVERRIDE", None); _oldcm73 = _egm73.CFG.get("clean_mode")
+_egm73.CFG["clean_mode"] = "normal"; _egm73.set_cli_mode_override("deep")
+check("D2-L1.1 CLI --mode 运行时覆盖不改用户配置", _E73p._mode_now() == "deep" and _egm73.CFG.get("clean_mode") == "normal")
+_egm73.set_cli_mode_override(None); _egm73.CFG["clean_mode"] = _oldcm73
+_gb2 = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "memwise_gui.py"), encoding="utf-8").read()
+check("D8-L1.1 托盘/热键/菜单统一顶层句柄（D8-L1.1）", "def _top_window_hwnd(root)" in _gb2
+      and "tray_remove(self.root.winfo_id()" not in _gb2 and _gb2.count("_top_window_hwnd(self.root)") >= 8)
+
 cnt = len(re.findall(r'^\s*check\(', open(__file__, encoding='utf-8').read(), re.MULTILINE))
 print(f"\n{'='*40}")
 if errors:
