@@ -17,7 +17,7 @@ body:
     id: mode
     attributes:
       label: 清理模式
-      options: [quick, normal, deep, full, 未开启守护]
+      options: [normal, deep, full, extreme, 未开启守护]
     validations:
       required: true
   - type: textarea

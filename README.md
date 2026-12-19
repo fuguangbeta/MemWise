@@ -1,6 +1,6 @@
 # MemWise v6.0.084
 
-> 当前开发版本 **v6.0.084**（6.0 系列累计 84 条，含上一轮待发 3 条；本地构建 **6.0.084.beta**，尚未发布）。在 6.0.084 发布前，GitHub Releases 上的上一正式版仍是最新可下载版本，旧发布资产保持不变；本版为 6.0 系列重构基线，旧配置与学习数据可沿用（详见 [更新日志](CHANGELOG.md)）。
+> 当前开发版本 **v6.0.084**（6.0 系列累计 84 条，含上一轮待发 3 条；本地构建 **6.0.084.beta**，尚未发布）。在 6.0.084 发布前，GitHub Releases 上的上一正式版仍是最新可下载版本，旧发布资产保持不变；本版为 6.0 系列重构基线，旧配置与学习数据可沿用；EFIS 旧调参状态会先备份再整套重置，ERIS/校准旧文件会先备份再重建（详见 [更新日志](CHANGELOG.md)）。
 
 [![版本](https://img.shields.io/github/v/release/fuguangbeta/MemWise?label=%E7%89%88%E6%9C%AC&color=blue)](https://github.com/fuguangbeta/MemWise/releases) ![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2010%20%7C%2011-0078D4) ![依赖](https://img.shields.io/badge/%E4%BE%9D%E8%B5%96-%E9%9B%B6%E7%AC%AC%E4%B8%89%E6%96%B9-4CAF50) [![许可](https://img.shields.io/github/license/fuguangbeta/MemWise?label=%E8%AE%B8%E5%8F%AF)](https://github.com/fuguangbeta/MemWise/blob/main/LICENSE) [![Star](https://img.shields.io/github/stars/fuguangbeta/MemWise?label=Star&color=yellow)](https://github.com/fuguangbeta/MemWise/stargazers) [![总下载](https://img.shields.io/github/downloads/fuguangbeta/MemWise/total?label=%E6%80%BB%E4%B8%8B%E8%BD%BD&color=2ea44f)](https://github.com/fuguangbeta/MemWise/releases)
 
@@ -16,7 +16,7 @@ MemWise 释放的是"暂时用不到的内存"，它不能让物理内存凭空�
 
 回收的页面在被程序再次使用时需要重新加载，这通常表现为一瞬间的轻微延迟；清理系统缓存后，首次访问大文件也可能稍有变慢。这是内存管理本身的性质，并非工具的缺陷，也不会影响数据安全与程序稳定性。normal/deep/full 下各项系统操作均可单独关闭，页合并仅在 full/extreme 执行（full 下可单独关闭）；extreme 会强制全部操作。你可以根据自己对流畅度的要求自行取舍。
 
-MemWise 不随意终止进程、不挂起线程、不注入代码，也默认不访问网络。它仅使用 Windows 公开的 API，代码以 MIT 许可完全开源。
+MemWise 的自动清理不终止进程、不挂起线程、不注入代码；进程排行提供手动终止单个进程的入口，需二次确认且受保护进程不可选。也默认不访问网络。它仅使用 Windows 公开的 API，代码以 MIT 许可完全开源。
 
 MemWise 只有在你主动开启「检查更新」后，它才会向官方发布渠道（GitHub）读取版本号、更新包信息与各版本更新说明，不发送任何设备信息、不含任何标识符、不做任何统计。开启后它还能自动下载并校验（SHA-256）新版本、替换程序并自动重启，配置与学习数据不受影响；网络不可用时降级为提示，并给出官方发布页地址。需要说明的是，请求由 GitHub 接收，因此对方可见你的 IP——这是任何联网检查都无法回避的事实。
 
@@ -34,7 +34,7 @@ What MemWise frees is memory that is not being used right now. It cannot make ph
 
 Reclaimed pages are reloaded the next time a program needs them, usually as a momentary, barely noticeable delay; the first access to a large file after cache clearing may also be slightly slower. This follows from the nature of memory management itself — it is not a flaw of the tool, and it affects neither data safety nor program stability. Under normal/deep/full, each system operation can be disabled in Settings; page combining runs only in full/extreme and can be disabled in full. You can decide for yourself how this balances with your need for smoothness; extreme forces every operation.
 
-MemWise terminates no processes, suspends no threads, and injects no code, and by default it does not touch the network either. It uses only public Windows APIs, and the source is fully open under the MIT license.
+MemWise's automatic cleanup never terminates processes, suspends no threads, and injects no code; the process list offers a manual, confirmation-protected way to end a single process (protected processes cannot be ended). By default it does not touch the network either. It uses only public Windows APIs, and the source is fully open under the MIT license.
 
 MemWise reads the version number and update package information from the official release channel (GitHub) only after you enable "Check for Updates". It sends no device information, carries no identifier, and performs no analytics. Once enabled, it can also download a new version, verify it with SHA-256, replace the program and restart it automatically, your settings and learning data are unaffected; when the network is unavailable it degrades to a notice with the official release page address. One honest note: the request is received by GitHub, so the other side can see your IP — that is unavoidable for any online update check.
 
@@ -48,7 +48,7 @@ If memory pressure has been troubling you, I hope this tool helps a little; and 
 
 程序提供四种清理强度，差异体现为介入深度、对前台的打扰与目标占用。normal 做安全的用户后台与系统缓存回收（不做全局/壳层）；deep 额外清系统壳层/后台但保护前台；full 在忙时按内存压力执行配对的系统级回收（目标 30%，会清前台工作集并接受短暂缺页）；extreme 进一步缩短冷却、忽略勾选，目标 20%，接受更多卡顿。默认模式为 normal。
 
-守护模式用 1 秒级压力控制器持续判断回收时机，并按固定报告周期（默认 60 秒，周期长度可调）输出日志与图表；报告不等任何清理任务，未完成的窗口标记为待定，完成量计入后续窗口。每个窗口先执行进程主轮，主轮完成后执行基础覆盖：normal/deep 依次做自身、修改页、待机页与注册表缓存，full/extreme 依次做自身、注册表缓存、修改页与待机页。full/extreme 不依赖空闲：内存超过各自触发线且冷却结束时执行配对 Reclaim 事务（全局回收→失败回退壳层→修改页写回→待机页回收）；normal/deep 不做全局，目标事务只做修改页写回与待机页回收（deep 可含壳层）；normal/deep 均保护前台。程序为单一可执行文件，无第三方依赖，默认不联网、不安装驱动、不注册系统服务；运行期间不终止进程、不挂起线程、不注入代码。normal/deep 在进程清理中保护系统核心与自身（系统层的 self 操作另行回收本程序工作集）；full/extreme 的系统级全局回收会清理系统/自身工作集（full 遵守操作勾选，extreme 忽略勾选）。
+守护模式用 1 秒级压力控制器持续判断回收时机，并按固定报告周期（默认 60 秒，周期长度可调）输出日志与图表；报告不等任何清理任务，未完成的窗口标记为待定，完成量计入后续窗口。每个窗口先执行进程主轮，主轮完成后执行基础覆盖：normal/deep 依次做自身、修改页、待机页与注册表缓存，full/extreme 依次做自身、注册表缓存、修改页与待机页。full/extreme 不依赖空闲：内存超过各自触发线且冷却结束时执行目标事务。full 保护前台、不做全局，目标事务走保护前台的壳层→修改页写回→待机页回收；extreme 执行配对 Reclaim 事务（全局回收→失败回退壳层→修改页写回→待机页回收），不保护前台。normal/deep 不做全局，目标事务只做修改页写回与待机页回收（deep 可含壳层）；normal/deep 均保护前台。程序为单一可执行文件，无第三方依赖，默认不联网、不安装驱动、不注册系统服务；自动清理不终止进程、不挂起线程、不注入代码（手动终止入口需二次确认）。normal/deep 在进程清理中保护系统核心与自身（系统层的 self 操作另行回收本程序工作集）；full/extreme 的系统级全局回收会清理系统/自身工作集（full 遵守操作勾选，extreme 忽略勾选）。
 
 Four modes of cleaning intensity are provided, differing in intervention depth, foreground disturbance and target usage. normal does safe user-background and selected system-cache reclamation (no global/shell pass); deep additionally trims system shell/background while protecting the foreground; full runs paired system-level reclaim under busy pressure (target 30%, trimming foreground working sets and accepting brief page faults); extreme shortens the cooldown, ignores checkboxes and targets 20%, accepting more stutter. The default mode is normal.
 
@@ -74,7 +74,7 @@ Guard mode uses a 1-second pressure controller to decide when reclaim runs, and 
 
 ## 四种模式怎么选 · *Choosing a Mode*
 
-四种模式在介入深度、对前台的打扰与目标占用之间取舍。被回收的页面在再次访问时需重新读入，这是固有的代价；full/extreme 以高频系统级回收换取更低的已用内存，normal/deep 优先保障前台流畅。
+四种模式在介入深度、对前台的打扰与目标占用之间取舍。被回收的页面在再次访问时需重新读入，这是固有的代价；extreme 以高频系统级回收换取更低的已用内存；full 在保护前台的前提下加强清理，normal/deep 优先保障前台流畅。
 
 | 模式 | 行为特征 | 适用场景 |
 |---|---|---|
@@ -104,7 +104,7 @@ The mode is switched in the Mode dropdown; no restart is needed. The current win
 
 1 秒级压力控制器持续判断回收时机；报告按设定周期（默认 60 秒，10 到 3600 秒；周期长度不受内存波动影响，等于设置值）固定输出 T1/C/B/O 与图表，不等任何清理任务。每个窗口先执行进程主轮，主轮完成后执行基础覆盖（normal/deep 为 self→modified→standby→registry，full/extreme 为 self→registry 后 modified→standby）；此后由 1 秒控制器在满足触发、冷却与静默条件时提交目标事务（单飞，不与主轮/基础并行）：full/extreme 执行配对 Reclaim（global→modified→standby，global 失败回退壳层）；normal/deep 只做 modified/standby（deep 可含壳层），不做全局。目标事务完成后才开始计冷却（full 6 秒、extreme 3 秒、deep 3 秒、normal 30 秒），连续低产会退避（上限 60 秒）；报告前有一段静默期，期间不启动目标事务。
 
-内存达到紧急阈值时立即执行紧急清理，不等后续周期；紧急窗口标记后不参与效率与调参学习。状态可通过三处观察：统计行（系统操作次数、进程清理次数、累计释放）、日志区的最近事件，以及图表中逐轮的释放柱与效率折线；文件日志每周期另有 T1/C/B/O 行（B 行记录忙时均值/峰值/超目标 tick/目标事务的全局与壳层轮数/守卫跳过/控制器 CPU）。未闭合窗口的汇总显示「本轮优化统计待定（清理仍在进行，完成量计入后续窗口）」；图表对应柱按待定显示（悬停「释放 待定」、标题「本次优化 待定」），不计算效率，完成量计入后续窗口；闭合窗口真实完成量为 0 时显示 0.0MB，不计算百分比。未闭合窗口包括主轮/基础/IO/Combine/目标事务在途（目标事务含提交或回调未完成）及游戏、模式/操作变更、紧急清理、故障等情形；游戏窗口与未闭合窗口不参与 ERIS 效率与 EFIS 调参学习。
+内存达到紧急阈值时立即执行紧急清理，不等后续周期；紧急窗口标记后不参与效率与调参学习。状态可通过三处观察：统计行（系统操作次数、进程清理次数、累计释放）、日志区的最近事件，以及图表中逐轮的释放柱与效率折线；文件日志每周期另有 T1/C/B/O 行（B 行记录忙时均值/峰值/超目标 tick/目标事务的全局与壳层轮数/守卫跳过/控制器 CPU）。未闭合窗口的汇总显示「本轮优化统计待定（清理仍在进行，完成量计入后续窗口）」；图表对应柱按待定显示（悬停「释放 待定」、标题「本次优化 待定」），不计算效率，完成量计入后续窗口；闭合窗口真实完成量为 0 时显示 0.0MB，不计算百分比。未闭合窗口包括主轮/基础/IO/Combine/目标事务在途（目标事务含提交或回调未完成）及游戏、紧急清理、故障等情形；游戏窗口与未闭合窗口不参与 ERIS 效率与 EFIS 调参学习。
 
 **手动优化。** 不在守护中时，点击「优化」或按热键执行三轮进程清理后接一次系统事务；守护运行中则执行一轮进程清理后接一次系统事务。手动期间暂停守护调度与报告、等待在途任务收敛，并独占清理串行锁；手动结果单独展示，不计入守护周期统计。full/extreme 的系统事务包含配对 Reclaim、IO 与 Combine；normal/deep 走 Memory 基础与 IO，不做 Combine。守护运行中检测到游戏时，主界面的手动优化跳过。
 
@@ -124,15 +124,15 @@ No routine intervention is required. Adding frequently used game process names u
 
 ## 清理范围与保护边界 · *Scope and Protections*
 
-执行范围：normal/deep 的进程主轮回收用户后台闲置页（L3 深度聚合按模式触发）；主轮完成后执行基础覆盖，normal/deep 依次做自身工作集、修改页写回、待机页回收与注册表缓存，full/extreme 依次做自身、注册表缓存、修改页写回与待机页回收；之后由 1 秒压力控制器按触发、冷却与静默条件提交目标事务：full/extreme 执行“全局工作集回收→（失败回退壳层）→修改页写回→待机页回收”，normal/deep 只做修改页写回与待机页回收，deep 可在修改页之前逐进程清系统壳层（保护前台、跳过 dwm），normal/deep 不做全局。full/extreme 的全局与壳层仅在 `ws` 与 `modified` 同时授权时执行；extreme 强制全部操作。基础覆盖中的自身工作集属于系统操作：至少勾选 modified、standby、volume、filecache、registry 之一才执行（extreme 恒执行），仅勾选 ws 时不执行。IO（volume→filecache）与 Combine 是辅助 lane：Combine 只在 full/extreme 执行（full 遵守 `combine_enabled`，extreme 强制），二者不计入 `cycle_freed`，只进入 O 行与净下降。
+执行范围：normal/deep 的进程主轮回收用户后台闲置页（L3 深度聚合按模式触发）；主轮完成后执行基础覆盖，normal/deep 依次做自身工作集、修改页写回、待机页回收与注册表缓存，full/extreme 依次做自身、注册表缓存、修改页写回与待机页回收；之后由 1 秒压力控制器按触发、冷却与静默条件提交目标事务：full 保护前台、不做全局（目标为保护前台的壳层→修改页写回→待机页回收）；extreme 执行“全局工作集回收→（失败回退壳层）→修改页写回→待机页回收”，normal/deep 只做修改页写回与待机页回收，deep 可在修改页之前逐进程清系统壳层（保护前台、跳过 dwm），normal/deep 不做全局。extreme 的全局与 full/extreme 的壳层仅在 `ws` 与 `modified` 同时授权时执行；extreme 强制全部操作。基础覆盖中的自身工作集属于系统操作：至少勾选 modified、standby、volume、filecache、registry 之一才执行（extreme 恒执行），仅勾选 ws 时不执行。IO（volume→filecache）与 Combine 是辅助 lane：Combine 只在 full/extreme 执行（full 遵守 `combine_enabled`，extreme 强制），二者不计入 `cycle_freed`，只进入 O 行与净下降。
 
-明确不执行：终止进程、挂起线程、注入代码、修改系统设置或注册表策略、安装驱动、注册系统服务。
+自动清理明确不执行：终止进程、挂起线程、注入代码、修改系统设置或注册表策略、安装驱动、注册系统服务；进程排行中的手动终止入口除外（需二次确认，受保护进程不可终止）。
 
-保护范围：normal/deep 在进程清理中保护硬关键系统进程、系统支持组件、服务宿主、系统压缩池、排除列表、游戏进程树与自身；deep 的目标壳层额外保护前台 PID 树，只逐进程清壳层（跳过 dwm 与前台）。full/extreme 的全局回收会清系统核心、自身与前台（full 遵守勾选、跳过游戏并遵守 `combine_enabled`；extreme 忽略勾选、不启用游戏模式），仅建议在明确知情后使用。normal/deep 的系统层 self 操作会单独回收本程序工作集。
+保护范围：normal/deep 在进程清理中保护硬关键系统进程、系统支持组件、服务宿主、系统压缩池、排除列表、游戏进程树与自身；deep 的目标壳层额外保护前台 PID 树，只逐进程清壳层（跳过 dwm 与前台）。extreme 的全局回收会清系统核心、自身与前台（忽略勾选、不启用游戏模式），仅建议在明确知情后使用；full 保护前台、不做全局回收（遵守勾选、跳过游戏并遵守 `combine_enabled`）。normal/deep 的系统层 self 操作会单独回收本程序工作集。
 
 Scope: normal/deep reclaim user-background idle pages in the process main round (L3 deep aggregation triggers by mode). After the main round, base coverage runs: normal/deep run self working set, modified-page write-back, standby purge and registry cache clearing; full/extreme run self, registry cache, modified-page write-back and standby purge. Afterwards the 1-second pressure controller submits a target transaction when trigger, cooldown and quiet conditions are met: full/extreme run global working-set reclaim → (shell fallback on failure) → modified-page write-back → standby purge; normal/deep run modified-page write-back and standby purge only, with deep allowed to trim the system shell per process before modified pages (protecting the foreground and skipping dwm), and no global. Global and shell operations run only when both `ws` and `modified` are authorised; extreme forces all operations. Base-coverage self is a system operation: it runs only when at least one of modified, standby, volume, filecache or registry is authorised (extreme always runs it); selecting only `ws` skips self. IO (volume→filecache) and Combine are auxiliary lanes: Combine runs only in full/extreme (full honours `combine_enabled`, extreme forces it); neither counts toward `cycle_freed`, and both appear only in O and the net drop.
 
-Explicitly excluded: terminating processes, suspending threads, injecting code, modifying system settings or registry policy, installing drivers, and registering a system service.
+Automatic cleanup explicitly excludes terminating processes, suspending threads, injecting code, modifying system settings or registry policy, installing drivers, and registering a system service; the manual terminate action in the process list is separate and requires confirmation (protected processes cannot be ended).
 
 Protected scope: normal/deep protect hard-critical system processes, system support components, service hosts, the memory compression pool, exclusions, the game tree and MemWise itself during process trimming; the deep target shell additionally protects the foreground PID tree and skips dwm. full/extreme global reclaim trims system-critical processes, MemWise itself and the foreground (full skips games and honours checkboxes and `combine_enabled`; extreme ignores checkboxes and disables Game Mode). Use only with explicit consent. The system-level self operation in normal/deep also reclaims MemWise's own working set.
 
@@ -150,7 +150,7 @@ Protected scope: normal/deep protect hard-critical system processes, system supp
 
 底部为日志与图表。日志区显示最近事件，组内完整显示，组间按 7 行规则决定是否清旧内容；图表区每轮一根柱，柱高为该轮释放量，折线为效率评分，悬停可查看该轮数值与主导因素（未闭合窗口显示待定、不计算效率，游戏窗口不计算效率），图表下方为平均释放、峰值释放与平均效率。
 
-进程排行窗口列出当前进程的内存占用、CPU 用量与学习状态，支持排序，打开期间每 10 秒自动刷新；右键可为指定进程设置工作集上限。学习日志窗口提供更细的画像数据：样本量、可信度、收益比、偏差、趋势、泄漏标记、清理次数与试探成败。设置面板分为十二栏：语言、显示、启动、窗口与托盘、清理、游戏模式、守护、日志、更新、全局热键、重置、配置传输。其中日志栏提供「打开日志文件」与「打开数据目录」两个排障入口，反馈问题时可直接定位文件，无需手工查找路径。
+进程排行窗口列出当前进程的内存占用、CPU 用量与学习状态，支持排序，打开期间每 10 秒自动刷新；右键可为指定进程设置工作集上限；选中非保护进程后也可手动终止（有确认提示，自动清理不会终止进程）。学习日志窗口提供更细的画像数据：样本量、可信度、收益比、偏差、趋势、泄漏标记、清理次数与试探成败。设置面板分为十二栏：语言、显示、启动、窗口与托盘、清理、游戏模式、守护、日志、更新、全局热键、重置、配置传输。其中日志栏提供「打开日志文件」与「打开数据目录」两个排障入口，反馈问题时可直接定位文件，无需手工查找路径。
 
 The main window comprises four regions.
 
@@ -202,7 +202,7 @@ Detection is by process name and covers every process of the same name, so confi
 
 以下边界按模式分级；系统项按模式分层处理，不使用单一名单。
 
-硬关键系统进程/系统支持/服务宿主/压缩池在 normal/deep 的进程清理中受保护；full/extreme 的全局回收会清理它们（这是压向目标的必要代价）。排除列表中的程序在进程清理与壳层回退中受保护（全局清空除外，无法逐个排除）。游戏运行期间，full 跳过全局/壳层事务、IO 与 Combine 并保护游戏进程树；extreme 不启用游戏模式。full/extreme 的全局回收会清自身工作集；normal/deep 的系统层 self 操作也会回收自身工作集。
+硬关键系统进程/系统支持/服务宿主/压缩池在 normal/deep 的进程清理中受保护；extreme 的全局回收会清理它们（这是压向目标的必要代价）；full 保护前台、不做全局回收。排除列表中的程序在进程清理与壳层回退中受保护（全局清空除外，无法逐个排除）。游戏运行期间，full 跳过全局/壳层事务、IO 与 Combine 并保护游戏进程树；extreme 不启用游戏模式。extreme 的全局回收会清自身工作集；normal/deep 的系统层 self 操作也会回收自身工作集。
 
 normal 与 deep 保护前台并避让活跃/刚切走的程序；deep 的壳层清理逐进程进行（跳过 dwm 与前台），只在目标事务中按 5 秒间隔触发。full/extreme 不按空闲判定，只受鼠标拖拽、游戏、冷却、报告前静默与压力触发约束；full 可清前台，extreme 更激进。
 

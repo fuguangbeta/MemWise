@@ -4,10 +4,10 @@
 
 ## 运行与自检
 
-- 环境：Windows 10 20H1 及以上或 Windows 11，64 位；Python 3.12+（仅开发/打包需要）。
+- 环境：Windows 10 20H1 及以上或 Windows 11，64 位；Python 3.14（与 CI 一致；仅开发/打包需要）。
 - 运行：`python memwise_gui.py`（界面）或 `python memwise.py status`（命令行）。
 - 自检：`python -B scripts\test_regression.py`，改动前后都应跑一遍，要求全绿。
-- 打包：`python -B -m PyInstaller MemWise.spec --distpath dist --workpath build --noconfirm`。
+- 打包：`python -B -m PyInstaller MemWise.spec --distpath dist --workpath build --noconfirm`（版本号或图标变更时加 `--clean`）；需 PyYAML 与 PyInstaller 6.21.0。
 - 架构说明：`docs/ARCHITECTURE.md`（分层、判定角色、工程约束）；机制细节见 `docs/appendix.md`。
 
 ## 改动约束
