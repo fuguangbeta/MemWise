@@ -258,7 +258,7 @@ A config package contains settings, learned data and tuning/efficiency smoothing
 
 ## 配置项 · *Configuration*
 
-配置文件是 config/config.yaml，程序在启动时读取，改完重启生效；界面上的改动会即时写回该文件。
+配置文件是 config/config.yaml；多数配置（清理模式、黑名单、清理深度、紧急阈值、日志开关等）保存后约 5 秒内自动生效，其余重启后生效；界面上的改动会即时写回该文件。
 
 | 键 | 默认值 | 说明 |
 |---|---|---|
@@ -287,7 +287,7 @@ A config package contains settings, learned data and tuning/efficiency smoothing
 | update_proxy | 空 | 更新代理，留空使用系统代理 |
 | ws_caps | 空 | 工作集硬上限规则，最多 32 条 |
 
-The configuration file is config/config.yaml. It is read at startup, so manual edits take effect after a restart; changes made in the interface are written back immediately.
+The configuration file is config/config.yaml. Most settings (cleaning mode, exclusions, cleaning depth, emergency threshold, file logging and more) take effect within about 5 seconds of saving; the rest apply after a restart. Changes made in the interface are written back immediately.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -364,13 +364,17 @@ Windows 10 20H1 or later, or Windows 11, 64-bit. Administrator rights are needed
 
 ## 隐私与数据 · *Privacy and Data*
 
-默认不联网，也不做任何统计：程序里没有遥测、没有设备标识、没有账号。仅在启用「检查更新」后，程序才向 GitHub 读取版本号、更新包信息与各版本更新说明；启用后每次启动检查一次。请求由 GitHub 接收，对方能看到你的 IP，这是任何联网检查都无法回避的。
+默认不联网，也不做任何统计：程序里没有遥测、没有设备标识、没有账号。启用「检查更新」后，每次启动会向 GitHub 读取版本号、更新包信息与各版本更新说明；点击设置里的「检查更新」按钮也会立即联网检查一次，无论该开关是否开启。请求由 GitHub 接收，对方能看到你的 IP，这是任何联网检查都无法回避的。
 
 日志与学习数据保存在程序目录下的 data 目录，配置保存在 config 目录，默认都不会自动离开这台机器。你可以主动导出配置包（配置与所选学习数据；不含运行日志、崩溃日志与效率校准文件）。更新包下载后会做 SHA-256 校验，校验不通过就放弃本次更新，继续使用当前版本。
 
-Nothing goes online by default, and nothing is measured: no telemetry, no device identifier, no account. Only after Check for Updates is enabled does MemWise read version and package information from GitHub, once per startup. The request is received by GitHub, which can observe the client IP address; this is inherent to any online check.
+在导入配置包或恢复出厂设置前，程序会在 data/import_export 下自动生成一份本机备份（保留最近 10 份）。备份包含清理配置、软件名单、游戏名单与学习画像；路径替换为 %USERPROFILE% 占位、更新代理清空，其余保留原名。备份只保存在本机，可在该目录手动删除。手动优化、恢复出厂设置和服务安装还会向 Windows 事件查看器的应用程序日志写入一条 MemWise 记录（含释放量与进程数）；恢复出厂设置不会清除这些系统日志。
+
+Nothing goes online by default, and nothing is measured: no telemetry, no device identifier, no account. With Check for Updates enabled, MemWise reads version, package and release-note information from GitHub once per startup; clicking the Check for Updates button in settings also goes online once immediately, whether or not the switch is on. The request is received by GitHub, which can observe the client IP address; this is inherent to any online check.
 
 Logs and learning data live in the data folder next to the program, and settings live in the config folder; none of them leave the machine automatically. You can explicitly export a configuration package (settings plus the learning data you choose; it excludes run logs, crash logs and the efficiency calibration file). Downloaded update packages are verified with SHA-256; a failed check abandons the update and continues using the current version.
+
+Before importing a configuration package or restoring defaults, MemWise creates a local backup under data/import_export (the latest 10 are kept). Backups include settings, software and game lists and learning profiles; paths are replaced with %USERPROFILE% placeholders and the update proxy is cleared, while the remaining names are kept. Backups stay on this machine and can be deleted from that folder. Manual cleanup, restoring defaults and service installation also write a MemWise entry to the Windows Application event log (including freed memory and process count); restoring defaults does not clear these Windows logs.
 
 ---
 

@@ -173,6 +173,28 @@ def load():
         for _k in ("never", "game_processes"):
             if not isinstance(d.get(_k), list):
                 d[_k] = []
+        # 2026-12-19（D2-L4.1）：布尔键严格归一——引号字符串 'false' 等按字面值解析，防 truthy 字符串误开联网/日志
+        for _bk in ('extreme_warning_ack', 'auto_start_daemon', 'update_check', 'update_auto_apply',
+                    'auto_start_admin', 'auto_start_minimize', 'combine_enabled', 'log_to_file',
+                    'ui_animation', 'elevate_declined'):
+            if _bk not in d:
+                continue  # 缺省键不回填（保持最小配置/保存复刻）——只归一已写出的值
+            _bv = d.get(_bk, DEFAULT_CFG[_bk])
+            if isinstance(_bv, bool):
+                _bb = _bv
+            elif isinstance(_bv, (int, float)):
+                _bb = bool(_bv)
+            elif isinstance(_bv, str):
+                _bs = _bv.strip().lower()
+                if _bs in ('1', 'true', 'yes', 'on'):
+                    _bb = True
+                elif _bs in ('0', 'false', 'no', 'off', ''):
+                    _bb = False
+                else:
+                    _bb = bool(DEFAULT_CFG[_bk])
+            else:
+                _bb = bool(DEFAULT_CFG[_bk])
+            d[_bk] = _bb
         # never 黑名单规范化（2026-09-06 审查 F9）：手改配置的无后缀条目（如 chrome）也能
         # 精准匹配快照进程名；幂等——GUI 写回的已规范化条目零变化，空/None 条目剔除
         d["never"] = [n for n in (_norm_proc_name(x) for x in d["never"] if x and str(x).strip()) if n]

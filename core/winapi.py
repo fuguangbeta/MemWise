@@ -148,8 +148,8 @@ def disable_maximize_resize(hwnd):
     except Exception:
         return False
 CallWindowProcW = u32.CallWindowProcW; CallWindowProcW.argtypes=[ctypes.c_void_p, w.HANDLE, w.UINT, ctypes.c_void_p, ctypes.c_void_p]; CallWindowProcW.restype=ctypes.c_void_p
-# K32 官方通道（跨机器保留：本机 Win11 26100 实测全失效 87，但其他系统可能正常——
-# 双通道策略：K32 优先（可反复设置/恢复），失败回退 Nt 直通兜底）
+# K32 官方通道（跨机器：本机 Win11 26100 探针两通道可用（2026-12-18 实验），但其他系统可能不可用——
+# 双通道策略：K32 优先（可反复设置/恢复），失败回退 Nt 直通兜底；测试按环境取值，不硬编码）
 SetProcessInformation = k32.SetProcessInformation; SetProcessInformation.argtypes=[w.HANDLE,w.DWORD,ctypes.c_void_p,w.DWORD]; SetProcessInformation.restype=w.BOOL
 GetProcessInformation = k32.GetProcessInformation; GetProcessInformation.argtypes=[w.HANDLE,w.DWORD,ctypes.c_void_p,w.DWORD]; GetProcessInformation.restype=w.BOOL
 GetDriveTypeW = k32.GetDriveTypeW; GetDriveTypeW.argtypes=[w.LPCWSTR]; GetDriveTypeW.restype=w.UINT
@@ -637,7 +637,8 @@ _SPI_LAYOUTS = (
     (0x68, 0x1E8, 0x200, 0x28, 0x30, 0x20),  # Win10 1809-1903 附近
     (0x68, 0x1C8, 0x1E0, 0x28, 0x30, 0x20),  # 更早版本
 )
-_spi_layout = None  # 模块级缓存：首次自校验后锁定；False = 已确认全候选不匹配（防每轮重复重试）
+_spi_layout = None  # 模块级缓存：首次自校验后锁定；False = 本轮全候选不匹配（60s 后可重试，D11-L4.1）
+_spi_layout_failed_at = 0.0
 _SPI_LOCK = threading.Lock()  # 11.1：多 Sniffer 并发首次解析只允许一个进入
 
 def _locked_spi(fn):
@@ -656,7 +657,13 @@ def _resolve_spi_layout(buf, ret_len):
     使"自证"只在进程 CPU 时间 ≤ 约 50 ms 时偶然通过；一旦进程已运行稍久（GUI 真实启动序列
     实测 kernel 171.9 ms），布局永远解析失败 ⇒ 批量快照整条链路失效（退回逐进程 OpenProcess、
     create 恒空 ⇒ PID 复用防护与锚点代际隔离双双失效）。现两侧同单位比较，不再依赖调用时机。"""
-    global _spi_layout
+    global _spi_layout, _spi_layout_failed_at
+    if _spi_layout is False:
+        import time as _t
+        if _t.time() - float(_spi_layout_failed_at or 0.0) > 60.0:
+            _spi_layout = None  # D11-L4.1：失败态 60s 后重试，不永久降级
+        else:
+            return None
     if _spi_layout is not None:
         return _spi_layout or None
     import os
@@ -692,7 +699,9 @@ def _resolve_spi_layout(buf, ret_len):
             if ne == 0:
                 break
             off += ne
-    _spi_layout = False  # 全部候选不匹配：缓存失败态，调用方据此走回退路径且不再重复重试
+    import time as _t
+    _spi_layout = False  # 全部候选不匹配：缓存失败态 60s（D11-L4.1：到期重试，不再永久降级）
+    _spi_layout_failed_at = _t.time()
     # 机器级永久降级 ⇒ crash 通道一次性留痕（不受日志开关门控；下次开启日志自动并入统一
     # 日志）——跨机器报障时这是"快照变慢/学习变笨"类问题的唯一线索（winapi 层无日志体系）
     try:

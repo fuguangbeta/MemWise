@@ -539,12 +539,8 @@ class PareCleaner:
     def _get_user_game_procs(self):
         """合并游戏进程名单（用户自定义，统一规范化：小写 + 补 .exe 后缀——
         配置中无后缀条目（手改 config/旧数据）也能精准匹配快照进程名）"""
-        extra = set()
-        for n in self.judger.cfg.get("game_processes", []):
-            n = str(n).strip().lower()
-            if n and not n.endswith(".exe"):
-                n += ".exe"
-            extra.add(n)
+        from .config import _norm_proc_name  # 2026-12-19 D2-L3.1：与配置归一/GUI 同一实现
+        extra = {_norm_proc_name(n) for n in self.judger.cfg.get("game_processes", []) if n and str(n).strip()}
         return GAME_PROCESSES | extra
 
     def _build_game_pid_set(self, snaps):

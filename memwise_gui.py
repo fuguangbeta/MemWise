@@ -57,11 +57,9 @@ _Usr32.SetWindowPos.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, 
 
 
 def _normalize_proc_name(raw):
-    """规范化程序名：去空格转小写，自动补 .exe 后缀（进程名统一格式）"""
-    n = str(raw).strip().lower()
-    if n and not n.endswith(".exe"):
-        n += ".exe"
-    return n
+    """规范化程序名（2026-12-19 D2-L3.1：统一走 core.config 的单一实现，不再各写一份）。"""
+    from core.config import _norm_proc_name
+    return _norm_proc_name(raw)
 
 
 # ── 日志面板分组写入语义（2026-08-30）：组间 ≤7 接续 / >7 清屏，组内可超 7 完整呈现 ──
@@ -699,6 +697,12 @@ def _hook_button_hover(win):
             base_style = str(btn.cget("style") or "TButton")
             base = _ui_fg(btn, base_style)
             name = base_style + ".MwH" + _rgb_hex(base).lstrip("#")   # 同色复用，防样式随重建累积（11.3）
+            try:
+                _lay = st.layout(base_style) or st.layout("TButton")  # 2026-12-19 D8-L1.2：派生样式必须复制 layout，否则 TclError 被吞、悬停从不生效
+                if _lay:
+                    st.layout(name, _lay)
+            except Exception:
+                pass
             st.configure(name, foreground=_rgb_hex(base))
             btn.configure(style=name)
             btn._mw_style = name
@@ -765,6 +769,16 @@ def _hook_button_hover(win):
 
 
 
+
+
+def _virtual_screen_rect():
+    """D11：虚拟桌面 (left, top, width, height)；多屏/负坐标时不再按主屏夹取。"""
+    try:
+        u = ctypes.windll.user32
+        return (int(u.GetSystemMetrics(76)), int(u.GetSystemMetrics(77)),
+                int(u.GetSystemMetrics(78)), int(u.GetSystemMetrics(79)))
+    except Exception:
+        return (0, 0, 0, 0)
 
 
 def _top_window_hwnd(root):
@@ -1765,7 +1779,7 @@ class MemWiseGUI:
                     dm, dv, _ = _parse_hotkey(hk["default"])
                     if not winapi.register_hotkey(hwnd, hk["id"], dm, dv):
                         # 2026-12-10 B4-4：自定义与默认都注册失败时必须可见（否则整场无反应且无提示）
-                        self._log(f"{hk['name']}热键不可用（自定义与默认均被占用）: {hk['default']}")
+                        self._log(f"热键不可用（自定义与默认均被占用）: {hk['name']} {hk['default']}")
         except Exception:
             pass
 
@@ -3294,11 +3308,15 @@ class MemWiseGUI:
             dpi = int(dpi or 0)
             if dpi < 72 or dpi > 480:
                 return
+            _vx, _vy, _vw, _vh = _virtual_screen_rect()
             if rect:
                 try:
-                    l, t, r, b = [int(x) for x in rect]
-                    if r > l and b > t:
-                        self.root.geometry("%dx%d+%d+%d" % (r - l, b - t, max(0, l), max(0, t)))
+                    l, t, _r, _b = [int(x) for x in rect]
+                    w, h = MAIN_W, MAIN_H  # 2026-12-19 D11-L1.1：主窗固定 1060×700；DPI 只校正缩放与位置（超屏夹取）
+                    if _vw > 0 and _vh > 0:
+                        l = max(_vx, min(l, _vx + _vw - w))
+                        t = max(_vy, min(t, _vy + _vh - h))
+                    self.root.geometry("%dx%d%+d%+d" % (w, h, l, t))  # D11-L1.2：保留负坐标（副屏在左/上）
                 except Exception:
                     pass
             if dpi == getattr(self, "_dpi_cur", 0):
@@ -3373,6 +3391,9 @@ class MemWiseGUI:
         w = max(win.winfo_reqwidth(), min_w or 0)
         h = win.winfo_reqheight()
         sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+        _vx, _vy, _vw, _vh = _virtual_screen_rect()
+        if _vw <= 0 or _vh <= 0:
+            _vx, _vy, _vw, _vh = 0, 0, sw, sh
         parent = win.master
         try:
             px, py = parent.winfo_x(), parent.winfo_y()
@@ -3383,9 +3404,9 @@ class MemWiseGUI:
         except Exception:
             px = py = 0
             pw, ph = sw, sh
-        cx = max(0, min(px + (pw - w) // 2, sw - w))
-        cy = max(0, min(py + (ph - h) // 2, sh - h))
-        win.geometry(f"{w}x{h}+{cx}+{cy}")
+        cx = max(_vx, min(px + (pw - w) // 2, _vx + _vw - w))  # 2026-12-19 D11-L2.1：按虚拟桌面（含副屏负坐标）居中
+        cy = max(_vy, min(py + (ph - h) // 2, _vy + _vh - h))
+        win.geometry(f"{w}x{h}{cx:+d}{cy:+d}")
 
     def _dark_message(self, title, text, kind="info", extra=None):
         """暗色信息弹窗（单按钮"确定"；extra=(标签, 回调) 时在其左侧并行第二按钮，
@@ -3540,6 +3561,10 @@ class MemWiseGUI:
         干净清理临时目录（延迟启动同时错开杀软对新旧实例的扫描窗口）"""
         _log_write("系统", tr("即将重启程序以生效新配置…"))
         _event_log("主动重启：重置/导入配置生效，程序退出以启动新实例")
+        try:
+            self.engine.shutdown()  # 2026-12-19（D8-L4.1）：先停引擎/线程，防旧线程回写；不 save_state（重置/导入结果已落盘）
+        except Exception:
+            pass
         if not backup.restart_application():
             # P17：重启失败必须可见；不保存内存旧态（重置/导入结果已落盘，下次启动生效）
             self._dark_message(tr("重启失败"),
@@ -3558,6 +3583,11 @@ class MemWiseGUI:
         if self.engine.daemon_running:
             self._dark_message(tr("重置"),
                 tr("守护模式运行中，无法恢复默认——请先停止守护"), kind="warning")
+            return
+        # 2026-12-19（D8-L4.1）：与导入同口径——优化在途时拒绝重置，防旧线程回写覆盖重置结果
+        if self._optimizing or getattr(self, "_once_optimizing", False):
+            self._dark_message(tr("重置"),
+                tr("优化进行中，无法恢复默认——请等待优化完成后再试"), kind="warning")
             return
         choice = self._confirm_reset_dialog(tr("恢复默认"),
             tr("确认将全部配置、学习数据与调参结果恢复为默认状态？\n"
@@ -4781,12 +4811,12 @@ class MemWiseGUI:
             "「检查更新」\n"
             "1. 立即向官方发布渠道（GitHub）查询是否有更高版本\n"
             "2. 只读取版本信息与发布说明，不发送设备信息\n"
-            "⚠ 仅在点击时联网，平时不产生任何网络请求")
+            "⚠ 点击即联网检查一次，与自动检查开关无关")
         self._add_tip(cb_upd,
             "「启动时自动检查更新」\n"
             "1. 开启后每次启动都会自动查询一次\n"
             "2. 手动检查不受此开关影响，随时可用\n"
-            "⚠ 默认关闭，不开启时程序完全不联网")
+            "⚠ 默认关闭；不开启时不会自动联网（手动检查仍会联网）")
         self._add_tip(cb_auto,
             "「发现新版本时自动下载并替换重启」\n"
             "1. 自动下载并校验更新包完整性，通过后才替换程序并重启\n"
@@ -4931,6 +4961,8 @@ class MemWiseGUI:
         _safe = "".join(c for c in str(info.get("tag") or "new").lstrip("v") if c.isalnum() or c in "._-") or "new"
         dest = os.path.join(tempfile.gettempdir(), "MemWise_%s.exe" % _safe)
         self._upd_cancel = False
+        self._upd_gen = getattr(self, "_upd_gen", 0) + 1  # D8-L4.3：代次，丢弃取消后迟到的消息
+        _gen = self._upd_gen
         self._upd_downloading = True
         try:
             self._upd_prog = self._progress_dialog(info)
@@ -4939,21 +4971,23 @@ class MemWiseGUI:
             self._on_update_failed({"manual": True, "reason": "exception"})
             return
         self._log_t("开始下载更新 %s（%.1f MB）", info.get("tag"), (info.get("size") or 0) / 1048576.0)
-        threading.Thread(target=self._download_worker, args=(info, url, dest), daemon=True).start()
+        threading.Thread(target=self._download_worker, args=(info, url, dest, _gen), daemon=True).start()
 
-    def _download_worker(self, info, url, dest):
+    def _download_worker(self, info, url, dest, gen=None):
         def _prog(done, total):
-            self._msg_queue.put(("upd_progress", {"done": done, "total": total or (info.get("size") or 0)}))
+            self._msg_queue.put(("upd_progress", {"done": done, "total": total or (info.get("size") or 0), "gen": gen}))
         ok, why = _update.download(url, dest, sha256=info.get("sha256"), size=info.get("size"),
                                    proxy=(CFG.get("update_proxy") or "").strip() or None,
                                    progress=_prog, cancel=lambda: self._upd_cancel,
                                    require_sha=True)   # 2026-12-10：安全兜底下沉到下载函数
         if ok:
-            self._msg_queue.put(("upd_ready", {"dest": dest, "tag": info.get("tag")}))
+            self._msg_queue.put(("upd_ready", {"dest": dest, "tag": info.get("tag"), "gen": gen}))
         else:
-            self._msg_queue.put(("upd_failed", {"manual": True, "reason": why}))
+            self._msg_queue.put(("upd_failed", {"manual": True, "reason": why, "gen": gen}))
 
     def _on_update_progress(self, d):
+        if d.get("gen") is not None and d.get("gen") != getattr(self, "_upd_gen", 0):
+            return
         if self._upd_prog is not None:
             try:
                 self._upd_prog.set(d.get("done", 0), d.get("total", 0))
@@ -4961,6 +4995,17 @@ class MemWiseGUI:
                 pass
 
     def _on_update_ready(self, d):
+        if d.get("gen") is not None and d.get("gen") != getattr(self, "_upd_gen", 0):
+            return
+        if self._upd_cancel:
+            # D8-L4.3：取消后迟到的就绪消息 → 丢弃并清理文件，绝不 close 复用中的宿主
+            self._upd_downloading = False
+            try:
+                os.remove(d.get("dest"))
+            except Exception:
+                pass
+            self._log_t("已取消更新")
+            return
         self._upd_downloading = False
         if self._upd_prog is not None:
             try:
@@ -5014,9 +5059,17 @@ class MemWiseGUI:
         self.root.destroy()
 
     def _on_update_failed(self, d):
+        if d.get("gen") is not None and d.get("gen") != getattr(self, "_upd_gen", 0):
+            return
         manual, why = d.get("manual"), d.get("reason") or "unknown"
         self._upd_downloading = False
         if str(why).split(":")[0] == "cancelled":
+            if self._upd_prog is not None:
+                try:
+                    self._upd_prog.close()
+                except Exception:
+                    pass
+                self._upd_prog = None
             self._log_t("已取消更新")      # 侧视补：用户主动取消不该报「失败」
             return
         if self._upd_prog is not None:
@@ -5122,6 +5175,7 @@ class MemWiseGUI:
         def _cancel():
             self._upd_cancel = True
             self._log("已取消下载更新")
+            self._upd_prog = None  # D8-L4.3：取消即释放句柄，防迟到消息 close 复用宿主
             try:
                 dlg.destroy()
             except Exception:
@@ -6388,6 +6442,9 @@ class MemWiseGUI:
             self._do_exit()
             return
         # ask mode: 弹窗询问
+        if getattr(self, "_close_ask_open", False):  # 2026-12-19（D8-L4.2）：嵌套事件循环下防连点重入叠框
+            return
+        self._close_ask_open = True
         choice = self._host_win()
         choice.withdraw()  # 先隐藏，构建完成居中后一次显示
         self._apply_icon(choice)
@@ -6409,9 +6466,18 @@ class MemWiseGUI:
         ttk.Button(bf, text=tr("退出程序"), width=20, command=pick_exit).pack(side="left", padx=10)
         choice.protocol("WM_DELETE_WINDOW", pick_minimize)
         choice.deiconify()  # 全部控件就绪，居中后一次显示
+        try:
+            choice.grab_set()  # D8-L4.2：无模态 grab 时 wait_window 期间可再触发关闭
+        except Exception:
+            pass
         # 2026-11-25 审查 D5-L4.2：宿主窗口"永不销毁"，用 Tk 原生 tkwait 等不到销毁事件
         # ⇒ 关窗流程会卡在嵌套事件循环（默认 close_action=ask 时必现）。改走宿主覆写的等待（关闭信号）。
         choice.wait_window()
+        self._close_ask_open = False
+        try:
+            choice.grab_release()
+        except Exception:
+            pass
         if result[0] == "minimize":
             self._minimized_to_tray = True
             try:

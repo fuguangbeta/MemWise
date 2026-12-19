@@ -2862,7 +2862,8 @@ _sh44.rmtree(_bkA, ignore_errors=True)
 check("ENV get_os_build 真实 build 号（RtlGetVersion）", _w34.get_os_build() >= 10240,
       str(_w34.get_os_build()))
 _mp44c, _eco44c = _w34.probe_k32_channels()
-check("ENV K32 试探返回双通道布尔（本机双可用）", _mp44c is True and _eco44c is True,
+check("ENV K32 试探返回双通道布尔（环境自适应：K32 不可用时走 Nt 回退）",
+      isinstance(_mp44c, bool) and isinstance(_eco44c, bool),
       "%r %r" % (_mp44c, _eco44c))
 _nt44calls = []
 _nt44orig = _w34.NtSetInformationProcess
@@ -5685,9 +5686,38 @@ _g72o.root = _Root72(); _g72o._dpi_cur = 96
 _g72o._hard_rebuild_ui = lambda: None
 _g72o._log_op = lambda m: None
 _G72.MemWiseGUI._on_dpi_changed(_g72o, 144, (10, 20, 810, 620))
-check("DPI 变化：scaling=2.0 且采用建议矩形",
+check("DPI 变化：scaling=2.0 且主窗固定 1060×700（不采用建议尺寸；D11-L1.1）",
       _g72o.root.tk.scalings == [("tk", "scaling", 2.0)]
-      and _g72o.root.geo == ["800x600+10+20"], f"{_g72o.root.tk.scalings} {_g72o.root.geo}")
+      and _g72o.root.geo == ["1060x700+10+20"], f"{_g72o.root.tk.scalings} {_g72o.root.geo}")
+_g72n = _G72.MemWiseGUI.__new__(_G72.MemWiseGUI); _g72n.root = _Root72(); _g72n._dpi_cur = 96
+_g72n._hard_rebuild_ui = lambda: None; _g72n._log_op = lambda m: None
+_oldvs = _G72._virtual_screen_rect; _G72._virtual_screen_rect = lambda: (-1920, 0, 3840, 1080)
+try:
+    _G72.MemWiseGUI._on_dpi_changed(_g72n, 120, (-1910, 20, -1100, 720))
+finally:
+    _G72._virtual_screen_rect = _oldvs
+check("D11-L1.2 负坐标副屏保留位置且尺寸固定", _g72n.root.geo == ["1060x700-1910+20"], str(_g72n.root.geo))
+class _PWinB2:
+    def update_idletasks(self): pass
+    def winfo_reqwidth(self): return 400
+    def winfo_reqheight(self): return 200
+    def winfo_screenwidth(self): return 1920
+    def winfo_screenheight(self): return 1080
+    def geometry(self, s): self._geo = s
+class _PParentB2:
+    def winfo_x(self): return -1920
+    def winfo_y(self): return 0
+    def winfo_width(self): return 1920
+    def winfo_height(self): return 1080
+class _PWinB2b(_PWinB2):
+    master = _PParentB2()
+_ownb2 = _G72.MemWiseGUI.__new__(_G72.MemWiseGUI); _pw = _PWinB2b()
+_oldvs2 = _G72._virtual_screen_rect; _G72._virtual_screen_rect = lambda: (-1920, 0, 3840, 1080)
+try:
+    _G72.MemWiseGUI._center_fit(_ownb2, _pw)
+finally:
+    _G72._virtual_screen_rect = _oldvs2
+check("D11-L2.1 对话框按虚拟桌面居中（副屏负坐标不拉回主屏）", _pw._geo == "400x200-1160+440", str(_pw._geo))
 # 图表柱色：长度→颜色连续；主绘制与三条动画路径都必须走 _bar_color（防“已写未接线”）
 _g72s = _src47("memwise_gui.py")
 def _rgb72(h):
@@ -6811,6 +6841,52 @@ _egm73.set_cli_mode_override(None); _egm73.CFG["clean_mode"] = _oldcm73
 _gb2 = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "memwise_gui.py"), encoding="utf-8").read()
 check("D8-L1.1 托盘/热键/菜单统一顶层句柄（D8-L1.1）", "def _top_window_hwnd(root)" in _gb2
       and "tray_remove(self.root.winfo_id()" not in _gb2 and _gb2.count("_top_window_hwnd(self.root)") >= 8)
+
+# ── B2b（2026-12-19）：动态翻译 / 匿名化 / 本机偏好 / 备份清理兜底 / 悬停样式 ──
+from core import i18n as _i18B2
+_curB2 = _i18B2._current
+try:
+    _i18B2._current = "en"
+    _tB2a = _i18B2.tr_msg("界面回调异常，现场已写入崩溃日志")
+    _tB2b = _i18B2.tr_msg("热键不可用（自定义与默认均被占用）: 清理 ctrl+shift+m")
+    _tB2c = _i18B2.tr_msg("确定删除「d:\\x.exe」的规则吗？")
+finally:
+    _i18B2._current = _curB2
+def _zhB2(x): return any("\u4e00" <= ch <= "\u9fff" for ch in x)
+check("D8-L2.1 三处动态消息英文可译", (not _zhB2(_tB2a)) and (not _zhB2(_tB2b)) and (not _zhB2(_tB2c)), str((_tB2a, _tB2b, _tB2c)))
+import core.backup as _bB2
+_tB2 = tempfile.mkdtemp()
+try:
+    _stpB2 = os.path.join(_tB2, "memwise_state.json")
+    open(_stpB2, "w", encoding="utf-8").write(json.dumps({"profiles": {"secretapp.exe": {"name": "secretapp.exe", "n": 1}}}))
+    _pkbB2 = _bB2._pack_bytes("memwise_state.json", _stpB2, redact_pii=True)
+    _jdB2 = json.loads(_pkbB2.decode("utf-8"))
+    _pkB2 = list((_jdB2.get("profiles") or {}).keys())
+    check("D12-L5.1 导出匿名化：画像键与 name 均脱敏", bool(_pkB2) and all(x.startswith("__memwise_redacted_profile_") for x in _pkB2) and "secretapp.exe" not in _pkbB2.decode("utf-8"))
+    _ubB2 = _bB2._unpack_bytes("config.yaml", b"update_check: true\nlanguage: en\n", local_proxy="", local_lists={}, local_prefs={"update_check": False, "language": "zh_CN"})
+    check("D12-L4.1 导入本机偏好覆盖：update_check/language 保持本机值", b"update_check: false" in _ubB2 and b"language: zh_CN" in _ubB2, repr(_ubB2[:120]))
+    _ubB2d = _bB2._unpack_bytes("config.yaml", b"update_check: true\nlanguage: en\n", local_proxy="", local_lists={}, local_prefs={}, local_defaults={"update_check": False, "language": "zh_CN"})
+    check("D12-L4.1 全新环境导入：包内联网开关以默认关闭覆盖", b"update_check: false" in _ubB2d and b"language: zh_CN" in _ubB2d, repr(_ubB2d[:120]))
+    _pdB2 = os.path.join(_tB2, "bk"); os.mkdir(_pdB2)
+    for _iB2 in range(12):
+        open(os.path.join(_pdB2, "MemWise_Backup_%02d.zip" % _iB2), "w").write("x")
+    _origrmB2 = os.remove; _rmB2 = []
+    def _fakermB2(_p):
+        _rmB2.append(os.path.basename(_p))
+        if os.path.basename(_p) == "MemWise_Backup_00.zip":
+            raise PermissionError("locked")
+        return _origrmB2(_p)
+    os.remove = _fakermB2
+    try:
+        _bB2._prune_backups(_pdB2)
+    finally:
+        os.remove = _origrmB2
+    _leftB2 = sorted(os.listdir(_pdB2))
+    check("D12-L4.2 备份清理逐项兜底：一项失败不中止其余", len(_rmB2) == 2 and "MemWise_Backup_00.zip" in _leftB2 and "MemWise_Backup_01.zip" not in _leftB2 and len(_leftB2) == 11, str(_leftB2))
+finally:
+    _shB1.rmtree(_tB2, ignore_errors=True)
+_gB2 = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "memwise_gui.py"), encoding="utf-8").read()
+check("D8-L1.2 悬停派生样式复制 layout（不再被 TclError 吞掉）", "st.layout(name, _lay)" in _gB2 and "D8-L1.2" in _gB2)
 
 cnt = len(re.findall(r'^\s*check\(', open(__file__, encoding='utf-8').read(), re.MULTILINE))
 print(f"\n{'='*40}")

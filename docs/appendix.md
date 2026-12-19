@@ -280,7 +280,7 @@ Diagnosis evidence (10 operational parameters only):
 
 **Target transaction low yield (TargetController)**: for normal/deep/full, in addition to release <64MB, a target transaction whose post-completion usage is still above target +1 point counts as low yield; **extreme is B-first and counts only release <64MB as low yield, so being above 20 after a target does not trigger result backoff**; two consecutive low results double the cooldown up to 60 s; extreme 20 is kept; the backoff no longer suppresses target frequency for a target that is merely above 20.
 
-**L diagnostic line** (about every 120 s; T1/C/B/O main format unchanged): after the original 10 fields it appends `prio_set|prio_restored|prio_fail|gap_rounds|fast_trims|target_tx|target_low` (17 fields) to validate priority (set / restored / set-failed), gap rounds, fast retrims, target transactions and low-yield events; `prio_fail` distinguishes “no candidate” from “set refused”.
+**L diagnostic line** (about every 120 s; T1/C/B/O main format unchanged): the line has 17 columns (L + 16 values): 9 state fields (profiles, anchors, fallback, supp, mode, warm/calib, params, dwell_skip, freeze) followed by 7 cumulative counters `prio_set|prio_restored|prio_fail|gap_rounds|fast_trims|target_tx|target_low` (priority set / restored / set-failed, gap rounds, fast retrims, target transactions, low-yield events); `prio_fail` distinguishes “no candidate” from “set refused”.
 
 ---
 

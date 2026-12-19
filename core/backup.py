@@ -217,7 +217,7 @@ def _pack_bytes(name, p, redact_pii=True):
     return raw.encode("utf-8")
 
 
-def _unpack_bytes(name, data, local_proxy="", local_lists=None, local_prefs=None):
+def _unpack_bytes(name, data, local_proxy="", local_lists=None, local_prefs=None, local_defaults=None):
     """导入前还原令牌；config.yaml 的代理地址保持本机原值（代理是机器私有配置）。
     local_lists: 本机 never/game_processes —— 遇到脱敏哨兵时用它回填，导入后功能不丢。
     local_prefs: 本机 update_check/language —— 导入时保留（机器私有偏好，与代理同策略）。"""
@@ -238,6 +238,9 @@ def _unpack_bytes(name, data, local_proxy="", local_lists=None, local_prefs=None
                         d[_k] = list((local_lists or {}).get(_k) or [])
                 for _k, _v in (local_prefs or {}).items():
                     d[_k] = _v
+                for _k, _v in (local_defaults or {}).items():
+                    if _k in d:  # 2026-12-19 D12-L4.1：本机无此偏好（或全新环境）时，包内值以默认值覆盖；包内没写的键不注入
+                        d[_k] = _v
                 return yaml.safe_dump(d, allow_unicode=True, sort_keys=False).encode("utf-8")
         elif name == "memwise_state.json":
             d = json.loads(raw)
@@ -333,7 +336,10 @@ def _prune_backups(pkg_dir):
     try:
         bs = sorted((f for f in os.listdir(pkg_dir) if f.startswith("MemWise_Backup_")), reverse=True)
         for f in bs[BACKUP_KEEP:]:
-            os.remove(os.path.join(pkg_dir, f))
+            try:
+                os.remove(os.path.join(pkg_dir, f))  # 2026-12-19 D12-L4.2：逐个兜底，一个删不掉不阻断其余
+            except Exception:
+                continue
     except Exception:
         pass
 
@@ -499,6 +505,7 @@ def _import_state_core(pkg_path, backup=True, base=None):
     _local_proxy = ""
     _local_lists = {}
     _local_prefs = {}
+    _local_prefs_default = {'update_check': False, 'language': 'zh_CN'}  # 2026-12-19 D12-L4.1：本机无该偏好时包内值以默认值覆盖
     _cp = paths.get("config.yaml")
     if _cp and os.path.isfile(_cp):
         # 2026-12-15（D12-L4.2）：本机配置读不出时不能带着空清单/空偏好继续导入——
@@ -529,7 +536,7 @@ def _import_state_core(pkg_path, backup=True, base=None):
                 target = paths.get(name)
                 if not target:
                     continue  # manifest 声明了当前程序不认识的文件名（format_version 已挡，防御）
-                data = _unpack_bytes(name, zf.read(name), _local_proxy, _local_lists, _local_prefs)
+                data = _unpack_bytes(name, zf.read(name), _local_proxy, _local_lists, _local_prefs, _local_prefs_default)
                 tmp = "%s.%d.importing" % (target, os.getpid())
                 with open(tmp, "wb") as f:
                     f.write(data)
