@@ -1772,8 +1772,10 @@ class MemWiseGUI:
 
     def _setup_hotkey_and_tray(self):
         global _orig_wndproc
-        hwnd = _top_window_hwnd(self.root)  # D8-L1.1：窗口过程/托盘/热键共用同一顶层句柄
-        self._tray_hwnd = int(hwnd)  # 2026-12-19：缓存 add 时句柄，后续 modify/remove/readd 必须用同一个
+        # 2026-12-19 真机回归实证：NIM_ADD 在 TkTopLevel wrapper(GetAncestor) 上失败（托盘图标添加失败），
+        # 而 TkChild(root.winfo_id()) 上可用。wndproc/tray/hotkey/菜单统一用 TkChild 同一句柄（6.0.130 前可用路径）。
+        hwnd = int(self.root.winfo_id())
+        self._tray_hwnd = int(hwnd)
         # 子类化窗口过程
         _orig_wndproc = winapi.SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ctypes.cast(_wnd_proc, ctypes.c_void_p))
         # 注册全部全局热键（统一入口：解析/冲突/占用检测，失败提示不阻断运行）
