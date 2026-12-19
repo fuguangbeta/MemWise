@@ -137,7 +137,7 @@ for _ in range(5): p3.ws_deque.append(50 << 20)
 l.record_clean_result("feed.exe", True, freed=100 << 20, pf_delta=10)
 check("清理反馈更新收益", p3.gain_ewma > 0)
 check("清理反馈更新清理计数", p3.clean_count == 1 and p3.probe_ok == 0)
-tmp=os.path.join(tempfile.gettempdir(),"mw_test.json")
+tmp=os.path.join(tempfile.gettempdir(),"mw_test_%d.json" % os.getpid())
 check("save ok", l.save(tmp))
 l2=PareLearner.load(tmp); check("load not None", l2 is not None); check("profiles count match", len(l2.profiles)==len(l.profiles))
 # load 单条坏画像不丢全部（修复）
@@ -317,7 +317,7 @@ l_save = PareLearner()
 an2 = StableAnchor("k2|1")
 for _ in range(8): an2.feed(300<<20, "k2|1", time.time())
 l_save.stable_anchors.anchors["d:\\app\\anchor.exe"] = an2
-tmp2 = os.path.join(tempfile.gettempdir(), "mw_anchor_test.json")
+tmp2 = os.path.join(tempfile.gettempdir(), "mw_anchor_test_%d.json" % os.getpid())
 check("anchor save ok", l_save.save(tmp2))
 l_load = PareLearner.load(tmp2)
 a_loaded = l_load.stable_anchors.anchors.get("d:\\app\\anchor.exe")
@@ -524,7 +524,7 @@ rb.record(k, 200<<20, 190<<20, now0 + 800)
 rb.record(k, 200<<20, 190<<20, now0 + 900)
 check("再次高回弹进入后退", rb.in_backoff(r"d:\app\chrome.exe", now0 + 1000))
 # 持久化 roundtrip
-tmp3 = os.path.join(tempfile.gettempdir(), "mw_rebound_test.json")
+tmp3 = os.path.join(tempfile.gettempdir(), "mw_rebound_test_%d.json" % os.getpid())
 l_rb = PareLearner(); l_rb.rebound = rb
 check("rebound save ok", l_rb.save(tmp3))
 l_rb2 = PareLearner.load(tmp3)
@@ -633,7 +633,7 @@ check("A1 真重启触发新代", _store1.anchors[r"d:\app\note.exe"].generation
 # ── A2 config 归一 + 白名单（临时文件，不碰真实配置）──
 import core.config as _cfg_mod
 _orig_cfg_p = _cfg_mod.CONFIG_PATH
-_tcfg = os.path.join(tempfile.gettempdir(), "mw_cfg_audit.yaml")
+_tcfg = os.path.join(tempfile.gettempdir(), "mw_cfg_audit_%d.yaml" % os.getpid())
 with open(_tcfg, "w", encoding="utf-8") as f:
     f.write("never: null\ngame_processes: null\nclean_operations: null\ndaemon_trim_every_ticks: 3\n")
 _cfg_mod.CONFIG_PATH = _tcfg
@@ -721,7 +721,7 @@ print("\n[22] 2026-08-15 全量审查修复回归")
 # ── efis_params 类型清洗：畸形配置不崩溃（回退空 dict），坏值键删除 ──
 import core.config as _cfg3
 _ocp3 = _cfg3.CONFIG_PATH
-_tc3 = os.path.join(tempfile.gettempdir(), "mw_cfg_e1.yaml")
+_tc3 = os.path.join(tempfile.gettempdir(), "mw_cfg_e1_%d.yaml" % os.getpid())
 with open(_tc3, "w", encoding="utf-8") as f:
     f.write("efis_params: [1,2,3]\n")
 _cfg3.CONFIG_PATH = _tc3
@@ -729,7 +729,7 @@ _dc1 = _cfg3.load()
 _cfg3.CONFIG_PATH = _ocp3
 os.remove(_tc3)
 check("efis_params 列表清洗为 dict", isinstance(_dc1.get("efis_params"), dict), str(type(_dc1.get("efis_params"))))
-_tc4 = os.path.join(tempfile.gettempdir(), "mw_cfg_e2.yaml")
+_tc4 = os.path.join(tempfile.gettempdir(), "mw_cfg_e2_%d.yaml" % os.getpid())
 with open(_tc4, "w", encoding="utf-8") as f:
     f.write("efis_params: {pid_kp: 'abc', target_usage: 60}\n")
 _cfg3.CONFIG_PATH = _tc4
@@ -1043,7 +1043,7 @@ os.remove(_t26)
 # ── config 数值键钳制（手改越界值不再穿透门槛）──
 import core.config as _cfg26
 _ocp26 = _cfg26.CONFIG_PATH
-_t26c = os.path.join(tempfile.gettempdir(), "mw_cfg_clamp.yaml")
+_t26c = os.path.join(tempfile.gettempdir(), "mw_cfg_clamp_%d.yaml" % os.getpid())
 with open(_t26c, "w", encoding="utf-8") as f:
     f.write("emergency_threshold: 0\nclean_passes: 1000\ninterval: 1\ngap_seconds: 1\n")
 _cfg26.CONFIG_PATH = _t26c
@@ -1310,7 +1310,7 @@ check("F8 全局 WS 路径描述（winapi 原语 + ops 执行 + pressure 请求�
       and "request_target" in _src26("core", "pressure.py")
       and "layer2(full probe+trim)" not in _cl26_src)
 # ── F9 never 黑名单归一（临时文件，不碰真实配置）──
-_tc26n = os.path.join(tempfile.gettempdir(), "mw_cfg_never.yaml")
+_tc26n = os.path.join(tempfile.gettempdir(), "mw_cfg_never_%d.yaml" % os.getpid())
 with open(_tc26n, "w", encoding="utf-8") as f:
     f.write('never: [Chrome, "msedge.exe", ""]\n')
 _ocp26n = _cfg26.CONFIG_PATH
@@ -3242,7 +3242,7 @@ check("P2 显式落位契约键与异常兜底",
       'd["efis_params"] = {}' in _cf47 and 'if not isinstance(d.get("efis_params"), dict):' in _cf47
       and '_warn_once("no_yaml"' in _cf47 and '_warn_once("save_no_yaml"' in _cf47)
 _ocp47 = _cfgm47.CONFIG_PATH
-_tf47 = os.path.join(tempfile.gettempdir(), "mw_cfg47.yaml")
+_tf47 = os.path.join(tempfile.gettempdir(), "mw_cfg47_%d.yaml" % os.getpid())
 open(_tf47, "w", encoding="utf-8").write("interval: 7\ntarget_usage: 44\n")
 _cfgm47.CONFIG_PATH = _tf47
 try:
@@ -5675,7 +5675,7 @@ check("DPI：WM_DPICHANGED 分支 + 共享整树重建入口 + 启动缩放",
 check("更新下载：require_sha 兜底下沉到 download 且默认强制（D7-L2.1）",
       "require_sha=True" in _u72 and "require_sha=True" in _g72 and '"no_sha"' in _g72)
 import core.update as _upB3
-_okB3, _whyB3 = _upB3.download("https://127.0.0.1:9/x", os.path.join(tempfile.gettempdir(), "mw_b3_nosha.exe"), sha256=None)
+_okB3, _whyB3 = _upB3.download("https://127.0.0.1:9/x", os.path.join(tempfile.gettempdir(), "mw_b3_nosha_%d.exe" % os.getpid()), sha256=None)
 check("D7-L2.1 无哈希下载默认拒绝（no_sha，不发起网络）", (_okB3, _whyB3) == (False, "no_sha"), "%r %r" % (_okB3, _whyB3))
 check("无 PyYAML 时禁止共享导出（本机备份允许未脱敏）",
       "class ExportBlocked" in _b72 and "allow_unredacted" in _b72
@@ -6937,6 +6937,25 @@ check("D10-L5.1 B/L/P 规范列数（B=10 / L=17 / P=5）与实现一致",
       and "L|%d|%d|%d|%d|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%d|%d" in _eB4
       and "P|%d|%d|%d|%d" in _eB4)
 
+# D10-L2.1：B/L/P 行为断言（调用实现、捕获 _log_write 输出，校验值与列序）
+_egB4 = __import__("core.engine", fromlist=["engine"])
+_old_lw = _egB4._log_write
+_capB4 = []
+try:
+    _egB4._log_write = lambda cat, msg, raw=False: _capB4.append(msg)
+    _E73p._log_b_line("full", {"global_rounds": 2, "shell_rounds": 1},
+                      {"target": 30, "avg": 27.5, "min": 24.0, "max": 32.0, "above": 8, "ticks": 62, "guard_skips": 3, "cpu": 1.2})
+    _E73p._window_mode = "deep"
+    _E73p._write_aux_diag()
+finally:
+    _egB4._log_write = _old_lw
+    _E73p._window_mode = "normal"
+_bB4 = [x for x in _capB4 if x.startswith("B|")]
+_lB4 = [x for x in _capB4 if x.startswith("L|")]
+_pB4 = [x for x in _capB4 if x.startswith("P|")]
+check("D10-L2.1 B 行为：10 列且 avg/min/max 顺序正确", bool(_bB4) and _bB4[0].split("|") == ["B","full","30","27.5","24.0","32.0","8/62","2/1","3","1.20"], str(_bB4[:1]))
+check("D10-L2.1 L/P 行为：L 17 列、模式取当前窗口 deep、P 5 列", bool(_lB4) and len(_lB4[0].split("|")) == 17 and _lB4[0].split("|")[5] == "deep" and bool(_pB4) and len(_pB4[0].split("|")) == 5, str((_lB4[:1], _pB4[:1])))
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:
@@ -6944,5 +6963,8 @@ if errors:
     for e in errors: print(f"  - {e}")
     sys.exit(1)
 else:
+    _skippedB4 = [x for x in ('scripts/version_audit.py', 'scripts/dev_rebuild.py', 'scripts/release_sync.py', 'scripts/release_replace_asset.py') if _opt72(x) is None]
+    if _skippedB4:
+        print('SKIPPED optional tools: ' + ', '.join(_skippedB4) + '（对应断言未执行；实际执行 %d 条）' % cnt)
     print(f"ALL OK — {cnt} assertions")
     sys.exit(0)

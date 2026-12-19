@@ -4887,7 +4887,7 @@ class MemWiseGUI:
             if info.get("ok") and _update.is_newer(info.get("tag") or "", APP_VERSION):
                 # 2026-12-11 用户要求：更新弹窗展示「当前版本 → 最高版本」沿途各版本说明
                 try:
-                    info["notes_all"] = _update.collect_release_notes(APP_VERSION, proxy=_px)
+                    info["notes_all"] = _update.collect_release_notes(APP_VERSION, proxy=_px, latest_tag=info.get("tag"), latest_body=info.get("notes") or "")  # D15-L3.1：复用最新说明
                 except Exception:
                     info["notes_all"] = ""
             st["last_check"] = time.time()

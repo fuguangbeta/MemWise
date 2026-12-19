@@ -313,7 +313,7 @@ def check_latest(proxy=None, notes_limit=0, api_url=None, head_url=None):
     return {"ok": False, "reason": (why or why2 or "unknown"), "page": RELEASES_PAGE}
 
 
-def collect_release_notes(local_version, proxy=None, api_list_url=None, max_bytes=4 << 20):
+def collect_release_notes(local_version, proxy=None, api_list_url=None, max_bytes=4 << 20, latest_tag=None, latest_body=None):
     """收集**高于当前版本**的全部发布说明（旧→新拼接；2026-12-11 用户要求跨版本可见）。
 
     只读公开发布信息，不发任何本机数据；任何失败都返回空串（不阻塞更新流程）。
@@ -355,6 +355,8 @@ def collect_release_notes(local_version, proxy=None, api_list_url=None, max_byte
                 continue
             seen.add(ver)
             note = (d.get("body") or "").strip()
+            if latest_tag and tag == latest_tag and latest_body is not None:
+                note = str(latest_body).strip()  # 2026-12-19 D15-L3.1：复用 check_latest 已取的最新说明，不再依赖列表里的重复正文
             items.append((ver, tag, note))
         if len(arr) < 100:
             break

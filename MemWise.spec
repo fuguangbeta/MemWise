@@ -45,4 +45,5 @@ exe = EXE(
     # 故 MemWise.manifest 只保留兼容性声明，两者必须保持一致。
     manifest='MemWise.manifest',
     icon=['assets\\icon.ico'],
+    version='scripts\\version_info.txt',  # D13-L1.1：exe 版本资源（FileVersion/ProductVersion）
 )
