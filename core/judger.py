@@ -735,6 +735,29 @@ class PareJudger:
             else:
                 self._low_activity.pop(s.pid, None)
 
+    def _io_active_relaxed(self, pid, gate_mb=4.0):
+        """sweep 专用：按固定 gate_mb 判 IO 活跃；不改变 _io_cache 的 strict 语义。"""
+        try:
+            now = time.time()
+            prev = self._io_cache.get(pid)
+            io = winapi.get_process_io_counters(pid)
+            if io is None:
+                return False
+            if prev is None or len(prev) < 3:
+                self._io_cache[pid] = (io, now, None)
+                return False
+            dt = now - prev[1]
+            if dt <= 0.1 or io < prev[0]:
+                if len(prev) >= 3 and prev[2] is not None:
+                    return bool(prev[2])
+                return False
+            rate = (io - prev[0]) / dt
+            strict = rate > (self._gate("io_gate", 4.0) * (1 << 20))
+            self._io_cache[pid] = (io, now, strict)
+            return rate > (gate_mb * (1 << 20))
+        except Exception:
+            return False
+
     def _io_active(self, pid):
         """IO 活跃判定（按需采样：读一次累计计数与缓存差分速率；首轮无基线不拦截）。
         实时安全门：与 CPU 活跃门一致，高压同样尊重——活跃进程清理无效且加剧卡顿。

@@ -599,8 +599,8 @@ class PareCleaner:
                 direct.add(sn.pid); names.add(sn.name.lower())
         res = set(direct)
         for sn in snaps:
-            if sn.name.lower() in names:
-                res.add(sn.pid)
+            if sn.name.lower() in names and getattr(sn, 'has_visible', False):
+                res.add(sn.pid)  # 同程序实例仅保护有可见窗口的（2026-12-19 6.0.138）
         stack = list(res)
         while stack:
             p = stack.pop()
@@ -1223,10 +1223,10 @@ class PareCleaner:
                     pass
 
     def _full_bg_sweep(self, snaps, learner, pipeline_ctx):
-        """2026-12-19 用户批准：full 的『后台冷页定向 sweep』。
-        补回 D4-L1.3 取消全局 EWS 的覆盖缺口，但不碰前台进程树；只选 CPU/IO 低于门、已过 1 轮
-        低活动确认、非保护/非游戏/非自/非硬上限，且本轮 L2/L3 尚未清过的后台进程；
-        按 WS 降序，单窗预算 ≤1.5GB / ≤250ms；直接 EWS 并记 freed。"""
+        """2026-12-19 用户批准：full 的『后台冷页定向 sweep』（6.0.138 调参：sweep 专用固定门 CPU<8 / IO<4MB/s）。
+        补回 D4-L1.3 取消全局 EWS 的覆盖缺口，但不碰前台进程树；只选 CPU/IO 低于 sweep 专用门、
+        已过 1 轮低活动确认、非保护/非游戏/非自/非硬上限，且本轮 L2/L3 尚未清过的后台进程；
+        按 WS 降序，单窗预算 ≤1.5GB / ≤250ms；直接 EWS 并记 freed；写诊断行便于验证。"""
         try:
             if getattr(self, "_manual_run", False):
                 return
@@ -1238,37 +1238,39 @@ class PareCleaner:
             game_pids = getattr(self.judger, "_game_pid_set", set()) if self.game_mode else set()
             fg_set = getattr(self.judger, "_fg_protect_pids", set()) or set()
             done = set(pipeline_ctx.get("layer2_trimmed") or ()) | set(getattr(self, "_last_l3_pids", set()) or ())
-            try:
-                cpu_gate = float(self.judger._gate("cpu_gate", 8.0))
-            except Exception:
-                cpu_gate = 8.0
+            cpu_gate = 8.0  # sweep 专用固定门：不再用 EFIS 调低的 3.0；仍严格低于默认 8 的普通门限语义
+            _d = {"done": 0, "game": 0, "fg": 0, "core": 0, "cap": 0, "small": 0, "cpu": 0, "io": 0, "act": 0}
             cands = []
             for sn in snaps:
                 pid = sn.pid
                 if pid == os.getpid() or _is_self_process(sn):
                     continue
-                if pid in done or pid in game_pids or pid in fg_set or getattr(sn, "fg", False):
-                    continue
+                if pid in done:
+                    _d["done"] += 1; continue
+                if pid in game_pids:
+                    _d["game"] += 1; continue
+                if pid in fg_set or getattr(sn, "fg", False):
+                    _d["fg"] += 1; continue
                 nl = sn.name.lower()
                 if is_protected_system(nl) or nl in never:
-                    continue
+                    _d["core"] += 1; continue
                 if self.judger.ws_cap_blocked(getattr(sn, "path", None)):
-                    continue
+                    _d["cap"] += 1; continue
                 if (getattr(sn, "ws", 0) or 0) < (1 << 20):
-                    continue
+                    _d["small"] += 1; continue
                 try:
                     if (getattr(sn, "cpu", 0.0) or 0.0) >= cpu_gate:
-                        continue
+                        _d["cpu"] += 1; continue
                 except Exception:
-                    continue
+                    _d["cpu"] += 1; continue
                 try:
-                    if self.judger._io_active(pid):
-                        continue
+                    if self.judger._io_active_relaxed(pid, 4.0):
+                        _d["io"] += 1; continue
                 except Exception:
-                    continue
+                    _d["io"] += 1; continue
                 _la = self.judger._low_activity.get(pid)
                 if _la is None or _la[0] < 1:
-                    continue
+                    _d["act"] += 1; continue
                 cands.append(sn)
             cands.sort(key=lambda x: x.ws, reverse=True)
             picked = []; acc = 0
@@ -1298,6 +1300,13 @@ class PareCleaner:
             self._stats_inc("full_sweep_hits", hits)
             self._stats_inc("full_sweep_bytes", freed)
             self._stats_inc("full_sweep_tried", tried)
+            try:
+                from .engine import _diag_log
+                _diag_log("full_sweep 候选=%d 选中=%d 尝试=%d 命中=%d 释放=%.1fMB 挡:fg=%d cpu=%d io=%d act=%d done=%d core=%d cap=%d small=%d" % (
+                    len(cands), len(picked), tried, hits, freed / (1 << 20), _d["fg"], _d["cpu"], _d["io"], _d["act"],
+                    _d["done"], _d["core"], _d["cap"], _d["small"]))
+            except Exception:
+                pass
         except Exception:
             pass
 

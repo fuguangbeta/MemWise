@@ -7007,8 +7007,8 @@ check("D8/UX 下拉框选中后蓝色选区清除（保留选中值）", _okC)
 
 # ── 2026-12-19 精准 full：full EcoQoS / 前台进程树 / 后台冷页 sweep ──
 class _PFs:
-    def __init__(self,pid,name,ws=200<<20,fg=False,parent=0,cpu=0.0,path=None):
-        self.pid=pid; self.name=name; self.ws=ws; self.fg=fg; self.parent=parent; self.cpu=cpu
+    def __init__(self,pid,name,ws=200<<20,fg=False,parent=0,cpu=0.0,path=None,has_visible=False):
+        self.pid=pid; self.name=name; self.ws=ws; self.fg=fg; self.parent=parent; self.cpu=cpu; self.has_visible=has_visible
         self.path=path or ('d:\\%s' % name)
 _lrPf=PareLearner(); _lrPf.thompson_score=lambda n:0.9
 _jPf=PareJudger(_lrPf, {"never": [], "efis_params": {}}); _cPf=PareCleaner(_jPf)
@@ -7028,9 +7028,9 @@ try:
 finally:
     _wpf.get_memory_priority,_wpf.set_memory_priority,_wpf.set_eco_qos=_owpf
 check("PF1 full 合格后台进程恢复 EcoQoS；extreme 仍撤销", _full_eco and _ext_eco, "%r %r" % (_full_eco,_ext_eco))
-_sfg=[_PFs(1,"chrome.exe",fg=True), _PFs(2,"chrome.exe",parent=1), _PFs(3,"chrome.exe",parent=0), _PFs(4,"other.exe",parent=0), _PFs(5,"tool.exe",parent=2)]
+_sfg=[_PFs(1,"chrome.exe",fg=True), _PFs(2,"chrome.exe",parent=1), _PFs(3,"chrome.exe",parent=0,has_visible=True), _PFs(4,"other.exe",parent=0), _PFs(5,"tool.exe",parent=2), _PFs(6,"chrome.exe")]
 _fgset=_cPf._build_fg_protect_set(_sfg)
-check("PF2 前台进程树：前台/同程序/子进程全保护，无关进程不保护", _fgset=={1,2,3,5} and 4 not in _fgset, str(_fgset))
+check("PF2 前台进程树：前台/可见同程序/子进程保护；无窗口同程序不保护", _fgset=={1,2,3,5} and 4 not in _fgset and 6 not in _fgset, str(_fgset))
 _s1=_PFs(20,"coldbig.exe",ws=300<<20); _s2=_PFs(21,"hotcpu.exe",ws=300<<20,cpu=10.0)
 _s3=_PFs(22,"fgapp.exe",ws=300<<20,fg=True); _s4=_PFs(23,"newbie.exe",ws=300<<20)
 _s5=_PFs(24,"done.exe",ws=300<<20); _s6=_PFs(25,"ioact.exe",ws=300<<20)
@@ -7038,6 +7038,7 @@ _jPf._fg_protect_pids={22}; _jPf._low_activity={20:[1,0,None],21:[1,0,None],22:[
 _jPf._mode_guard="full"; _jPf._protect_input=True; _jPf._game_pid_set=set(); _jPf._gate=lambda k,d=8.0: 8.0
 _cPf._manual_run=False; _cPf.game_mode=False; _cPf._mode_actual="full"; _cPf._last_l3_pids=set()
 _jPf._io_active=lambda pid: pid==25
+_jPf._io_active_relaxed=lambda pid, gate_mb=None: pid==25
 _old_io=_jPf._io_active
 _owpf2=(_wpf.get_process_memory,_wpf.empty_ws)
 try:
@@ -7055,6 +7056,7 @@ finally:
     _jPf._io_active=_old_io
 check("PF3 full 后台冷页 sweep：只清通过 CPU/IO/活动确认且非前台/未清的进程，并记释放", _sw_ok, "%r %r %r" % (_empt, _after-_before, _cPf.stats.get("full_sweep_hits")))
 _cPf._mode_actual="extreme"; _empt.clear(); _wsmap={20:300<<20}; _wpf.empty_ws=_ew; _jPf._io_active=lambda pid: False
+_jPf._io_active_relaxed=lambda pid, gate_mb=None: False
 try:
     _cPf._full_bg_sweep([_s1], _lrPf, {"layer2_trimmed":set()})
     _sw_ext = (_empt==[])
