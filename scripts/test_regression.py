@@ -804,7 +804,7 @@ check("白名单仅含消费参数：normal10 / deep9 / full8 / extreme3；无 t
       and "pid_kp" not in MODE_DEFAULTS["extreme"] and "cpu_gate" not in MODE_DEFAULTS["extreme"]
       and get_policy("extreme").target_b_first is True
       and not get_policy("normal").target_b_first and not get_policy("deep").target_b_first
-      and not get_policy("full").target_b_first)
+      and get_policy("full").target_b_first)
 # deep/full 的 anchor_margin 由 gap 轮（normal 轻量守卫）消费：白名单包含后 EFIS 可真实调整
 _efad = EfisController(state_path=None)
 for _i in range(10):
@@ -5296,9 +5296,9 @@ _cd_full_ok = _p63g.cooldown_for("full")
 _p63g.note_target_result("full", 200 << 20, now=4001.0, pct=33.0)
 _cd_full_low1 = _p63g.cooldown_for("full")
 _p63g.note_target_result("full", 200 << 20, now=4002.0, pct=33.0)
-check("K20b full 保持结果低产：26.5 不低产，33 连续两次 ⇒ 6→12s",
-      _cd_full_ok == 6.0 and _cd_full_low1 == 6.0 and _p63g.cooldown_for("full") == 12.0
-      and _p63g._low_events == 2)
+check("K20b full B 优先（6.0.142）：完成后仍超目标不低产，冷却保持 6s",
+      _cd_full_ok == 6.0 and _cd_full_low1 == 6.0 and _p63g.cooldown_for("full") == 6.0
+      and _p63g._low_events == 0)
 _c63h, _eng63h, _p63h = _mk63("normal", 50)
 _p63h.note_target_result("normal", 200 << 20, now=5000.0, pct=52.0)
 _p63h.note_target_result("normal", 200 << 20, now=5001.0, pct=52.0)
@@ -7063,6 +7063,12 @@ try:
 finally: _jPf._io_active=_old_io; _wpf.empty_ws=_owpf2[1]
 check("PF4 sweep 仅 full（extreme 不触发）", _sw_ext)
 _cPf.shutdown()
+
+# 6.0.142 四模式每窗诊断 D 行
+_dsrc142=open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core", "engine.py"), encoding="utf-8").read()
+check("D 行四模式每窗诊断字段齐（b/over/sweep/block/low/cd/prio）",
+      "def _log_win_diag" in _dsrc142 and "D|mode=%s|closed=" in _dsrc142 and "sweep=%d/%d/%d/%d/%.0f" in _dsrc142
+      and "block=%s" in _dsrc142 and "low=%d|cd=%.0f" in _dsrc142 and "prio=%d/%d/%d" in _dsrc142)
 
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")

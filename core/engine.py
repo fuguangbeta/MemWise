@@ -2429,6 +2429,48 @@ class MemWiseEngine:
         except Exception:
             pass
 
+    def _log_win_diag(self, mode, closed, pending_text, delta, stats, tgt, snap, m, freed_mb, net_mb):
+        """2026-12-19 6.0.142：四模式每窗诊断行 D（可机读；不改 T1/C/B/O 列）。"""
+        try:
+            _sw = (getattr(self.cleaner, "_full_sweep_diag", None) or {}) if mode == "full" else {}
+            _src = snap.get("sources") or {}
+            _srcs = ",".join("%s:%.0f" % (k, float(v) / (1 << 20)) for k, v in sorted(_src.items(), key=lambda kv: -kv[1]) if v) or "-"
+            _rs = getattr(self.cleaner, "_cycle_reasons", {}) or {}
+            _rs_s = ",".join("%s:%d" % (self._reason_code(k), v) for k, v in sorted(_rs.items(), key=lambda kv: -kv[1])[:8]) or "-"
+            _tc = getattr(self, "_target_controller", None)
+            _ls = 0; _cd = 0.0
+            try:
+                _ls = int((_tc._low_streak or {}).get(mode, 0) or 0)
+                _cd = float(_tc.cooldown_for(mode))
+            except Exception:
+                pass
+            _t = tgt or {}
+            _pr = self._cycle_probe or (0, 0)
+            _bl = _sw.get("blocks") or {}
+            _d = "D|mode=%s|closed=%d|pending=%s|pct=%.1f|avail=%.2f|agg=%.2f|dur=%.0f|"                  "b=%.1f/%.1f/%.1f|over=%d/%d|target=%.0f|freed=%.0f|net=%.0f|src=%s|"                  "l2=%d|fail=%d|probe=%d/%d|rounds=%d|l3=%d|deepen=%d|rb=%d/%d|"                  "sweep=%d/%d/%d/%d/%.0f|block=%s|skip=%s|"                  "ops=%d,%d,%d,%d,%d|sys=%d/%d/%d|low=%d|cd=%.0f|theta=%.2f/%.2f|pf=%.0f|prio=%d/%d/%d" % (
+                mode, 1 if closed else 0, pending_text or "-",
+                float(stats.get("mem_pct", 0)), float(stats.get("avail", 0)) / (1 << 30), float(stats.get("agg", 0)),
+                float(stats.get("cycle_duration", 0)), float(_t.get("avg", 0)), float(_t.get("min", 0)), float(_t.get("max", 0)),
+                int(_t.get("above", 0)), int(_t.get("ticks", 0)), float(_t.get("target", 0)),
+                float(freed_mb), float(net_mb), _srcs,
+                int(delta.get("ws_trim", 0)), int(delta.get("failed_feedback", 0)),
+                int(_pr[0]), int(_pr[1]), int(delta.get("trim_rounds", 0)), int(delta.get("layer3_ran", 0)),
+                int(delta.get("deepen_cnt", 0)), int(delta.get("full_rebound_cand", 0)), int(delta.get("full_rebound_hits", 0)),
+                int(_sw.get("cand", 0)), int(_sw.get("picked", 0)), int(_sw.get("tried", 0)), int(_sw.get("hits", 0)),
+                float(_sw.get("freed", 0)) / (1 << 20),
+                "fg%d,cpu%d,io%d,act%d,done%d,core%d,cap%d,sm%d" % (int(_bl.get("fg", 0)), int(_bl.get("cpu", 0)), int(_bl.get("io", 0)), int(_bl.get("act", 0)), int(_bl.get("done", 0)), int(_bl.get("core", 0)), int(_bl.get("cap", 0)), int(_bl.get("small", 0))) if _bl else "-",
+                _rs_s,
+                int(delta.get("standby", 0)), int(delta.get("modified", 0)), int(delta.get("filecache", 0)),
+                int(delta.get("volume", 0)), int(delta.get("registry", 0)),
+                int(snap.get("global_rounds", 0)), int(snap.get("shell_rounds", 0)), int(snap.get("combine_pages", 0)),
+                _ls, _cd, float(stats.get("theta_mean", 0)), float(stats.get("theta_above_06", 0)),
+                float(getattr(self, "_cycle_pf", 0.0)),
+                int(getattr(self.cleaner, "_prio_set_n", 0) or 0), int(getattr(self.cleaner, "_prio_restored_n", 0) or 0),
+                int(getattr(self.cleaner, "_prio_fail_n", 0) or 0))
+            _log_write("诊断", _d, raw=True)
+        except Exception:
+            pass
+
     def _report_cycle(self, now_mono, now_wall):
         # 先对配置快照，保证 pending/closed 同源；防 GUI 直接改 CFG 或热加载漏判。
         with self._win_lock:
@@ -2471,7 +2513,8 @@ class MemWiseEngine:
         keys = ('ws_trim', 'failed_feedback', 'layer3_ran', 'deepen_cnt', 'deepen_extra',
                 'trim_rounds', 'probe', 'probe_pf_fail', 'probe_incomplete',
                 'standby', 'modified', 'filecache', 'volume', 'registry',
-                'full_rebound_cand', 'full_rebound_hits')
+                'full_rebound_cand', 'full_rebound_hits',
+                'full_sweep_cand', 'full_sweep_hits', 'full_sweep_bytes', 'full_sweep_tried')
         delta = {k: max(0, int(s.get(k, 0) or 0) - int(prev.get(k, 0) or 0)) for k in keys}
         self._prev_stats = dict(s)
         probe_ok = delta['probe']
@@ -2554,6 +2597,7 @@ class MemWiseEngine:
                          {'ops5': {k: delta[k] for k in ('standby', 'modified', 'filecache', 'volume', 'registry')},
                           'trim_rounds': delta['trim_rounds']}, m, closed, snap)
         self._log_b_line(mode, snap, tgt)
+        self._log_win_diag(mode, closed, pending_text, delta, stats, tgt, snap, m, freed_mb, net_mb)
         _log_write('诊断', self._build_o(snap), raw=True)
         # 汇总与事件（保持原有四段结构；pending/闭合按真值展示）
         probe_ok, probe_total = self._cycle_probe

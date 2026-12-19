@@ -1,6 +1,6 @@
 # 附录 · *Appendices*
 
-> 适用版本：**6.0.139**（6.0 系列累计 139 条；当前本地构建 6.0.139.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.142**（6.0 系列累计 142 条；当前本地构建 6.0.142.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 本文件是 README 的技术附录，四个部分各自独立；从 README 里的链接可以直接跳到对应小节。
 
@@ -51,7 +51,7 @@ One complete pass consists of the process main round, base coverage and auxiliar
 **统计周期长度恒为设定值**（默认 60 秒；T1/C/B/O 与图表按此输出）；周期长度不受内存波动影响。回涨快时不改写报告节拍，只收紧 gap 间隔并让目标事务在满足条件时更早提交。
 
 - 目标触发：有效目标 = 模式固定目标（normal 50 / deep 40 / full 30 / extreme 20；EFIS 不再调整）；full/extreme 在占用超过目标减 2 个百分点时触发，normal/deep 在超过目标时触发；鼠标拖拽、游戏、手动优化与报告前静默期间跳过。
-- 目标冷却从**完成时**开始：full 6 秒、extreme 3 秒、deep 3 秒、normal 30 秒。normal/deep/full 的低产 = 释放 <64MB **或**完成后占用仍高于目标 +1 个百分点；**extreme 为 B 优先，只按释放 <64MB 低产，完成后仍高于 20 不触发结果退避**；连续 2 次后按 ×2 退避，上限 60 秒；释放 ≥64MB 且不再低产才清零；切换模式时只重置目标模式的冷却与低产状态。目标是压力目标，不提供物理硬保证；extreme 20 为 best-effort，实际占用可能因物理底面、系统回涨、冷却/静默/游戏跳过而高于目标。
+- 目标冷却从**完成时**开始：full 6 秒、extreme 3 秒、deep 3 秒、normal 30 秒。normal/deep 的低产 = 释放 <64MB **或**完成后占用仍高于目标 +1 个百分点；**full/extreme 为 B 优先，只按释放 <64MB 低产，完成后仍高于 20 不触发结果退避**；连续 2 次后按 ×2 退避，上限 60 秒；释放 ≥64MB 且不再低产才清零；切换模式时只重置目标模式的冷却与低产状态。目标是压力目标，不提供物理硬保证；extreme 20 为 best-effort，实际占用可能因物理底面、系统回涨、冷却/静默/游戏跳过而高于目标。
 - gap 间隔：初始取 `gap_seconds`（8 到 20 秒）；回涨超过上轮进程释放的 35%（压力偏紧）或 60%（充裕）时减 4 秒；gap 轮每进程释放 >1.3× 上次时减 2 秒、<0.7× 时加 3 秒；始终钳在 8 到 20 秒。游戏不改变间隔。gap 轮只做进程清理（`internal_gap=True`，不改变 `_last_mode`，不做系统操作）。**normal/deep/full 的 gap 轮是轻量补位（normal 守卫：锚点/回弹阻尼、CPU/IO 门、活动确认、PID 均生效，主轮按各自模式守卫）；extreme 的 gap 轮按 extreme 守卫执行（full 守卫、忽略勾选、满强度），且不因低产向上拉长间隔。**
 - 主进程意外退出后，看门狗会在数秒内重启并恢复崩溃前的守护状态；单实例互斥保证不会同时存在两个实例。
 
@@ -227,7 +227,7 @@ EFIS 是参数自适应层，只调 **10 个有消费方、有白名单、有诊
 - `anchor_margin`：有抑制且 B 均值高于目标时下调；无抑制且低于目标 5 个百分点以上时上调。
 - `cpu_gate` / `io_gate`：B 均值高于目标且清理进程数不足轮数时上调；重复失败偏多时下调。
 
-**目标事务低产（TargetController）**：normal/deep/full 除释放 <64MB 外，目标完成后占用仍高于目标 +1 个百分点也记低产；**extreme 为 B 优先，只按释放 <64MB 低产，完成后仍高于 20 不触发结果退避**；连续 2 次后按 2 倍退避、上限 60 秒；extreme 20 保持，目标事务频率不再被结果低产压制，不抬高目标。
+**目标事务低产（TargetController）**：normal/deep 除释放 <64MB 外，目标完成后占用仍高于目标 +1 个百分点也记低产；**full/extreme 为 B 优先，只按释放 <64MB 低产，完成后仍高于 20 不触发结果退避**；连续 2 次后按 2 倍退避、上限 60 秒；extreme 20 保持，目标事务频率不再被结果低产压制，不抬高目标。
 
 **L 诊断行**（约每 120 秒，不改 T1/C/B/O 主格式）：在原有 10 字段后追加 `prio_set|prio_restored|prio_fail|gap_rounds|fast_trims|target_tx|target_low`（共 17 字段），用于验收优先级（设置成功/恢复成功/设置失败）、间隙轮、快速重清、目标事务与低产事件；`prio_fail` 用于区分“无候选”与“设置被拒”。
 
@@ -278,7 +278,7 @@ Diagnosis evidence (10 operational parameters only):
 - `anchor_margin`: lower (tighter suppression) when suppression occurs and B average is above target; raise when suppression is zero and B average is more than 5 points below target.
 - `cpu_gate` / `io_gate`: raise (relax admission) when B average is above target with fewer trims than rounds; lower (tighten) when repeat failures are high.
 
-**Target transaction low yield (TargetController)**: for normal/deep/full, in addition to release <64MB, a target transaction whose post-completion usage is still above target +1 point counts as low yield; **extreme is B-first and counts only release <64MB as low yield, so being above 20 after a target does not trigger result backoff**; two consecutive low results double the cooldown up to 60 s; extreme 20 is kept; the backoff no longer suppresses target frequency for a target that is merely above 20.
+**Target transaction low yield (TargetController)**: for normal/deep, in addition to release <64MB, a target transaction whose post-completion usage is still above target +1 point counts as low yield; **full/extreme is B-first and counts only release <64MB as low yield, so being above 20 after a target does not trigger result backoff**; two consecutive low results double the cooldown up to 60 s; extreme 20 is kept; the backoff no longer suppresses target frequency for a target that is merely above 20.
 
 **L diagnostic line** (about every 120 s; T1/C/B/O main format unchanged): the line has 17 columns (L + 16 values): 9 state fields (profiles, anchors, fallback, supp, mode, warm/calib, params, dwell_skip, freeze) followed by 7 cumulative counters `prio_set|prio_restored|prio_fail|gap_rounds|fast_trims|target_tx|target_low` (priority set / restored / set-failed, gap rounds, fast retrims, target transactions, low-yield events); `prio_fail` distinguishes “no candidate” from “set refused”.
 

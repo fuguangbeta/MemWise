@@ -1234,6 +1234,7 @@ class PareCleaner:
                 return
             if getattr(self, "_mode_actual", "") != "full" or getattr(self.judger, "_protect_input", False) is not True:
                 return
+            self._full_sweep_diag = {}
             never = self.judger.cfg.get("never", []) or []
             game_pids = getattr(self.judger, "_game_pid_set", set()) if self.game_mode else set()
             fg_set = getattr(self.judger, "_fg_protect_pids", set()) or set()
@@ -1277,13 +1278,13 @@ class PareCleaner:
             for sn in cands:
                 if len(picked) >= 64:
                     break
-                if picked and acc + int(sn.ws) > (1536 << 20):
+                if picked and acc + int(sn.ws) > (2048 << 20):
                     break
                 picked.append(sn); acc += int(sn.ws)
             self._stats_inc("full_sweep_cand", len(cands))
             t0 = time.perf_counter(); hits = 0; freed = 0; tried = 0
             for sn in picked:
-                if time.perf_counter() - t0 > 0.25:
+                if time.perf_counter() - t0 > 0.35:
                     break
                 try:
                     _pre = winapi.get_process_memory(sn.pid)
@@ -1300,6 +1301,7 @@ class PareCleaner:
             self._stats_inc("full_sweep_hits", hits)
             self._stats_inc("full_sweep_bytes", freed)
             self._stats_inc("full_sweep_tried", tried)
+            self._full_sweep_diag = {"cand": len(cands), "picked": len(picked), "tried": tried, "hits": hits, "freed": freed, "blocks": _d}
             try:
                 from .engine import _diag_log
                 _diag_log("full_sweep 候选=%d 选中=%d 尝试=%d 命中=%d 释放=%.1fMB 挡:fg=%d cpu=%d io=%d act=%d done=%d core=%d cap=%d small=%d" % (
