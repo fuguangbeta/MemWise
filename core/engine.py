@@ -2057,35 +2057,55 @@ class MemWiseEngine:
         lane = self._lanes['reclaim'] if mode in ('full', 'extreme') else self._lanes['memory']
         return not lane.busy
 
+    def _tgt_note_block(self, code):
+        """6.0.151：统计目标事务被挡原因（每 tick 一次，D 行 tb=）。"""
+        try:
+            d = getattr(self, "_tgt_block", None)
+            if d is None:
+                d = self._tgt_block = {}
+            d[code] = int(d.get(code, 0)) + 1
+        except Exception:
+            pass
+
     def request_target(self, mode, pct, now):
         """TargetController 调用：满足全部边界时提交单飞目标事务；不排队。"""
         if not self._running or self.cleaner._manual_run or self._manual_active or self.cleaner.game_mode:
+            self._tgt_note_block("run/game/manual")
             return False
         if mode not in ('normal', 'deep', 'full', 'extreme'):
+            self._tgt_note_block("mode")
             return False
         with self._win_lock:
             if self._main_pending or self._base_pending or self._emergency_pending:
+                self._tgt_note_block("main")
                 return False
             if self._target_pending:
+                self._tgt_note_block("tgtpend")
                 return False
             if self._window_emergency_seen:
+                self._tgt_note_block("emerg")
                 return False
             win = self._window_id
         if self._target_quiet():
+            self._tgt_note_block("quiet")
             return False
         if self._target_controller is None or not self._target_controller.can_start(mode, now):
+            self._tgt_note_block("cd")
             return False
         with self._win_lock:
             if mode != self._window_mode:
+                self._tgt_note_block("mode")
                 return False
             ops = list(self._window_ops)
         if not self._target_legal(mode, ops):
+            self._tgt_note_block("ops")
             return False
         from core.modes import get_policy as _get_policy
         policy = _get_policy(mode)
         if mode == 'extreme':  # D4-L1.3：仅 extreme 走全局回收；full 改走保护前台的 memory_target
             lane = self._lanes['reclaim']
             if lane.busy:
+                self._tgt_note_block("lane")
                 return False
             with self._win_lock:
                 self._window_agg_max = max(self._window_agg_max, 0.8)
@@ -2093,6 +2113,7 @@ class MemWiseEngine:
         else:
             lane = self._lanes['memory']
             if lane.busy:
+                self._tgt_note_block("lane")
                 return False
             shell_due = False
             if mode in ('deep', 'full'):  # D4-L1.3：full 也走保护前台的壳层（间隔 2s）
@@ -2107,6 +2128,7 @@ class MemWiseEngine:
         if fut is None:
             with self._win_lock:
                 self._target_pending = False
+            self._tgt_note_block("submit")
             return False
         self._target_tx_n += 1
         fut.add_done_callback(lambda f, m=mode, w=win: self._on_target_done(m, w, f))
@@ -2463,8 +2485,10 @@ class MemWiseEngine:
             _pr = self._cycle_probe or (0, 0)
             _bl = _sw.get("blocks") or {}
             _pfb = getattr(self.cleaner, "_prio_fail_by_name", {}) or {}
+            _tbd = getattr(self, "_tgt_block", {}) or {}
+            _tb_s = ",".join("%s:%d" % (k, v) for k, v in sorted(_tbd.items(), key=lambda kv: -kv[1])[:6]) or "-"
             _pf_s = ",".join("%s:%d" % (k, v) for k, v in sorted(_pfb.items(), key=lambda kv: -kv[1])[:5]) or "-"
-            _d = "D|mode=%s|closed=%d|pending=%s|pct=%.1f|avail=%.2f|agg=%.2f|dur=%.0f|"                  "b=%.1f/%.1f/%.1f|over=%d/%d|target=%.0f|freed=%.0f|net=%.0f|src=%s|"                  "l2=%d|fail=%d|probe=%d/%d|rounds=%d|l3=%d|deepen=%d|rb=%d/%d|"                  "sweep=%d/%d/%d/%d/%.0f|block=%s|skip=%s|"                  "ops=%d,%d,%d,%d,%d|sys=%d/%d/%d|low=%d|cd=%.0f|theta=%.2f/%.2f|pf=%.0f|prio=%d/%d/%d|tx=%d/%.0f|priof=%s" % (
+            _d = "D|mode=%s|closed=%d|pending=%s|pct=%.1f|avail=%.2f|agg=%.2f|dur=%.0f|"                  "b=%.1f/%.1f/%.1f|over=%d/%d|target=%.0f|freed=%.0f|net=%.0f|src=%s|"                  "l2=%d|fail=%d|probe=%d/%d|rounds=%d|l3=%d|deepen=%d|rb=%d/%d|"                  "sweep=%d/%d/%d/%d/%.0f|block=%s|skip=%s|"                  "ops=%d,%d,%d,%d,%d|sys=%d/%d/%d|low=%d|cd=%.0f|theta=%.2f/%.2f|pf=%.0f|prio=%d/%d/%d|tx=%d/%.0f|priof=%s|tb=%s" % (
                 mode, 1 if closed else 0, pending_text or "-",
                 float(stats.get("mem_pct", 0)), float(stats.get("avail", 0)) / (1 << 30), float(stats.get("agg", 0)),
                 float(stats.get("cycle_duration", 0)), float(_t.get("avg", 0)), float(_t.get("min", 0)), float(_t.get("max", 0)),
@@ -2484,7 +2508,7 @@ class MemWiseEngine:
                 float(getattr(self, "_cycle_pf", 0.0)),
                 int(getattr(self.cleaner, "_prio_set_n", 0) or 0), int(getattr(self.cleaner, "_prio_restored_n", 0) or 0),
                 int(getattr(self.cleaner, "_prio_fail_n", 0) or 0),
-                int(getattr(self, "_tx_win_n", 0) or 0), float(getattr(self, "_tx_win_gain", 0) or 0) / (1 << 20), _pf_s)
+                int(getattr(self, "_tx_win_n", 0) or 0), float(getattr(self, "_tx_win_gain", 0) or 0) / (1 << 20), _pf_s, _tb_s)
             _log_write("诊断", _d, raw=True)
         except Exception:
             pass
@@ -2618,6 +2642,7 @@ class MemWiseEngine:
         self._log_win_diag(mode, closed, pending_text, delta, stats, tgt, snap, m, freed_mb, net_mb)
         self._tx_win_n = 0
         self._tx_win_gain = 0
+        self._tgt_block = {}
         _log_write('诊断', self._build_o(snap), raw=True)
         # 汇总与事件（保持原有四段结构；pending/闭合按真值展示）
         probe_ok, probe_total = self._cycle_probe

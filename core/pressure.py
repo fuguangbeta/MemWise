@@ -161,11 +161,20 @@ class TargetController:
             if pct > target:
                 w['above'] += 1
             self._last_pct = pct
+        def _blk(_c):
+            try:
+                _n = getattr(self.engine, '_tgt_note_block', None)
+                if callable(_n):
+                    _n(_c)
+            except Exception:
+                pass
         if pct <= trigger or game or manual:
+            _blk('below' if pct <= trigger else ('game' if game else 'manual'))
             if (game or manual) and pct > trigger:  # D4-L1.2：与拖拽守卫同口径（pct>trigger 才算跳过）
                 with self._lock:
                     self._win['guard_skips'] += 1
         elif policy.drag_guard and dragging:
+            _blk('drag')
             with self._lock:
                 self._win['guard_skips'] += 1
         else:

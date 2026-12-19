@@ -7095,6 +7095,10 @@ finally:
 _cP.shutdown()
 check("PF5 优先级失败 PID 冷却：同 PID 不每轮重试，冷却到期才再试", _cdP_once and _cdP_retry, "%r %r" % (len(_callsP),_cP._prio_fail_n))
 
+# 6.0.151 目标事务被挡原因诊断
+_dsrc151=open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core", "engine.py"), encoding="utf-8").read()
+check("D 行目标被挡原因 tb（6.0.151）", "tb=%s" in _dsrc151 and "_tgt_note_block" in _dsrc151 and "_tgt_block" in _dsrc151)
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:
