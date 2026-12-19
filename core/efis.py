@@ -231,6 +231,7 @@ class EfisController:
                 return
             if version > STATE_VERSION:
                 # 更高版本不静默覆盖：内存用默认，文件保留，等待新版本程序处理。
+                self._readonly_high = True  # D3-L5.1：本次运行禁止 save 覆盖高版文件
                 if _event_log:
                     _event_log("调参状态版本(v%s)高于当前(v%s)，本次按默认调参且不覆盖文件" % (version, STATE_VERSION))
                 return
@@ -288,6 +289,8 @@ class EfisController:
     def save(self):
         if not self.state_path:
             return
+        if getattr(self, "_readonly_high", False):
+            return  # D3-L5.1：高版本调参状态只读
         efis_path = self._efis_state_path()
         mp = {}
         for mode, g in self.mode_params.items():

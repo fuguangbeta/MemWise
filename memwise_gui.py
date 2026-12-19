@@ -319,6 +319,13 @@ def _validate_update_target(target, pid):
             return False, "target_name"
         if not _update.is_pe(target):
             return False, "target_not_pe"
+        try:
+            _td = os.path.normcase(os.path.abspath(tempfile.gettempdir()))
+            _tg = os.path.normcase(target)
+            if _tg == _td or _tg.startswith(_td + os.sep):
+                return False, "target_temp"  # 2026-12-19 D7-L1.1：临时目录内的同名 PE 不接受
+        except Exception:
+            pass
         if os.path.normcase(target) == os.path.normcase(os.path.abspath(sys.executable)):
             return False, "target_self"
         try:
@@ -4976,10 +4983,14 @@ class MemWiseGUI:
     def _download_worker(self, info, url, dest, gen=None):
         def _prog(done, total):
             self._msg_queue.put(("upd_progress", {"done": done, "total": total or (info.get("size") or 0), "gen": gen}))
-        ok, why = _update.download(url, dest, sha256=info.get("sha256"), size=info.get("size"),
-                                   proxy=(CFG.get("update_proxy") or "").strip() or None,
-                                   progress=_prog, cancel=lambda: self._upd_cancel,
-                                   require_sha=True)   # 2026-12-10：安全兜底下沉到下载函数
+        try:  # 2026-12-19 D7-L4.2：外部字段异常/线程异常必须有终态消息（不永真 downloading）
+            ok, why = _update.download(url, dest, sha256=info.get("sha256"), size=info.get("size"),
+                                       proxy=(CFG.get("update_proxy") or "").strip() or None,
+                                       progress=_prog, cancel=lambda: self._upd_cancel,
+                                       require_sha=True)   # 2026-12-10：安全兜底下沉到下载函数
+        except Exception as _we:
+            self._msg_queue.put(("upd_failed", {"manual": True, "reason": "worker_error:%s" % type(_we).__name__, "gen": gen}))
+            return
         if ok:
             self._msg_queue.put(("upd_ready", {"dest": dest, "tag": info.get("tag"), "gen": gen}))
         else:

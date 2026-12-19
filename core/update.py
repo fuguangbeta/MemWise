@@ -268,18 +268,33 @@ def check_latest(proxy=None, notes_limit=0, api_url=None, head_url=None):
     或 {"ok":False,"reason":str,"page":RELEASES_PAGE}
     """
     ok, st, body, final, why = _request(api_url or API_LATEST, proxy=_normalize_proxy(proxy), want_body=True, max_bytes=1 << 20)
+    if not ok and why == "too_large":
+        # 2026-12-19 D7-L4.1：说明变长超 1MB 时扩限重试（8MB），不再降级 HEAD 丢校验信息
+        ok, st, body, final, why = _request(api_url or API_LATEST, proxy=_normalize_proxy(proxy), want_body=True, max_bytes=8 << 20)
     if ok:
         try:
             d = json.loads(body.decode("utf-8", "ignore"))
             tag = d.get("tag_name") or ""
+            if not isinstance(tag, str):
+                tag = ""
             ver = parse_version(tag)
             if ver:
                 size = sha = url = None
                 for a in d.get("assets") or []:
                     if (a.get("name") or "").lower() == ASSET_NAME.lower():
                         size = a.get("size"); sha = a.get("digest"); url = a.get("browser_download_url")
+                        # 2026-12-19 D7-L4.2：外部 JSON 字段类型先归一再使用（size 非数值不再抛 ValueError）
+                        if isinstance(size, str):
+                            try: size = int(size)
+                            except Exception: size = None
+                        if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+                            size = None
+                        if not isinstance(sha, str): sha = None
+                        if not isinstance(url, str): url = None
                         break
                 _body = d.get("body") or ""
+                if not isinstance(_body, str):
+                    _body = ""
                 return {"ok": True, "source": "api", "tag": tag, "version": ver, "size": size,
                         "sha256": sha, "notes": (_body[:notes_limit] if notes_limit else _body),
                         "url": url, "page": RELEASES_PAGE}
@@ -448,7 +463,10 @@ def download(url, dest, sha256=None, size=None, proxy=None, progress=None, cance
         return False, "insecure_url"
     _MAX_DL = 512 * 1024 * 1024
     tmp = dest + ".part"
-    total = int(size) if size else 0
+    try:
+        total = int(size) if size else 0
+    except Exception:
+        total = 0  # D7-L4.2：非法 size 不得让下载线程死掉
     done = [0]
 
     def _chunk(c):

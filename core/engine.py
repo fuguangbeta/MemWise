@@ -349,6 +349,7 @@ def _legacy_state_base():
 
 # 2026-12-15（D3-L2.2）：与 config 唯一清单同源
 from core.config import MIGRATE_STATE_FILES as _STATE_MIGRATE_NAMES
+from core.config import RUNTIME_MIGRATE_FILES as _RUNTIME_MIGRATE_NAMES  # D3-L2.1：日志/watchdog 也随分叉迁移
 
 
 def _migrate_state_location():
@@ -367,7 +368,7 @@ def _migrate_state_location():
         new_dir = os.path.join(base, "data")
         if not os.path.isdir(old_dir):
             return True
-        names = [n for n in _STATE_MIGRATE_NAMES if os.path.isfile(os.path.join(old_dir, n))]
+        names = [n for n in dict.fromkeys(list(_STATE_MIGRATE_NAMES) + list(_RUNTIME_MIGRATE_NAMES)) if os.path.isfile(os.path.join(old_dir, n))]  # D3-L2.1
         old_pkg = os.path.join(old_dir, "import_export")
         if not names and not os.path.isdir(old_pkg):
             return True
@@ -3326,10 +3327,11 @@ class MemWiseEngine:
                 try:
                     cpath = os.path.join(root, "memwise_eris_calib.json")
                     ctmp = f"{cpath}.{os.getpid()}.tmp"
-                    _cal_out = getattr(self, "_eris_calib", {}) or {}
+                    import copy as _copy
+                    with self._eris_lock:
+                        _cal_out = _copy.deepcopy(getattr(self, "_eris_calib", {}) or {})  # 2026-12-19 D3-L4.2：与报告线程同锁取快照
                     try:
                         # D3-L2.2：同样清掉已删模式的桶，避免旧标定数据长期滞留
-                        _cal_out = dict(_cal_out)
                         _cal_out["modes"] = {k: v for k, v in (_cal_out.get("modes") or {}).items()
                                              if k in _valid_modes}
                     except Exception:

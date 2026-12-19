@@ -330,7 +330,7 @@ MemWise/
 │  ├─ memwise_eris_ewma.json   效率平滑窗
 │  ├─ memwise_eris_calib.json  效率冻结基线（不随配置包）
 │  └─ import_export/      配置包导出、自动备份与待导入
-├─ core/                  引擎实现
+├─ core/                  引擎实现（全部 27 个模块）
 │  ├─ engine.py           守护循环、固定报告 tick、窗口账本、ERIS 状态
 │  ├─ lanes.py            异步单飞 lane 与窗口账本
 │  ├─ ops.py              系统操作执行器（唯一系统原语入口）
@@ -342,7 +342,22 @@ MemWise/
 │  ├─ policy.py           试探策略（ProbePolicy）
 │  ├─ efis.py             参数自适应
 │  ├─ eris.py             效率评分
-│  └─ winapi.py           Windows 接口封装
+│  ├─ winapi.py           Windows 接口封装
+│  ├─ backup.py           配置包导出/导入/自动备份/恢复出厂
+│  ├─ update.py           更新检查与下载校验
+│  ├─ config.py           配置加载/归一/状态路径与迁移清单
+│  ├─ i18n.py             界面与消息翻译
+│  ├─ sniffer.py          进程/内存快照采集
+│  ├─ kalman.py           学习器卡尔曼滤波
+│  ├─ rebound.py          回弹学习
+│  ├─ stable.py           稳态锚点
+│  ├─ prior.py            先验
+│  ├─ meta.py             元数据
+│  ├─ motion.py           界面动效曲线
+│  ├─ icon_baked.py       预烘焙图标数据
+│  ├─ icon_flat.py        图标扁平解码
+│  ├─ icon_spec.py        图标规格组合
+│  └─ __init__.py         包初始化
 ├─ scripts/               开发与发布脚本
 └─ assets/                图标
 ```

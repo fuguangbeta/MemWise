@@ -113,7 +113,7 @@ def cmd_status(_):
 
 def cmd_learn(args):
     if not _acquire_cli_guard("learn"):
-        return
+        return 1
     minutes = int(args[0]) if args and args[0].isdigit() else 10
     print(tr_msg(f"学习模式 ({minutes} 分钟) — 仅观察不动手"))
     # 学习模式不需要进程路径（cleaner 决策才用）——关掉路径采集省快照开销
@@ -141,7 +141,7 @@ def _norm_mode(m):
 
 def cmd_optimize(args):
     if not _acquire_cli_guard("optimize"):
-        return
+        return 1
     mode = CFG.get("clean_mode", "normal")
     i = 0
     unknown = []
@@ -168,7 +168,7 @@ def cmd_optimize(args):
         print("Warning: Extreme mode trims system working sets and may cause stutter.", file=sys.stderr)
     print(f"{mode.title()}{tr(' 优化模式')}")
     m0 = _mem_or_none()
-    if not m0: return
+    if not m0: return 1
     print(tr_msg(f"优化前: {_gb(m0['avail']):.1f}GB 可用 ({m0['pct']}%)"))
     learner, judger, cleaner = _build_pipeline()
     # 命令行模式与参数组对齐（2026-08-16 模式参数组，审查 P7）：
@@ -354,7 +354,9 @@ def cmd_reset(_):
         if _mutex_busy(_nm):
             print(tr("守护模式运行中，无法恢复默认——请先停止守护") if _nm == DAEMON_MUTEX_NAME
                   else tr("图形界面运行中，无法恢复默认——请先关闭界面"))
-            return
+            return 1
+    if not _acquire_cli_guard("reset"):
+        return 1  # 2026-12-19 D14-L4.1：探测后持有互斥，消除 TOCTOU
     from core import backup as _backup
     # 恢复出厂=全量状态复位（2026-09-06 任务3：共用 backup.reset_factory，
     # 备份形态从散落 .bak 文件升级为标准配置包——可经导入完整复刻）
@@ -363,7 +365,7 @@ def cmd_reset(_):
         print(tr_msg(f"已备份: {os.path.basename(bak)}"))
     if not ok:
         print(tr("重置失败：部分文件无法删除（可能被占用），请关闭占用程序后重试"))
-        return
+        return 1
     print(tr("完成。下次启动使用默认配置。"))
     winapi.report_event("MemWise", tr_msg("已恢复出厂设置"))
 
@@ -376,14 +378,21 @@ def cmd_export(args):
         print(tr_msg("未知参数: ") + " ".join(_unknown))
         return 2  # 2026-12-19 D14-L1.2：拼错参数必须拒绝，不能静默全量导出
     include_learning = "--config-only" not in _args
+    # 2026-12-19 D14-L2.1：守护/界面运行中拒绝导出（四文件非原子快照）
+    from core.engine import DAEMON_MUTEX_NAME, SINGLE_MUTEX_NAME
+    for _nm in (DAEMON_MUTEX_NAME, SINGLE_MUTEX_NAME):
+        if _mutex_busy(_nm):
+            print(tr("守护模式运行中，无法导出配置——请先停止守护") if _nm == DAEMON_MUTEX_NAME
+                  else tr("图形界面运行中，无法导出配置——请先关闭界面"))
+            return 1
     try:
         p, missing = _backup.export_state("export", include_learning=include_learning)
     except _backup.ExportBlocked as _ex:
         print(tr_msg(str(_ex)))
-        return
+        return 1
     if p is None:
         print(tr("无法导出：程序尚未生成任何状态文件"))
-        return
+        return 1
     print(tr_msg(f"配置包已导出: {p}"))
     if missing:
         print(tr("缺少：") + "、".join(missing))
@@ -398,7 +407,9 @@ def cmd_import(args):
         if _mutex_busy(_nm):
             print(tr("守护模式运行中，无法导入配置——请先停止守护") if _nm == DAEMON_MUTEX_NAME
                   else tr("图形界面运行中，无法导入配置——请先关闭界面"))
-            return
+            return 1
+    if not _acquire_cli_guard("import"):
+        return 1  # 2026-12-19 D14-L4.1：探测后持有互斥，消除 TOCTOU
     from core import backup as _backup
     idir = _backup.import_export_dir()
     if not args:
@@ -407,7 +418,7 @@ def cmd_import(args):
                             if f.lower().endswith(".zip"))
         if not candidates:
             print(tr_msg(f"导入文件夹中没有配置包，请先将 .zip 配置包放入：\n{idir}"))
-            return
+            return 1
         print(tr("导入文件夹中的配置包："))
         for c in candidates:
             print(f"  {c}")
@@ -419,7 +430,7 @@ def cmd_import(args):
             pkg = args[0]
         else:
             print(tr("配置包不存在"))
-            return
+            return 1
     # 2026-12-15（D12-L5.1）：导入前展示跨版本/文件删除提示（CLI 无需交互确认，但必须可见）
     _mf, _merrs = _backup.validate_package(pkg)
     if _mf is not None and not _merrs:
@@ -429,7 +440,7 @@ def cmd_import(args):
     if not ok:
         # 错误串在 backup 内已翻译（显示层零残留由 [26] 扫描保证）
         print(err)
-        return
+        return 1
     print(tr("配置已导入，重启程序后生效"))
 
 def cmd_install_service(args):
@@ -449,9 +460,11 @@ def cmd_install_service(args):
     if ok:
         print(tr("✓ Scheduled Task 已安装 (系统启动时自动运行)"))
         winapi.report_event("MemWise", tr_msg("服务模式已安装 (Scheduled Task)"))
+        return 0
     else:
         _d = winapi.last_task_detail()
         print(tr("✗ 安装失败 (需管理员权限)") + (("：" + _d) if _d else ""))
+        return 1
 
 def cmd_profile(args):
     if not args: print(tr("用法: memwise profile <pid>")); return
@@ -545,7 +558,9 @@ def main():
             "reset":cmd_reset,"service":cmd_install_service}
     fn = cmds.get(cmd)
     if fn:
-        fn(args)
+        _rc = fn(args)  # 2026-12-19 D14-L1.1：业务失败用非零退出码
+        if isinstance(_rc, int) and _rc:
+            sys.exit(_rc)
     else:
         # 2026-12-10（D15-L1.1）：未知命令原先打印后仍以 0 退出，任务计划/外部脚本无法判失败
         print(tr_msg(f"未知命令: {cmd}"))

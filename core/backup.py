@@ -162,8 +162,8 @@ def _pack_bytes(name, p, redact_pii=True):
                 if redact_pii:
                     raise ExportBlocked("配置包中有文件无法安全隐去敏感信息（已中止导出）")
                 return raw.encode("utf-8")
-            if "update_proxy" in d:
-                d["update_proxy"] = ""      # 凭据不随包外流（导入端保留本机值）
+            if "update_proxy" in d and redact_pii:
+                d["update_proxy"] = ""      # 凭据不随共享包外流；本机 backup 保留（D7-L2.2）
             if redact_pii:
                 for _k in ("never", "game_processes"):
                     if isinstance(d.get(_k), list) and d[_k]:
@@ -231,8 +231,8 @@ def _unpack_bytes(name, data, local_proxy="", local_lists=None, local_prefs=None
             if isinstance(d, dict):
                 if isinstance(d.get("ws_caps"), dict):
                     d["ws_caps"] = _map_keys(d["ws_caps"], _path_expand)
-                if "update_proxy" in d:
-                    d["update_proxy"] = local_proxy   # 代理是机器私有配置：保留本机值
+                if "update_proxy" in d and local_proxy is not None:
+                    d["update_proxy"] = local_proxy   # 有本机 config 时保留本机值；本机无 config（恢复备份）时保留包内代理（D7-L2.2）
                 for _k in ("never", "game_processes"):
                     if d.get(_k) == [_REDACT_SENTINEL]:
                         d[_k] = list((local_lists or {}).get(_k) or [])
@@ -502,7 +502,7 @@ def _import_state_core(pkg_path, backup=True, base=None):
             bak = ""
     paths = _state_paths(base)
     # 导入保持本机代理地址（代理属于机器私有配置，不随包迁移）；同时还原路径令牌
-    _local_proxy = ""
+    _local_proxy = None  # D7-L2.2：None=本机无 config（恢复出厂后还原备份）→ 保留包内代理
     _local_lists = {}
     _local_prefs = {}
     _local_prefs_default = {'update_check': False, 'language': 'zh_CN'}  # 2026-12-19 D12-L4.1：本机无该偏好时包内值以默认值覆盖
@@ -552,7 +552,7 @@ def _import_state_core(pkg_path, backup=True, base=None):
                 with open(journal, "w", encoding="utf-8") as f:
                     json.dump({"backup": bak, "ts": time.time()}, f)
             except Exception:
-                pass
+                raise RuntimeError("journal_write_failed")  # 2026-12-19 D14-L4.3：无 journal 不得继续落位
         for name, tmp in temps.items():
             os.replace(tmp, paths[name])
         if not partial:

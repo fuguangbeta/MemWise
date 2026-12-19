@@ -599,6 +599,8 @@ class PareLearner:
         self.last_prune_dropped = int(drop)
         return int(drop)
     def save(self, path):
+        if getattr(self, "_readonly_high", False):
+            return False  # D3-L5.1：高版本学习状态只读，不覆盖
         with _SAVE_LOCK:
             try:
                 now = time.time()
@@ -667,6 +669,7 @@ class PareLearner:
                 _event_log("学习状态版本(v%d)高于当前支持(v%d)，已忽略加载" % (_ver, STATE_VERSION))
             except Exception:
                 pass
+            learner._readonly_high = True  # D3-L5.1：高版本状态只读，本次运行不覆盖
             return learner
         if isinstance(_ver, int) and _ver < STATE_VERSION:
             try:

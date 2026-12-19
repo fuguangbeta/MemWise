@@ -3740,7 +3740,7 @@ _used54 = {sub.attr for n in _ast54.walk(_t54tree) if isinstance(n, _ast54.Funct
 # 用替身 exe + 打桩 sys.executable（绝不指向真实解释器——曾把系统 python.exe 搬走），
 # 验证"替换失败必须回滚"这条真实路径，而不是只做字符串断言。
 import tempfile as _tf54b, shutil as _sh54b, hashlib as _hb54b
-_rt54 = _tf54b.mkdtemp(prefix="mw_upd54rt_")
+_rt54 = _tf54b.mkdtemp(prefix="mw_upd54rt_", dir=os.path.expanduser("~"))  # D7-L1.1：目标不得位于临时目录
 class _P54:
     returncode = 2
     def poll(self): return 2      # 立即"退出" ⇒ 走回滚分支
@@ -6890,6 +6890,38 @@ finally:
     _shB1.rmtree(_tB2, ignore_errors=True)
 _gB2 = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "memwise_gui.py"), encoding="utf-8").read()
 check("D8-L1.2 悬停派生样式复制 layout（不再被 TclError 吞掉）", "st.layout(name, _lay)" in _gB2 and "D8-L1.2" in _gB2)
+
+# ── B3b（2026-12-19）：高版只读 / 备份代理 / 临时目录拒绝 ──
+import core.learner as _lrnB3
+_tB3 = tempfile.mkdtemp()
+try:
+    _hpB3 = os.path.join(_tB3, "state.json")
+    open(_hpB3, "w", encoding="utf-8").write(json.dumps({"version": 9999, "profiles": {}}))
+    _beforeB3 = open(_hpB3, "rb").read()
+    _hlB3 = _lrnB3.PareLearner.load(_hpB3)
+    _okwB3 = _hlB3.save(_hpB3)
+    check("D3-L5.1 高版本学习状态只读，不覆盖文件", _okwB3 is False and open(_hpB3, "rb").read() == _beforeB3)
+finally:
+    _shB1.rmtree(_tB3, ignore_errors=True)
+_tB3b = tempfile.mkdtemp()
+try:
+    _cfgpB3 = os.path.join(_tB3b, "config.yaml")
+    open(_cfgpB3, "w", encoding="utf-8").write("update_proxy: http://127.0.0.1:8888\n")
+    _bkpbB3 = _bB2._pack_bytes("config.yaml", _cfgpB3, redact_pii=False)
+    _expbB3 = _bB2._pack_bytes("config.yaml", _cfgpB3, redact_pii=True)
+    _unpbB3 = _bB2._unpack_bytes("config.yaml", _bkpbB3, local_proxy=None, local_lists={}, local_prefs={})
+    check("D7-L2.2 本机备份保留代理、共享导出清空、无本机配置恢复备份保留代理", b"127.0.0.1:8888" in _bkpbB3 and b"127.0.0.1:8888" not in _expbB3 and b"127.0.0.1:8888" in _unpbB3)
+finally:
+    _shB1.rmtree(_tB3b, ignore_errors=True)
+import memwise_gui as _gB3
+_tB3c = tempfile.mkdtemp()
+try:
+    _tpB3 = os.path.join(_tB3c, "MemWise.exe")
+    _shB1.copy2(sys.executable, _tpB3)
+    _okvB3, _whyvB3 = _gB3._validate_update_target(_tpB3, "999999")
+    check("D7-L1.1 临时目录同名 PE 被拒绝（降级路径防伪）", _okvB3 is False and _whyvB3 == "target_temp", str((_okvB3, _whyvB3)))
+finally:
+    _shB1.rmtree(_tB3c, ignore_errors=True)
 
 cnt = len(re.findall(r'^\s*check\(', open(__file__, encoding='utf-8').read(), re.MULTILINE))
 print(f"\n{'='*40}")
