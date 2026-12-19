@@ -428,7 +428,9 @@ class PareCleaner:
                     return False, "用户黑名单"
                 if pid == os.getpid() or pid in getattr(self.judger, "_self_pids", set()):
                     return False, "程序自身"
-            if (getattr(self.judger, "_protect_input", False) or self.judger.aggressiveness < 0.35) and winapi.get_foreground_pid() == pid:
+            if ((getattr(self.judger, "_protect_input", False) or self.judger.aggressiveness < 0.35)
+                    and (winapi.get_foreground_pid() == pid
+                         or pid in getattr(self.judger, "_fg_protect_pids", set()))):
                 return False, "执行前转前台"
             if self.game_mode and pid in self.judger._game_pid_set:
                 return False, "执行前游戏启动"
@@ -587,6 +589,26 @@ class PareCleaner:
         self._game_tree_mem = new_mem
         return result
 
+    def _build_fg_protect_set(self, snaps):
+        """2026-12-19：前台保护扩为前台进程树（前台 PID ∪ 同程序名实例 ∪ 其全部子进程）。
+        仅保护当前前台应用的树/同程序实例；其他后台照常走 full 的精准清理。"""
+        direct = set(); names = set(); children = {}
+        for sn in snaps:
+            children.setdefault(getattr(sn, "parent", 0), set()).add(sn.pid)
+            if getattr(sn, "fg", False):
+                direct.add(sn.pid); names.add(sn.name.lower())
+        res = set(direct)
+        for sn in snaps:
+            if sn.name.lower() in names:
+                res.add(sn.pid)
+        stack = list(res)
+        while stack:
+            p = stack.pop()
+            for c in children.get(p, ()):
+                if c not in res:
+                    res.add(c); stack.append(c)
+        return res
+
     def _is_user_game_running(self, snaps):
         """检测游戏运行——仅用户自定义名单匹配（2026-08-11：全屏窗口不再独立触发，
         视频/远程桌面等全屏误判会误启游戏模式；用户配置什么就识别什么）"""
@@ -706,6 +728,7 @@ class PareCleaner:
         self._cycle_reasons = {}
         self.judger.update_activity(snaps)
         self.judger.update_anchors(snaps)
+        self.judger._fg_protect_pids = self._build_fg_protect_set(snaps)
         self.sync_game_mode(snaps, getattr(self, "_last_mode", None) or "normal")
 
     def sync_game_mode(self, snaps, mode=None):
@@ -871,9 +894,11 @@ class PareCleaner:
         never = self.judger.cfg.get("never", []) or []
         game_pids = getattr(self.judger, "_game_pid_set", set()) or set()
         _mode = getattr(self.judger, "_mode_guard", "normal")
-        _is_full = (_mode == "full")
-        # full 不设 EcoQoS；切到 full 时把历史 EcoQoS 撤销（K32 可撤；Nt 一次性机器无害）。
-        if _is_full:
+        _actual = getattr(self, "_mode_actual", None) or ("full" if _mode == "full" else "normal")
+        _is_full = (_actual == "full")
+        _is_extreme = (_actual == "extreme")
+        # 2026-12-19 用户批准：full 也恢复 EcoQoS（只对合格后台进程）；extreme 仍撤销（6.0.084 原裁决保留）
+        if _is_extreme:
             for _pid in list(self._low_pri_pids):
                 try:
                     winapi.set_eco_qos(_pid, False)
@@ -886,20 +911,20 @@ class PareCleaner:
             if pid in game_pids:
                 self._restore_priority(pid)
                 continue
-            if getattr(s, "fg", False):
+            if getattr(s, "fg", False) or pid in getattr(self.judger, "_fg_protect_pids", set()):
                 self._restore_priority(pid)
                 continue
             if is_protected_system(name) or name in never or _is_self_process(s) or name in _all_games:
                 self._restore_priority(pid)
                 continue
             theta = learner.thompson_score(name)
-            _mp_thr = 0.3 if _is_full else 0.5
-            _mp_ws = MP_WS_FULL if _is_full else MP_WS_NORMAL
+            _mp_thr = 0.3 if _mode == "full" else 0.5
+            _mp_ws = MP_WS_FULL if _mode == "full" else MP_WS_NORMAL
             _qual = (theta >= _mp_thr and s.ws >= _mp_ws)
             if not _qual:
                 self._restore_priority(pid)
                 continue
-            if not _is_full and pid not in self._low_pri_pids:
+            if not _is_extreme and pid not in self._low_pri_pids:
                 if winapi.set_eco_qos(pid, True):
                     self._low_pri_pids.add(pid)
             if pid not in self._mem_pri_set:
@@ -1062,6 +1087,7 @@ class PareCleaner:
             return
         # 复用滑动窗口分批提交（在途限制 + 总预算），防一次性 submit 堆积拖垮池
         _cands = self._l3_collect(snaps, learner, _l3_growth_floor)
+        self._last_l3_pids = {getattr(sg, "pid", None) for sg in _cands} - {None}
         if _cands:
             self._l3_submit(_cands, learner, deadline)
 
@@ -1097,7 +1123,8 @@ class PareCleaner:
             if self.judger.ws_cap_blocked(getattr(s, "path", None)):
                 continue
             # 前台进程低压力不碰（与 can_trim 同规则——Layer2 有前台保护，深度聚合不得缺失）
-            if getattr(s, 'fg', False) and (getattr(self.judger, '_protect_input', False) or getattr(self.judger, 'aggressiveness', 0.0) < 0.35):
+            if ((getattr(s, 'fg', False) or s.pid in getattr(self.judger, "_fg_protect_pids", set()))
+                    and (getattr(self.judger, '_protect_input', False) or getattr(self.judger, 'aggressiveness', 0.0) < 0.35)):
                 continue
             # 深度聚合同样要求连续空闲确认（D 方案：与 Layer2 同口径按 PID 键，防深清活跃程序；
             # 确认轮数按模式梯度：normal 2 轮 / deep 1 轮 / full 跳过（2026-08-14 梯度修复）；
@@ -1195,12 +1222,92 @@ class PareCleaner:
                 except Exception:
                     pass
 
+    def _full_bg_sweep(self, snaps, learner, pipeline_ctx):
+        """2026-12-19 用户批准：full 的『后台冷页定向 sweep』。
+        补回 D4-L1.3 取消全局 EWS 的覆盖缺口，但不碰前台进程树；只选 CPU/IO 低于门、已过 1 轮
+        低活动确认、非保护/非游戏/非自/非硬上限，且本轮 L2/L3 尚未清过的后台进程；
+        按 WS 降序，单窗预算 ≤1.5GB / ≤250ms；直接 EWS 并记 freed。"""
+        try:
+            if getattr(self, "_manual_run", False):
+                return
+            if getattr(self.judger, "_mode_guard", "normal") != "full":
+                return
+            if getattr(self, "_mode_actual", "") != "full" or getattr(self.judger, "_protect_input", False) is not True:
+                return
+            never = self.judger.cfg.get("never", []) or []
+            game_pids = getattr(self.judger, "_game_pid_set", set()) if self.game_mode else set()
+            fg_set = getattr(self.judger, "_fg_protect_pids", set()) or set()
+            done = set(pipeline_ctx.get("layer2_trimmed") or ()) | set(getattr(self, "_last_l3_pids", set()) or ())
+            try:
+                cpu_gate = float(self.judger._gate("cpu_gate", 8.0))
+            except Exception:
+                cpu_gate = 8.0
+            cands = []
+            for sn in snaps:
+                pid = sn.pid
+                if pid == os.getpid() or _is_self_process(sn):
+                    continue
+                if pid in done or pid in game_pids or pid in fg_set or getattr(sn, "fg", False):
+                    continue
+                nl = sn.name.lower()
+                if is_protected_system(nl) or nl in never:
+                    continue
+                if self.judger.ws_cap_blocked(getattr(sn, "path", None)):
+                    continue
+                if (getattr(sn, "ws", 0) or 0) < (1 << 20):
+                    continue
+                try:
+                    if (getattr(sn, "cpu", 0.0) or 0.0) >= cpu_gate:
+                        continue
+                except Exception:
+                    continue
+                try:
+                    if self.judger._io_active(pid):
+                        continue
+                except Exception:
+                    continue
+                _la = self.judger._low_activity.get(pid)
+                if _la is None or _la[0] < 1:
+                    continue
+                cands.append(sn)
+            cands.sort(key=lambda x: x.ws, reverse=True)
+            picked = []; acc = 0
+            for sn in cands:
+                if len(picked) >= 64:
+                    break
+                if picked and acc + int(sn.ws) > (1536 << 20):
+                    break
+                picked.append(sn); acc += int(sn.ws)
+            self._stats_inc("full_sweep_cand", len(cands))
+            t0 = time.perf_counter(); hits = 0; freed = 0; tried = 0
+            for sn in picked:
+                if time.perf_counter() - t0 > 0.25:
+                    break
+                try:
+                    _pre = winapi.get_process_memory(sn.pid)
+                    if _pre and winapi.empty_ws(sn.pid):
+                        _post = winapi.get_process_memory(sn.pid)
+                        _f = max(0, int((_pre or {}).get("ws", 0) or 0) - int((_post or {}).get("ws", 0) or 0)) if _post else 0
+                        tried += 1
+                        if _f:
+                            self._stats_inc("freed_bytes", _f)
+                            freed += _f; hits += 1
+                            self._cycle_any_trim = True
+                except Exception:
+                    pass
+            self._stats_inc("full_sweep_hits", hits)
+            self._stats_inc("full_sweep_bytes", freed)
+            self._stats_inc("full_sweep_tried", tried)
+        except Exception:
+            pass
+
     def _run_process_locked(self, snaps, learner, mode="normal", operations=None, aggressiveness=None,
                             allow_layer3=True, deadline=None, internal_gap=False, set_mode=True):
         self._trim_partial = False
         self._last_partial_drop = 0
         self._cycle_reasons = {}
         _mode = mode if mode in CLEAN_MODES else "normal"
+        self._mode_actual = _mode
         self.judger._mode_guard = _guard_for_mode(_mode)
         try:
             from .modes import get_policy as _gp
@@ -1219,6 +1326,7 @@ class PareCleaner:
         run_ws = ops_filter is None or "ws" in ops_filter
         self._fast_track = {}
         self._last_layer2_results = []
+        self._last_l3_pids = set()
         _freed0 = int(self.stats.get("freed_bytes", 0) or 0)
         pipeline_ctx = {"layer2_trimmed": set()}
         def _mk_result(l2, probe):
@@ -1273,6 +1381,8 @@ class PareCleaner:
         elif mode in ("full", "extreme"):
             if allow_layer3:
                 self._layer3_deep(snaps, learner, ops_filter, deadline=deadline)
+            if mode == "full" and run_ws and allow_layer3 and not internal_gap:
+                self._full_bg_sweep(snaps, learner, pipeline_ctx)
             # 回弹二轮：只做进程；与旧 full 同守卫（不依赖 L2 过滤时序）
             if pipeline_ctx["layer2_trimmed"]:
                 _rb_hits = 0
@@ -1288,7 +1398,8 @@ class PareCleaner:
                         continue
                     if self.judger.ws_cap_blocked(getattr(s, "path", None)):
                         continue
-                    if getattr(s, "fg", False) and _agg < 0.35:
+                    if ((getattr(s, "fg", False) or s.pid in getattr(self.judger, "_fg_protect_pids", set()))
+                            and (getattr(self.judger, "_protect_input", False) or _agg < 0.35)):
                         continue
                     if s.pid in pipeline_ctx["layer2_trimmed"] and s.ws >= (10 << 20):
                         if not self.judger.execution_allowed(

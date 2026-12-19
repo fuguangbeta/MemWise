@@ -1,6 +1,6 @@
 # 附录 · *Appendices*
 
-> 适用版本：**6.0.134**（6.0 系列累计 134 条；当前本地构建 6.0.134.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.137**（6.0 系列累计 137 条；当前本地构建 6.0.137.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 本文件是 README 的技术附录，四个部分各自独立；从 README 里的链接可以直接跳到对应小节。
 
@@ -20,7 +20,7 @@ This file holds the technical appendices for the README. Each part stands alone,
 - **窗口起点**：读取当前模式与操作、抓取快照、同步游戏状态并检查紧急条件；提交进程主轮；提交 IO lane（volume→filecache，已授权且非游戏）；提交 Combine lane（仅 full/extreme、非游戏且通过节流）。主轮完成后立即提交基础覆盖。
 - **进程主轮（process lane）**：L2 判定/试探/清理 → L3 深度聚合（normal 按 `layer3_agg_gate` 与压力触发；deep、full、extreme 每轮执行；`ws` 未授权时进程域零动作，extreme 恒授权）→ full/extreme 回弹二轮（最多 40 个候选）。只做进程，不做系统操作。
 - **基础覆盖（main 后）**：normal/deep 在 Memory lane 依次执行 self→modified→standby（全量失败回退低优先）→registry；full/extreme 先在 Memory lane 执行 self→registry，再在 reclaim lane 执行 modified→standby（失败回退低优先）。游戏模式下只做 self→低优先待机页→registry。self 属系统操作：至少授权 modified/standby/volume/filecache/registry 之一才执行（extreme 恒执行）；仅授权 ws 时跳过 self。
-- **目标事务（主轮与基础均无挂起后，由 1 秒控制器单飞提交）**：full/extreme 在 reclaim lane 执行 global（`ws` 与 `modified` 同时授权）→失败回退壳层→modified→standby；normal/deep 在 memory lane 执行 modified→standby，deep 可在 modified 前逐进程清壳层（`ws` 与 `modified` 同时授权、距上次壳层完成 ≥5 秒、保护前台、跳过 dwm）。normal/deep 不执行 global。提交时置 target 在途标记、回调结束后清除；完成后记录完成时点并计算冷却与低产退避；报告前静默期、游戏、手动优化与鼠标拖拽期间不提交。
+- **目标事务（主轮与基础均无挂起后，由 1 秒控制器单飞提交）**：extreme 在 reclaim lane 执行 global（`ws` 与 `modified` 同时授权）→失败回退壳层→modified→standby；full 在 memory lane 可先逐进程清壳层（保护前台、跳过 dwm、间隔 2 秒）→modified→standby；normal/deep 在 memory lane 执行 modified→standby，deep 可逐进程清壳层（间隔 5 秒、保护前台、跳过 dwm）。normal/deep/full 不执行 global。提交时置 target 在途标记、回调结束后清除；完成后记录完成时点并计算冷却与低产退避；报告前静默期、游戏、手动优化与鼠标拖拽期间不提交。
 - **辅助 lane**：IO（volume→filecache）与 Combine 不持 Memory Gate、不计入 `cycle_freed`；Combine 仅 full/extreme（full 遵守 `combine_enabled`，extreme 强制），按模式最小间隔与无收益/慢调用退避；二者记录进入 O 行，并通过可用内存变化反映在 `netMB`。
 - **紧急清理**：见「游戏与紧急」。
 - **手动优化**：见「手动优化」。
@@ -119,12 +119,12 @@ The statistics cycle length is always the configured value (60 s by default; T1/
 
 ### 内存优先级
 
-- 每轮进程清理（L2）为符合条件且不在前台或保护名单中的进程设置内存提示：normal/deep 设置 `MemoryPriority=1`（VERY_LOW）并附加 EcoQoS；full/extreme 只设 `MemoryPriority=1`，同时撤销此前施加的 EcoQoS。条件：θ ≥ 0.3（full/extreme）或 0.5（normal/deep），且工作集 ≥ 50MB（full/extreme）或 100MB（normal/deep；均按内存规模缩放）。
+- 每轮进程清理（L2）为符合条件且不在前台或保护名单中的进程设置内存提示：normal/deep/full 设置 `MemoryPriority=1`（VERY_LOW）并附加 EcoQoS；extreme 只设 `MemoryPriority=1`，同时撤销此前施加的 EcoQoS。条件：θ ≥ 0.3（full/extreme）或 0.5（normal/deep），且工作集 ≥ 50MB（full/extreme）或 100MB（normal/deep；均按内存规模缩放）。
 - 设置前读取当前 MemoryPriority 原值；条件不再满足、进入游戏/前台或纳入保护名单时恢复读取到的原值（通常 5=NORMAL）；进程退出时只清簿记。`set_memory_priority` 只接受 1..5（1=VERY_LOW … 5=NORMAL），0 与 6 会被拒绝；设置后回读校验，失败不写缓存。K32 官方通道优先，失败回退 Nt 类 42（保留一次性语义）。
 
 ### Memory priority
 
-- Each L2 process round sets memory hints for qualifying processes that are neither foreground nor protected: normal/deep set `MemoryPriority=1` (VERY_LOW) and add EcoQoS; full/extreme set `MemoryPriority=1` only and clear any EcoQoS previously applied. Qualification: θ ≥ 0.3 (full/extreme) or 0.5 (normal/deep), and working set ≥ 50MB (full/extreme) or 100MB (normal/deep; both scaled by machine memory).
+- Each L2 process round sets memory hints for qualifying processes that are neither foreground nor protected: normal/deep/full set `MemoryPriority=1` (VERY_LOW) and add EcoQoS; extreme sets `MemoryPriority=1` only and clears any EcoQoS previously applied. Qualification: θ ≥ 0.3 (full/extreme) or 0.5 (normal/deep), and working set ≥ 50MB (full/extreme) or 100MB (normal/deep; both scaled by machine memory).
 - The current MemoryPriority is read before lowering; the original value (normally 5=NORMAL) is restored when the condition no longer holds, on entering a game or the foreground, or on entering a protection list; exited PIDs are dropped from bookkeeping. `set_memory_priority` accepts only 1..5 (1=VERY_LOW … 5=NORMAL) and rejects 0 and 6; it verifies the value by reading it back and does not cache a failure. The K32 channel is preferred, falling back to Nt class 42 (keeping its one-shot semantics).
 
 ### 日志字段

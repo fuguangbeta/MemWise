@@ -141,6 +141,7 @@ class PareJudger:
         #    "效率类"守卫（锚点/回弹）模式无关——极限≠白忙 ──
         self._mode_guard = "normal"
         self._protect_input = True  # 2026-12-19（D4-L1.3）：full 恢复保护前台；仅 extreme False（cleaner 按策略同步）
+        self._fg_protect_pids = set()  # 2026-12-19：前台进程树（含同程序实例/子进程）保护集
         # ── 并发锁（2026-08-14 审查）：trim 池线程（check_feedback 的 pf_delta_total 累加、
         #    can_trim 的 suppress_cnt 自增）与守护主线程（update_activity 重置）并发——
         #    无锁 += 会因 read-modify-write 交错丢更新（EFIS 诊断输入失真）──
@@ -331,7 +332,7 @@ class PareJudger:
         if self.ws_cap_blocked(getattr(snap, "path", None)):
             return False, "已设硬上限"
 
-        is_fg = getattr(snap, "fg", False)
+        is_fg = getattr(snap, "fg", False) or snap.pid in getattr(self, "_fg_protect_pids", set())
 
         fg_gate = 0.35  # 前台非游戏程序保持保护（游戏全屏时前台即游戏，已被 PID 保护）
         # 2026-11-11：预览口径必须与实际执行同源。full 的执行语义是 agg 强制 ≥0.8
@@ -552,7 +553,7 @@ class PareJudger:
         if (getattr(snap, "ws", 0) or 0) < MIN_WS_BYTES:
             return False
         # 前台进程不 probe，避免干扰
-        if getattr(snap, "fg", False):return False
+        if getattr(snap, "fg", False) or snap.pid in getattr(self, "_fg_protect_pids", set()):return False
         # θ 过低且有足够样本时暂时跳过探测，但冷却后重新评估
         theta = self.learner.thompson_score(name)
         profile = self.learner.get_profile(name)
