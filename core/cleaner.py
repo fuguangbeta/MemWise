@@ -660,14 +660,20 @@ class PareCleaner:
 
     # 每 tick 最多清理的进程数，防止串行 sleep 堆积超时
     def _trim_interval(self, learner, name, mem_pct):
+        _sc = 1.0
+        try:
+            from .adaptive import ADAPT
+            _sc = float(ADAPT.cooldown_mul(getattr(self, "_mode_actual", "normal")))
+        except Exception:
+            _sc = 1.0
         p = learner.get_profile(name)
         if not p or not hasattr(p, 'kalman') or p.kalman.x_freed <= 0:
-            return 0.3
+            return 0.3 * _sc
         target = 0.1 * p.kalman.x_freed
         rate = max(getattr(p, 'refill_ewma', 0), 10 << 10)
         base = min(target / rate, 2.0)
         pressure = 1.0 - 0.3 * (mem_pct / 100.0)
-        return max(0.3, base * pressure)
+        return max(0.3 * _sc, min(base * pressure, 2.0 * _sc))
 
     def _composite_features(self, s, learner):
         """AD-3：归一后的 5 特征（theta, 预期释放, WS, 回填, 预期 PF 代价），[0..1]。"""

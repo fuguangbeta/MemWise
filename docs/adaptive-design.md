@@ -2,7 +2,7 @@
 
 > 2026-12-21 建立。记录「哪些写死的值该改成自适应、按什么证据设计、怎么落地、怎么验收」。
 > 用法：**一次只设计并实施一项（一个杠杆）** → 完成后把状态改为「已实施 + 版本」。未列证据的项保持「待证据」，不靠感觉动。
-> 当前进度：**AD-1（6.0.167）…AD-4（6.0.170）已实施**；其余见下表。
+> 当前进度：**AD-1（6.0.167）…AD-5（6.0.171）已实施**；其余见下表。
 
 ## 0. 原则
 
@@ -38,7 +38,7 @@
 | AD-2 | `modes.effective_target` / `MODE_POLICIES.target` | 50/40/30/20 硬常数 | 30% 不可达（6.0.159：已用 7.65G vs 30%=5.07G；6.0.165 最佳无感 40.6）；over 恒 100% | 动态目标 = 好窗 best + 0.5，夹 [base, 1.5×base]（`TARGET_DYNAMIC`） | **已实施 6.0.168** |
 | AD-3 | `cleaner._composite_score_v2` 的 3 个手拼权重 | ws .2 / regrowth .2 / cost −.15（θ/xfreed 已由 EFIS kw 调） | 手拼无验证；6.0.165 sweep 27.8 候选中试 20.8（时间预算耗尽 → 排序决定谁被清） | 在线 LMS：reward=min(1,freed/scale)，w+=η·err·φ；clamp 基线 ±50% | **已实施 6.0.169** |
 | AD-4 | `pressure.LOW_YIELD_*` 低产线 | 64MB / FULL 16MB（硬） | 6.0.165 tx 5.9→64MB/window ≈10.8MB/事务；low 4.9/窗、cd 12.6 → 多被判低产 | 按该模式近期 target 释放 EWMA 的一半（≥5 样本；夹 1MB..原固定值） | **已实施 6.0.170** |
-| AD-5 | `cleaner._trim_interval` | 0.3s 下限、2.0s 上限、0.1×x_freed | 用 refill_ewma 但上下限固定 | 上下限随 i | 待设计 |
+| AD-5 | `cleaner._trim_interval` 上下限 | 0.3s / 2.0s 硬限 | 公式已用 refill_ewma/x_freed，仅边界未自适应 | 上下限 × ADAPT.cooldown_mul(mode)（i=.5→×1 原值；i=1→×0.6） | **已实施 6.0.171** |
 | AD-6 | fast-track 门槛 | 500/350/200 KB/s、300MB | 无直接验证 | 实测回填 vs 预测 | 待证据 |
 | AD-7 | sweep 准入 | CPU 8% / IO 4MB/s / WS 1MB / low_activity 1 轮 | 6.0.165 block：cpu0 io0 act0 → 本地未咬合 | 本机分位数替换绝对门 | 待证据 |
 | AD-8 | sweep 容量 | 64 个 / 2GB | cand 27.8、tried 20.8 → 未咬合 | 暂缓 | 待证据 |
@@ -207,13 +207,20 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 
 - 不动冷却上限/倍率、over 规则、cwnd 之类。
 
-## 7. 每项设计的模板（AD-5 起照此写）
+## 7. AD-5 trim 间隔上下限随强度（6.0.171，已实施）
+
+- 问题：_trim_interval 用 refill_ewma/x_freed 算间隔，但上下限 0.3s / 2.0s 是硬数；强度 i 不参与。
+- 设计：边界乘 ADAPT.cooldown_mul(mode)（与冷却同源，i=.5→1.0 旧值不变；i=1→0.6；i=.1→1.32）：
+  `lo=0.3×mul`，`hi=2.0×mul`；中间公式不变。无画像早退 0.3 也乘 mul。
+- 验收：i=.5→0.3s；i=1→0.18s；回归 1253。
+
+## 8. 每项设计的模板（AD-6 起照此写）
 
 ```text
 ### 问题 → 证据（版本/窗数/字段）→ 设计（公式/数据源）→ 全局消费方 → 验收 → 回退 → 不做
 ```
 
-## 8. 后续记录
+## 9. 后续记录
 
 - 2026-12-21 6.0.167：AD-1 实施。`core/pfcost.py` 新增；`judger.check_feedback` 使用 expected/allowed；
   `_trim_record` 传 name；`ProcScoreBoard.record(base_pf=)`，`_score` 用 excess_pf；`check_feedback` 仍带旧公式 except 回落。回归 +2 → 1247。
@@ -223,3 +230,5 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 - 2026-12-21 6.0.169：AD-3 实施。core/scoreweights.py；_composite_features；_composite_score_v2 读 SCOREW；_trim_record update；D 行 sw=。回归 1251（+2）。
 
 - 2026-12-21 6.0.170：AD-4 实施。pressure.TargetController: low_yield_bytes()（_gain_ewma α.25，_gain_n≥5，0.5×ewma 夹 1MB..base）；note_target_result 用它。回归 1252（+1）。
+
+- 2026-12-21 6.0.171：AD-5 实施。 _trim_interval 上下限 × ADAPT.cooldown_mul(mode)。回归 1253（+1）。

@@ -7243,6 +7243,18 @@ _t4b = _p4.low_yield_bytes("full")
 _ew4 = _p4._gain_ewma["full"]
 check("AD-4 低产线：<5 样本→原 16MB；6 次 20MB 后→min(16MB, 0.5×EWMA)", _t4a == _LY4 and _t4b < _LY4 and abs(_t4b - _ew4*0.5) < 1)
 
+# 6.0.171 AD-5 自适应 trim 间隔上下限
+from core.adaptive import ADAPT as _AD5
+class _NDL5:
+    def get_profile(self, n): return None
+_ac5=PareCleaner(_jF3); _ac5._mode_actual="full"
+_old_i5=_AD5._st["full"]["i"]
+_AD5._st["full"]["i"]=0.5; _s5a=_ac5._trim_interval(_NDL5(), "x", 50)
+_AD5._st["full"]["i"]=1.0; _s5b=_ac5._trim_interval(_NDL5(), "x", 50)
+_AD5._st["full"]["i"]=_old_i5
+check("AD-5 trim 间隔随强度：i=.5 → .3s；i=1 → .3×.6=.18s", abs(_s5a-0.3)<1e-6 and abs(_s5b-0.18)<1e-6, "%r %r"%(_s5a,_s5b))
+_ac5.shutdown()
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:
