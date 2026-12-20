@@ -1382,8 +1382,8 @@ class PareCleaner:
             if self.judger.ws_cap_blocked(getattr(snap, "path", None)):
                 _sk("usercap"); return
             wsa = int(ws_after or 0); wsb = int(ws_before or 0)
-            if wsa <= 0 or wsa >= wsb:
-                _sk("ws0" if wsa <= 0 else "nowin"); return
+            if wsa < 0 or wsa >= wsb:
+                _sk("nowin"); return
             cap = max(int(pol["floor"]), int(wsa * float(pol["ratio"])))
             if cap >= wsb:
                 _sk("capge"); return
