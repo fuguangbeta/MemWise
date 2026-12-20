@@ -6711,6 +6711,20 @@ class MemWiseGUI:
                 self._flush_startup_logs()
             except Exception:
                 pass
+        try:
+            def _lat_hb():
+                try:
+                    from core import latency as _lat
+                    _lat.heartbeat(0.05)
+                except Exception:
+                    pass
+                try:
+                    self.root.after(50, _lat_hb)
+                except Exception:
+                    pass
+            self.root.after(50, _lat_hb)
+        except Exception:
+            pass
         self.root.mainloop()
 
 if __name__ == "__main__":
