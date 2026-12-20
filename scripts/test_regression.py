@@ -7099,6 +7099,38 @@ check("PF5 优先级失败 PID 冷却：同 PID 不每轮重试，冷却到期�
 _dsrc151=open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core", "engine.py"), encoding="utf-8").read()
 check("D 行目标被挡原因 tb（6.0.151）", "tb=%s" in _dsrc151 and "_tgt_note_block" in _dsrc151 and "_tgt_block" in _dsrc151)
 
+# 6.0.153 WS-FREEZE 四模式表 + 自动冻结/解冻行为
+from core.modes import WS_FREEZE_POLICIES, get_ws_freeze_policy
+_zw=WS_FREEZE_POLICIES
+check("WS-FREEZE 四模式表：normal 关；deep/full/extreme ratio/floor/配额/PF 上限齐全",
+      _zw["normal"] is None and all(k in _zw[m] for m in ("deep","full","extreme") for k in ("ratio","floor","per_window","pf_max"))
+      and (_zw["deep"]["ratio"],_zw["full"]["ratio"],_zw["extreme"]["ratio"])==(1.5,1.25,1.1)
+      and (_zw["deep"]["floor"],_zw["full"]["floor"],_zw["extreme"]["floor"])==(64<<20,64<<20,32<<20)
+      and (_zw["deep"]["per_window"],_zw["full"]["per_window"],_zw["extreme"]["per_window"])==(4,12,24))
+_lrF3=PareLearner(); _lrF3.thompson_score=lambda n:0.9
+_jF3=PareJudger(_lrF3, {"never": [], "efis_params": {}}); _cF3=PareCleaner(_jF3)
+import core.winapi as _wF3
+_of3=(_wF3.set_ws_cap,_wF3.clear_ws_cap,_wF3.get_process_memory)
+try:
+    _cF3._mode_actual="full"; _cF3._in_internal_gap=False; _cF3._manual_run=False
+    _jF3._fg_protect_pids=set(); _jF3._auto_frozen_pids=set(); _jF3._game_pid_set=set(); _cF3.game_mode=False
+    _jF3._mode_guard="full"; _jF3._protect_input=True
+    _callsF3=[]
+    _wF3.set_ws_cap=lambda pid,cap,minb=0: (_callsF3.append(("set",pid,cap,minb)),(True,"",1<<40))[1]
+    _wF3.clear_ws_cap=lambda pid,orig: (_callsF3.append(("clear",pid,orig)),(True,""))[1]
+    _wF3.get_process_memory=lambda pid: {"ws": 200<<20, "pf": 10}
+    _sF3=_PFs(902,"freezeme.exe",ws=300<<20); _sF3.path=r"d:\freezeme.exe"
+    _cF3._auto_freeze_try(_sF3, 300<<20, 160<<20)
+    _setF3=[c for c in _callsF3 if c[0]=="set"]
+    _okF3_set = len(_setF3)==1 and _setF3[0][1]==902 and _setF3[0][2]==200<<20 and 902 in _jF3._auto_frozen_pids
+    _okF3_gate = _jF3.can_trim(_sF3)[1]=="已自动冻结"
+    _sF3.fg=True; _cF3._auto_freeze_tick([_sF3])
+    _okF3_rel = any(c[0]=="clear" and c[1]==902 for c in _callsF3) and 902 not in _jF3._auto_frozen_pids
+finally:
+    _wF3.set_ws_cap,_wF3.clear_ws_cap,_wF3.get_process_memory=_of3
+check("WS-FREEZE 行为：EWS 后 cap=ws_after×ratio（160→200MB），冻结进入闸门，转前台即解冻", _okF3_set and _okF3_gate and _okF3_rel, "%r %r %r" % (_okF3_set,_okF3_gate,_okF3_rel))
+_cF3.shutdown()
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:

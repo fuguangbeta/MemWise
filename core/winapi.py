@@ -1931,7 +1931,7 @@ SetProcessWorkingSetSizeEx.argtypes = [w.HANDLE, ctypes.c_size_t, ctypes.c_size_
 SetProcessWorkingSetSizeEx.restype = w.BOOL
 
 
-def set_ws_cap(pid, max_bytes):
+def set_ws_cap(pid, max_bytes, min_bytes=WS_CAP_MIN_BYTES):
     """对进程设置工作集硬上限（物理占用被强制钉在 max 之下）→ (ok, reason, orig_max)。
 
     硬上限 = QUOTA_LIMITS_HARDWS_MAX_ENABLE：进程触碰被换出页即硬缺页，管理器把
@@ -1947,8 +1947,9 @@ def set_ws_cap(pid, max_bytes):
         if not GetProcessWorkingSetSize(h, ctypes.byref(mn), ctypes.byref(mx)):
             return False, "查询工作集配额失败", 0
         cap = int(max_bytes)
-        if cap < WS_CAP_MIN_BYTES:
-            return False, "上限低于安全下限（256MB）", 0
+        _min = int(min_bytes)
+        if cap < _min:
+            return False, "上限低于安全下限（%dMB）" % (_min >> 20), 0
         if cap <= mn.value:
             return False, "上限不高于进程最低工作集配额", 0
         if SetProcessWorkingSetSizeEx(h, mn.value, cap, QUOTA_LIMITS_HARDWS_MAX_ENABLE):

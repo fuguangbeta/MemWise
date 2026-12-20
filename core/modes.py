@@ -38,3 +38,17 @@ def get_policy(mode):
 def effective_target(mode, efis_target=None):
     """模式目标唯一来源；efis_target 参数仅为旧调用方兼容，不再参与计算。"""
     return float(get_policy(mode).target)
+
+
+# 2026-12-20 6.0.153：WS-FREEZE（自动冷进程工作集硬上限）参数表——四模式单一来源。
+# None=关闭；ratio: cap=max(floor, ws_after*ratio)；per_window: 每窗最多新冻结 PID 数；pf_max: PF 增量阈值/60s
+WS_FREEZE_POLICIES = {
+    "normal": None,
+    "deep": {"ratio": 1.50, "floor": 64 << 20, "per_window": 4, "pf_max": 300},
+    "full": {"ratio": 1.25, "floor": 64 << 20, "per_window": 12, "pf_max": 300},
+    "extreme": {"ratio": 1.10, "floor": 32 << 20, "per_window": 24, "pf_max": 300},
+}
+
+
+def get_ws_freeze_policy(mode):
+    return WS_FREEZE_POLICIES.get(mode)

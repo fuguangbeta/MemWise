@@ -2488,7 +2488,7 @@ class MemWiseEngine:
             _tbd = getattr(self, "_tgt_block", {}) or {}
             _tb_s = ",".join("%s:%d" % (k, v) for k, v in sorted(_tbd.items(), key=lambda kv: -kv[1])[:6]) or "-"
             _pf_s = ",".join("%s:%d" % (k, v) for k, v in sorted(_pfb.items(), key=lambda kv: -kv[1])[:5]) or "-"
-            _d = "D|mode=%s|closed=%d|pending=%s|pct=%.1f|avail=%.2f|agg=%.2f|dur=%.0f|"                  "b=%.1f/%.1f/%.1f|over=%d/%d|target=%.0f|freed=%.0f|net=%.0f|src=%s|"                  "l2=%d|fail=%d|probe=%d/%d|rounds=%d|l3=%d|deepen=%d|rb=%d/%d|"                  "sweep=%d/%d/%d/%d/%.0f|block=%s|skip=%s|"                  "ops=%d,%d,%d,%d,%d|sys=%d/%d/%d|low=%d|cd=%.0f|theta=%.2f/%.2f|pf=%.0f|prio=%d/%d/%d|tx=%d/%.0f|priof=%s|tb=%s" % (
+            _d = "D|mode=%s|closed=%d|pending=%s|pct=%.1f|avail=%.2f|agg=%.2f|dur=%.0f|"                  "b=%.1f/%.1f/%.1f|over=%d/%d|target=%.0f|freed=%.0f|net=%.0f|src=%s|"                  "l2=%d|fail=%d|probe=%d/%d|rounds=%d|l3=%d|deepen=%d|rb=%d/%d|"                  "sweep=%d/%d/%d/%d/%.0f|block=%s|skip=%s|"                  "ops=%d,%d,%d,%d,%d|sys=%d/%d/%d|low=%d|cd=%.0f|theta=%.2f/%.2f|pf=%.0f|prio=%d/%d/%d|tx=%d/%.0f|priof=%s|tb=%s|frz=%d/%d/%d" % (
                 mode, 1 if closed else 0, pending_text or "-",
                 float(stats.get("mem_pct", 0)), float(stats.get("avail", 0)) / (1 << 30), float(stats.get("agg", 0)),
                 float(stats.get("cycle_duration", 0)), float(_t.get("avg", 0)), float(_t.get("min", 0)), float(_t.get("max", 0)),
@@ -2499,7 +2499,7 @@ class MemWiseEngine:
                 int(delta.get("deepen_cnt", 0)), int(delta.get("full_rebound_cand", 0)), int(delta.get("full_rebound_hits", 0)),
                 int(_sw.get("cand", 0)), int(_sw.get("picked", 0)), int(_sw.get("tried", 0)), int(_sw.get("hits", 0)),
                 float(_sw.get("freed", 0)) / (1 << 20),
-                "fg%d,cpu%d,io%d,act%d,done%d,core%d,cap%d,sm%d" % (int(_bl.get("fg", 0)), int(_bl.get("cpu", 0)), int(_bl.get("io", 0)), int(_bl.get("act", 0)), int(_bl.get("done", 0)), int(_bl.get("core", 0)), int(_bl.get("cap", 0)), int(_bl.get("small", 0))) if _bl else "-",
+                "fg%d,cpu%d,io%d,act%d,done%d,core%d,cap%d,sm%d,frz%d" % (int(_bl.get("fg", 0)), int(_bl.get("cpu", 0)), int(_bl.get("io", 0)), int(_bl.get("act", 0)), int(_bl.get("done", 0)), int(_bl.get("core", 0)), int(_bl.get("cap", 0)), int(_bl.get("small", 0)), int(_bl.get("frozen", 0))) if _bl else "-",
                 _rs_s,
                 int(delta.get("standby", 0)), int(delta.get("modified", 0)), int(delta.get("filecache", 0)),
                 int(delta.get("volume", 0)), int(delta.get("registry", 0)),
@@ -2508,7 +2508,7 @@ class MemWiseEngine:
                 float(getattr(self, "_cycle_pf", 0.0)),
                 int(getattr(self.cleaner, "_prio_set_n", 0) or 0), int(getattr(self.cleaner, "_prio_restored_n", 0) or 0),
                 int(getattr(self.cleaner, "_prio_fail_n", 0) or 0),
-                int(getattr(self, "_tx_win_n", 0) or 0), float(getattr(self, "_tx_win_gain", 0) or 0) / (1 << 20), _pf_s, _tb_s)
+                int(getattr(self, "_tx_win_n", 0) or 0), float(getattr(self, "_tx_win_gain", 0) or 0) / (1 << 20), _pf_s, _tb_s, len(getattr(self.cleaner, "_auto_freeze", {}) or {}), int(getattr(self.cleaner, "_auto_freeze_new_n", 0) or 0), int(getattr(self.cleaner, "_auto_freeze_released_n", 0) or 0))
             _log_write("诊断", _d, raw=True)
         except Exception:
             pass

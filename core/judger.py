@@ -142,6 +142,7 @@ class PareJudger:
         self._mode_guard = "normal"
         self._protect_input = True  # 2026-12-19（D4-L1.3）：full 恢复保护前台；仅 extreme False（cleaner 按策略同步）
         self._fg_protect_pids = set()  # 2026-12-19：前台进程树（含同程序实例/子进程）保护集
+        self._auto_frozen_pids = set()   # 2026-12-20 6.0.153：WS-FREEZE 自动冻结 PID
         # ── 并发锁（2026-08-14 审查）：trim 池线程（check_feedback 的 pf_delta_total 累加、
         #    can_trim 的 suppress_cnt 自增）与守护主线程（update_activity 重置）并发——
         #    无锁 += 会因 read-modify-write 交错丢更新（EFIS 诊断输入失真）──
@@ -331,6 +332,8 @@ class PareJudger:
         #    再叠加 EmptyWorkingSet 会让被钉页面逐页硬缺页回填（自造抖动，v2.2 B2）──
         if self.ws_cap_blocked(getattr(snap, "path", None)):
             return False, "已设硬上限"
+        if snap.pid in getattr(self, "_auto_frozen_pids", set()):
+            return False, "已自动冻结"
 
         is_fg = getattr(snap, "fg", False) or snap.pid in getattr(self, "_fg_protect_pids", set())
 
@@ -486,6 +489,8 @@ class PareJudger:
             return False, "用户黑名单"
         if self.ws_cap_blocked(getattr(snap, "path", None)):
             return False, "已设硬上限"
+        if snap.pid in getattr(self, "_auto_frozen_pids", set()):
+            return False, "已自动冻结"
         if _g == "full" and not _protect_fg:
             return True, "# D4-L1.3：仅 extreme 跳过活动/锚点回弹/CPU-IO 门；full 走下方安全门"
         _hp = self._high_pressure()
@@ -542,6 +547,8 @@ class PareJudger:
             return False
         # 硬上限生效中：不试探（与 can_trim 第八道门同口径，设计 v2.2；统一走 ws_cap_blocked）
         if self.ws_cap_blocked(getattr(snap, "path", None)):
+            return False
+        if snap.pid in getattr(self, "_auto_frozen_pids", set()):
             return False
         # 失败冷却中的进程不试探（2026-11-08）：冷却语义是"别反复动它"，而试探同样是
         # EWS 执行通道，绕过会让冷却形同虚设。锚点/回弹保持放行——探针正是她们的探索通道。
