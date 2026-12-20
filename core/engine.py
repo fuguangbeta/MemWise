@@ -2669,6 +2669,18 @@ class MemWiseEngine:
             ADAPT.update(mode, _uim, _avgp, freed_mb, float(getattr(self, "_cycle_pf", 0) or 0))
         except Exception:
             pass
+        try:
+            from . import winapi as _wa
+            _fgpid = _wa.get_foreground_pid()
+            _fgn = ""
+            for _ss in (getattr(self, "_last_snaps", []) or []):
+                if _ss.pid == _fgpid:
+                    _fgn = getattr(_ss, "name", "") or ""
+                    break
+            if _fgn and "memwise" not in _fgn.lower():
+                ADAPT.note_context(mode, _fgn)
+        except Exception:
+            pass
         self._tx_win_n = 0
         self._tx_win_gain = 0
         self._tgt_block = {}

@@ -516,7 +516,13 @@ class PareCleaner:
         )
         try:
             from .procscore import PROCSCORE
-            PROCSCORE.record(getattr(self, "_mode_actual", "normal"), name, freed, pf_delta, ok)
+            _rb = 0.0
+            try:
+                _prf = learner.get_profile(name)
+                _rb = float(getattr(_prf, "refill_ewma", 0.0) or 0.0)
+            except Exception:
+                pass
+            PROCSCORE.record(getattr(self, "_mode_actual", "normal"), name, freed, pf_delta, ok, _rb)
         except Exception:
             pass
         with self._lock:
@@ -669,6 +675,14 @@ class PareCleaner:
         bonus = 0.0
         if ws > COMPOSITE_WS_SCALE:
             bonus += 0.15
+        try:
+            from .procscore import PROCSCORE
+            _prs = PROCSCORE.rank(getattr(self, "_mode_actual", "normal"), name, ws)
+            if _prs <= -1.0e8:
+                return -1.0e9
+            bonus += min(0.15, _prs * 0.01) if _prs > 0 else max(-0.15, _prs * 0.005)
+        except Exception:
+            pass
         return (tw * min(theta, 1.0) +
                 kw * min(x_freed / COMPOSITE_FREED_SCALE, 1.0) +
                 0.2 * min(ws / COMPOSITE_WS_SCALE, 1.0) +
@@ -1071,6 +1085,12 @@ class PareCleaner:
                 # 记录创建时间（2026-09-11 审查 F12）：重清前用它做身份复检，防 PID 复用误清
                 self._fast_track[s.pid] = getattr(s, "create", None)
         candidates.sort(key=lambda s: -self._composite_score_v2(s, learner) - getattr(s, '_growth_bonus', 0))
+        try:
+            from .procscore import PROCSCORE
+            _ms = getattr(self, "_mode_actual", "normal")
+            candidates = [x for x in candidates if not PROCSCORE.is_cooling(_ms, x.name)]
+        except Exception:
+            pass
         return candidates
 
     def _l2_trim(self, candidates, learner, deadline):
@@ -1275,6 +1295,12 @@ class PareCleaner:
                 return
             self._full_sweep_diag = {}
             try:
+                from .adaptive import ADAPT as _ADAPT0
+                if _ADAPT0.sweep_paused("full"):
+                    return
+            except Exception:
+                pass
+            try:
                 from .procscore import PROCSCORE as _PS
             except Exception:
                 _PS = None
@@ -1355,7 +1381,13 @@ class PareCleaner:
                         try:
                             if _PS is not None:
                                 _post_pf = int((_post or {}).get("pf", 0) or 0)
-                                _PS.record("full", getattr(sn, "name", ""), _f, max(0, _post_pf - _pre_pf), True)
+                                _rb = 0.0
+                                try:
+                                    _prf = learner.get_profile(getattr(sn, "name", ""))
+                                    _rb = float(getattr(_prf, "refill_ewma", 0.0) or 0.0)
+                                except Exception:
+                                    pass
+                                _PS.record("full", getattr(sn, "name", ""), _f, max(0, _post_pf - _pre_pf), True, _rb)
                         except Exception:
                             pass
                         tried += 1

@@ -24,18 +24,24 @@ class ProcScoreBoard:
             return 1.0
 
     def _score(self, mode, s):
-        return float(s["freed"]) - self._lam(mode) * float(s["pf"]) * (4096.0 / (1 << 20))
+        return (float(s["freed"]) - self._lam(mode) * float(s["pf"]) * (4096.0 / (1 << 20))
+                - 0.25 * float(s.get("refill", 0.0)))
 
-    def record(self, mode, name, freed, pf_delta, ok=True):
+    def record(self, mode, name, freed, pf_delta, ok=True, refill_bps=0.0):
         key = (mode, str(name or "").lower())
         a = self.ALPHA
         with self._lock:
             s = self._st.get(key)
             if s is None:
-                s = {"freed": 0.0, "pf": 0.0, "n": 0, "cool": 0.0}
+                s = {"freed": 0.0, "pf": 0.0, "refill": 0.0, "n": 0, "cool": 0.0}
                 self._st[key] = s
             s["freed"] = (1.0 - a) * s["freed"] + a * (float(freed or 0) / (1 << 20))
             s["pf"] = (1.0 - a) * s["pf"] + a * float(pf_delta or 0)
+            try:
+                _rf = float(refill_bps or 0.0) * 60.0 / (1 << 20)
+            except Exception:
+                _rf = 0.0
+            s["refill"] = (1.0 - a) * float(s.get("refill", 0.0)) + a * _rf
             s["n"] = int(s.get("n", 0)) + 1
             if s["n"] >= 3 and self._score(mode, s) < 0:
                 s["cool"] = time.time() + self.COOL_S
@@ -50,6 +56,20 @@ class ProcScoreBoard:
             if float(s.get("cool") or 0.0) > now:
                 return -1.0e9
             return self._score(mode, s)
+
+    def discount(self, mode, factor):
+        """上下文切换：旧上下文的 score 打折（不重置，冷却也不清）。"""
+        try:
+            f = float(factor)
+        except Exception:
+            return
+        with self._lock:
+            for (m, _nm), s in list(self._st.items()):
+                if m != mode:
+                    continue
+                s["freed"] = float(s.get("freed", 0.0)) * f
+                s["pf"] = float(s.get("pf", 0.0)) * f
+                s["refill"] = float(s.get("refill", 0.0)) * f
 
     def is_cooling(self, mode, name):
         s = self._st.get((mode, str(name or "").lower()))

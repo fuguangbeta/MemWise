@@ -5,14 +5,18 @@
 阈值来自 6.0.159 实读：无感窗 ui 最大 14–19ms、最大尖峰 91ms 用户也未感觉卡。
 因此 bad 只认 >150ms；25–150ms 为中性观察。"""
 import threading
+import time
 
 from core.modes import ADAPTIVE_POLICIES
 
 
 class AdaptiveController:
     def __init__(self):
-        self._st = {m: {"i": float(ADAPTIVE_POLICIES[m]["init"]), "good": 0, "bad": 0, "best": None, "n": 0}
+        self._st = {m: {"i": float(ADAPTIVE_POLICIES[m]["init"]), "good": 0, "bad": 0, "best": None, "n": 0,
+                        "bad_streak": 0, "hold": 0, "sweep_pause_until": 0.0,
+                        "target_pause_until": 0.0, "all_pause_until": 0.0}
                     for m in ("normal", "deep", "full", "extreme")}
+        self._ctx = {m: "" for m in self._st}
         self._lock = threading.Lock()
 
     def intensity(self, mode):
@@ -41,25 +45,82 @@ class AdaptiveController:
         if ui < 0:
             return
         pol = ADAPTIVE_POLICIES.get(mode, ADAPTIVE_POLICIES["normal"])
+        now = time.time()
         with self._lock:
             s = self._st[mode]
             s["n"] += 1
             if ui > pol["bad_ms"]:
-                s["i"] = max(pol["i_min"], s["i"] * pol["decay"])
+                nbad = int(s.get("bad_streak", 0)) + 1
+                s["bad_streak"] = nbad
                 s["bad"] += 1
                 s["good"] = 0
+                if nbad == 1:
+                    s["i"] = max(pol["i_min"], s["i"] * 0.80)
+                    s["sweep_pause_until"] = now + 120.0
+                elif nbad == 2:
+                    s["i"] = max(pol["i_min"], s["i"] * 0.5)
+                    s["sweep_pause_until"] = now + 120.0
+                    s["target_pause_until"] = now + 120.0
+                else:
+                    s["i"] = max(pol["i_min"], s["i"] * 0.5)
+                    s["all_pause_until"] = now + 180.0
             elif ui <= pol["good_ms"]:
                 s["good"] += 1
                 s["bad"] = 0
+                s["bad_streak"] = 0
                 try:
                     if pct is not None and (s["best"] is None or float(pct) < s["best"]):
                         s["best"] = float(pct)
                 except Exception:
                     pass
-                if s["good"] >= int(pol["streak"]):
+                if int(s.get("hold", 0)) > 0:
+                    s["hold"] = int(s["hold"]) - 1
+                elif s["good"] >= int(pol["streak"]):
                     s["i"] = min(pol["i_max"], s["i"] + pol["step"])
                     s["good"] = 0
             # good_ms < ui <= bad_ms: 中性，不奖不罚
+
+    def note_context(self, mode, name):
+        """前台程序身份变化：降一档+3窗不加力；旧 score 折扣；不重置学习。"""
+        if mode not in self._st:
+            return
+        n = str(name or "").strip().lower()
+        if not n:
+            return
+        changed = False
+        with self._lock:
+            old = self._ctx.get(mode, "")
+            if not old:
+                self._ctx[mode] = n
+                return
+            if old != n:
+                self._ctx[mode] = n
+                pol = ADAPTIVE_POLICIES[mode]
+                s = self._st[mode]
+                s["i"] = max(pol["i_min"], s["i"] * 0.85)
+                s["good"] = 0
+                s["hold"] = 3
+                changed = True
+        if changed:
+            try:
+                from core.procscore import PROCSCORE
+                PROCSCORE.discount(mode, 0.60)
+            except Exception:
+                pass
+
+    def _paused(self, mode, key):
+        s = self._st.get(mode)
+        if not s:
+            return False
+        now = time.time()
+        return (now < float(s.get("all_pause_until", 0.0) or 0.0) or
+                now < float(s.get(key, 0.0) or 0.0))
+
+    def sweep_paused(self, mode):
+        return self._paused(mode, "sweep_pause_until")
+
+    def target_paused(self, mode):
+        return self._paused(mode, "target_pause_until")
 
     def stat_str(self, mode):
         s = self._st.get(mode) or self._st["normal"]

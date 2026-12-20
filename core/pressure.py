@@ -182,12 +182,21 @@ class TargetController:
             with self._lock:
                 self._win['guard_skips'] += 1
         else:
-            req = getattr(self.engine, 'request_target', None)
-            if callable(req):
-                try:
-                    req(mode, pct, now)
-                except Exception:
-                    pass
+            _ap = False
+            try:
+                from core.adaptive import ADAPT
+                _ap = bool(ADAPT.target_paused(mode))
+            except Exception:
+                pass
+            if _ap:
+                _blk('adapt')
+            else:
+                req = getattr(self.engine, 'request_target', None)
+                if callable(req):
+                    try:
+                        req(mode, pct, now)
+                    except Exception:
+                        pass
         with self._lock:
             self._win['cpu'] += max(0.0, time.thread_time() - _cpu0)
 

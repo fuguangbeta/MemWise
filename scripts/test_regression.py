@@ -7129,6 +7129,21 @@ check("WS-FREEZE 行为：EWS 后 cap=ws_after×ratio（160→200MB），冻结�
 _cF3.shutdown()
 _zw.update(_saved_wzf)
 
+# 6.0.165 回填代价 + 上下文切换
+from core.procscore import ProcScoreBoard as _PSB2
+_psr=_PSB2()
+for _ in range(3): _psr.record('full','refill.exe', 50<<20, 0, True, 200<<20)
+check("进程 score 含回填代价：高回填 3 次 => 负分 + 冷却", _psr.rank('full','refill.exe', 100<<20)<0 and _psr.is_cooling('full','refill.exe'))
+from core.adaptive import AdaptiveController as _AC2
+_acx=_AC2()
+for _ in range(3): _acx.update('full', 10.0, 45.0)
+_ix1=_acx.intensity('full')
+_acx.note_context('full','chrome.exe')
+_ix2=_acx.intensity('full')
+_acx.note_context('full','dsh.exe')
+_ix3=_acx.intensity('full')
+check("上下文切换降档：首次记录=0；同→异 i×0.85 且不回默认", abs(_ix1-0.57)<1e-6 and abs(_ix2-0.57)<1e-6 and abs(_ix3-0.57*0.85)<1e-6)
+
 # 6.0.162 进程级收益/代价评分
 from core.procscore import ProcScoreBoard as _PSB
 _psb=_PSB()
@@ -7159,9 +7174,10 @@ _a0=_ap.intensity('full')
 for _ in range(3): _ap.update('full', 10.0, 45.0)
 _a1=_ap.intensity('full')
 _ap.update('full', 500.0, 45.0)
+_ap.update('full', 500.0, 45.0)
 _a2=_ap.intensity('full')
 check("自适应 AIMD：无感 3 窗小步升、UI 500ms 迟到折半、0.5 中性 = 旧 cooldown/sweep 值",
-      _a0==0.5 and abs(_a1-0.57)<1e-6 and abs(_a2-0.285)<1e-6
+      _a0==0.5 and abs(_a1-0.57)<1e-6 and abs(_a2-0.228)<1e-6 and _ap.sweep_paused("full") and _ap.target_paused("full")
       and abs(AdaptiveController().sweep_time_s('full')-0.75)<1e-6
       and abs(AdaptiveController().cooldown_mul('full')-1.0)<1e-6)
 
