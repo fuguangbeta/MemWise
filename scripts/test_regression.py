@@ -4605,7 +4605,7 @@ def _trim62(seq, empty=True, feedback=(True, 10 << 20, 20)):
     _w62.empty_ws = lambda pid: empty
     _w62.get_process_memory = ((lambda pid: {"ws": 95 << 20, "pf": 100}) if _it62 is None
                                else (lambda pid: next(_it62, None)))
-    _c62b.judger.check_feedback = lambda *a: feedback
+    _c62b.judger.check_feedback = lambda *a, **k: feedback
     _t62.sleep = lambda s: None
     try:
         return _c62b._trim_process(_snap62, _l62b), _c62b
@@ -7180,6 +7180,28 @@ check("自适应 AIMD：无感 3 窗小步升、UI 500ms 迟到折半、0.5 中�
       _a0==0.5 and abs(_a1-0.57)<1e-6 and abs(_a2-0.228)<1e-6 and _ap.sweep_paused("full") and _ap.target_paused("full")
       and abs(AdaptiveController().sweep_time_s('full')-0.75)<1e-6
       and abs(AdaptiveController().cooldown_mul('full')-1.0)<1e-6)
+
+# 6.0.167 AD-1 PF 代价尺统一
+from core import pfcost as _pfc
+class _PFprof:
+    clean_count = 5
+    cost_ewma = 200.0
+_e_def = _pfc.expected_cost(None, 2)
+_e_prof = _pfc.expected_cost(_PFprof(), 2)
+_a_def = _pfc.allowed_pf(0, _e_def, 100<<20, 2, 1.0)
+_a_old = max(120, int(50*1.0), int((100<<20) / (1<<20) * 10), 2*40)
+_a_prof = _pfc.allowed_pf(0, _e_prof, 5<<20, 2, 1.0)
+check("AD-1 PF 尺：无历史=40×passes 且 allowed 等同旧公式；有画像用 cost_ewma；excess 相等=0",
+      _e_def==80 and _e_prof==200 and abs(_a_def-_a_old)<1e-6 and _a_prof==300
+      and _pfc.excess_pf(200,200)==0 and _pfc.excess_pf(500,200)==300)
+_lrA1=PareLearner(); _jA1=PareJudger(_lrA1, {"never": [], "efis_params": {}})
+_pA1=_lrA1.get('costly.exe'); _pA1.clean_count=5; _pA1.cost_ewma=200.0
+_jA1.record_pf_before(901, 0)
+_ok1,_,_ = _jA1.check_feedback(901, 250, 20<<20, 5<<20, 2, name='costly.exe')
+_jA1.record_pf_before(902, 0)
+_ok0,_,_ = _jA1.check_feedback(902, 250, 20<<20, 5<<20, 2)
+check("AD-1 check_feedback: 同 PF=250、同 freed=15MB：有 cost_ewma=200 的进程判 ok；无画像默认80判不 ok",
+      _ok1 is True and _ok0 is False, "%r %r" % (_ok1,_ok0))
 
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")

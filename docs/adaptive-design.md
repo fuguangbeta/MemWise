@@ -1,0 +1,114 @@
+# 自适应设计账本 · Adaptive Design Ledger
+
+> 2026-12-21 建立。记录「哪些写死的值该改成自适应、按什么证据设计、怎么落地、怎么验收」。
+> 用法：**一次只设计并实施一项（一个杠杆）** → 完成后把状态改为「已实施 + 版本」。未列证据的项保持「待证据」，不靠感觉动。
+> 当前进度：**AD-1 已设计并实施（6.0.167）**；其余见下表。
+
+## 0. 原则
+
+1. **证据先于改动**：依据必须能追到 D 行 / 回放 / 实测（注明版本、窗数）。没有证据的项不进入设计。
+2. **一次一个杠杆**：一项设计只改一个物理量的来源，避免多项齐上无法归因。
+3. **单一来源**：同一个量全程序只能有一个产出函数——判定层与评分层不许各造一把尺。
+4. **安全门永不自适应**：前台/游戏/拖拽/手动/系统核心/自身/用户 never/已设 ws_caps 一律不动。
+5. **不翻用户裁决**（如 D4-L1.3：full 保护前台、仅 extreme 不保）；不复活已停用的 WS-FREEZE。
+6. **回退是参数、不是删数据**：每项有可关闭的 policy 值/旧因子；学习数据保留，不重置。
+7. **验收四门**：B 均不劣化 · ui 不越线（实测好窗 ≤25ms / 坏窗 >150ms）· PF 不爆 · 用户无感；外加回归全绿 + `version_audit --strict`。
+8. **留痕**：每项完成后在本文件补「设计 → 实施 → 数据」；workstate / review-findings 留摘要。
+
+## 1. 已就位的自适应（基线，不再重复设计）
+
+| 层 | 实现 | 版本 |
+|---|---|---|
+| 强度 AIMD | `core/adaptive.py` + `modes.ADAPTIVE_POLICIES`（四模式 step/streak/good_ms/bad_ms/i_min/i_max/cd_gain/cd_clamp）；且 D 行 `ai=i/最佳无感pct` | 6.0.160–161 |
+| 进程收益/代价 | `core/procscore.py`：EWMA freed/pf/refill；rank 接入 L2 与 sweep；冷却 600s | 6.0.162–166 |
+| 上下文切换 | `note_context`：前台应用名变 → i×0.85、hold 3 窗、score×0.6 | 6.0.165 |
+| 分层刹车 | bad_streak 1 / 2 / ≥3 → 依次停 sweep、sweep+target、全部 120–180s | 6.0.165 |
+| 延迟仪表 | `core/latency.py`：Tk 心跳 `ui=最大迟到ms/采样数` | 6.0.159 |
+| 底数仪表 | D 行 `ws=前台保护WS/全进程WS`（MB） | 6.0.159 |
+
+**引用数据**
+- 6.0.159 full 19 窗：B 45.1 / pct 45.3；ws 1165 / 4897 MB（总 16.89 GB）；ui 中位 16ms。
+- 6.0.165 full 76 窗：B 41.6 / pct 41.8；ai 0.50→1.00、best 40.6；ui 中位 15ms；ps 末 27/18/15（已评/负/冷却）。
+
+## 2. 待设计清单（按杠杆排序）
+
+| ID | 位置 / 对象 | 现固定值 | 证据 | 方向 | 状态 |
+|---|---|---|---|---|---|
+| AD-1 | `judger.check_feedback` 的 allowed_pf；`procscore.PF_BASE` | 120、50·dt、40·passes、10/MB；PF_BASE 40 | 6.0.165 `ps` 末 27/18/15；两处各自假设 40 | 统一到 `profile.cost_ewma`，一个 `core/pfcost.py` | **已实施 6.0.167** |
+| AD-2 | `modes.MODE_POLICIES` target / trigger_margin | 50/40/30/20；0/2 | 30% 不可达（6.0.159：已用 7.65G vs 30%=5.07G；6.0.165 最佳无感 40.6） | 「实测底 + 余量」动态目标，模式只做上下界 | 设计中（下一项） |
+| AD-3 | `cleaner._composite_score_v2` 权重 | 0.6−kw、kw=.3、0.2 WS、0.2 regrowth、0.15 cost、0.15 bonus、`COMPOSITE_*` | 手拼权重无验证；6.0.165 sweep 27.8 候选中试 20.8 | 由实际释放结果学的阶梯权重（bandit 式） | 待设计 |
+| AD-4 | `pressure.LOW_YIELD_*` | 64MB / FULL 16MB / over 1.0 / 24s·60s 上限 | 6.0.150 放开后 tx 4.8→8.6 但占用不动；6.0.165 low 4.9、cd 12.6 | 低产线按该模式近期释放分位数 | 待设计 |
+| AD-5 | `cleaner._trim_interval` | 0.3s 下限、2.0s 上限、0.1×x_freed | 用 refill_ewma 但上下限固定 | 上下限随 i | 待设计 |
+| AD-6 | fast-track 门槛 | 500/350/200 KB/s、300MB | 无直接验证 | 实测回填 vs 预测 | 待证据 |
+| AD-7 | sweep 准入 | CPU 8% / IO 4MB/s / WS 1MB / low_activity 1 轮 | 6.0.165 block：cpu0 io0 act0 → 本地未咬合 | 本机分位数替换绝对门 | 待证据 |
+| AD-8 | sweep 容量 | 64 个 / 2GB | cand 27.8、tried 20.8 → 未咬合 | 暂缓 | 待证据 |
+| AD-9 | trigger_margin | 0 / 2 | 无 | 与压力变化速度联动 | 待设计 |
+| AD-10 | shell_interval_s | 5 / 2 / 1 | 无 | 与 i 联动 | 待设计 |
+| AD-11 | `winapi.memory_scale` | 16GB 参照机 | 分类 A 阈值说明 | 「实测底」基准取代参考机 | 待设计 |
+| AD-12 | 学习参数（EWMA λ、学习率、αβ 先验） | 固定 | 影响学习速度 | 慢适应，防过拟合 | 待设计 |
+| AD-13 | 快照 / 报告节奏 | 2s / 3s | 无 | 不在本轮 | 暂缓 |
+
+## 3. AD-1 统一 PF 代价尺（6.0.167，已实施）
+
+### 3.1 问题
+
+同一个「PF 代价」在两个地方各算各的：
+
+- `judger.check_feedback`：`allowed_pf = max(120, 50·dt, freed_MB·10, passes·40) + own`（own = `_pf_rate[pid]` × dt）
+- `ProcScoreBoard._score`：`freed − λ·max(0, pf − 40)·4KB/MB − 0.12·refill`
+
+两把尺：前者把 40·passes 当「允许底」，后者把 40 当「EWS 自身代价」。对一次修掉上千 PF 的浏览器、
+或只花 30 PF 的小进程，同一个 40 都不对。6.0.165 末窗 `ps=27/18/15`（24 个已评中 18 负、15 冷却）
+就是固定 40 的尺子误伤；6.0.166 的 PF_BASE=40 / REFILL_W=.12 / NEG_FLOOR=−1 仍是一次性拍数。
+
+### 3.2 设计（单一来源）
+
+新模块 `core/pfcost.py`，三个纯函数：
+
+| 函数 | 定义 |
+|---|---|
+| `expected_cost(profile, passes)` | 有 ≥3 次清理且 `cost_ewma > 0` → `profile.cost_ewma`；否则 `40 × passes` |
+| `allowed_pf(own, expected, freed_bytes, passes, dt)` | `own + max(120, 50·dt, 40·passes, 1.5·expected, 10·freed_MB)` |
+| `excess_pf(pf_delta, expected)` | `max(0, pf_delta − expected)` |
+
+`profile.cost_ewma` 是学习层已有的「该进程每次清理的 PF 增量 EWMA」，随真实结果更新 → 自适应的数据源。
+判定层与评分层都调用 `expected_cost`，得到**同一个「每次清理的预期 PF 总代价」**：
+判定用「不超过 allowed 才算 ok」，评分用「超出 expected 的部分才罚」。
+
+**无历史时**才退回 40×passes（6.0.166 的固定值，现在只当默认）。
+
+改写点：
+
+- `judger.check_feedback(..., name=None)` → `self.learner.get_profile(name)` → `pfcost.expected_cost` → `pfcost.allowed_pf`。
+- `cleaner._trim_record` → 调用处补 `name=name`。
+- `ProcScoreBoard.record(..., base_pf=None)` → 存 base EWMA；`_score` 用 `excess_pf(pf, base)`。
+- 不传 `base_pf` 的旧测试/调用 → 默认 40（行为兼容）。
+
+### 3.3 全局消费方核对
+
+- `check_feedback` 唯一调用点：`cleaner._trim_record`（cleaner.py 514）。
+- `ProcScoreBoard.record` 两处：`_trim_record` 与 `_full_bg_sweep`（两者都已有 profile → expected）。
+- `PF_BASE` 仅在 procscore 内部；改完不再有第二把尺。
+- 不动：freed 计算、B 行、EFIS、目标、safe gate。
+
+### 3.4 验收
+
+- 单测：默认 = 40×passes；有画像取 `cost_ewma`；`allowed ≥ 1.5×expected`；相等时 `excess=0`。
+- 回归全绿（现 1245）+ `version_audit --strict`。
+- 下一轮 full ≥30 窗：`ps` 负分/冷却占比下降；`failed_feedback` 不抬升；B / ui 不劣化。
+- 回退：`expected_cost` 异常/`cost_ewma` 缺失 → 默认 40×passes；常数集中一处，可整项关。
+
+### 3.5 不做什么
+
+- 不改 safety gate、不改 freed 计算、不动 target、不动学习率/EWMA λ。
+
+## 4. 每项设计的模板（AD-2 起照此写）
+
+```text
+### 问题 → 证据（版本/窗数/字段）→ 设计（公式/数据源）→ 全局消费方 → 验收 → 回退 → 不做
+```
+
+## 5. 后续记录
+
+- 2026-12-21 6.0.167：AD-1 实施。`core/pfcost.py` 新增；`judger.check_feedback` 使用 expected/allowed；
+  `_trim_record` 传 name；`ProcScoreBoard.record(base_pf=)`，`_score` 用 excess_pf；`check_feedback` 仍带旧公式 except 回落。回归 +2 → 1247。

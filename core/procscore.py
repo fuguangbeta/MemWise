@@ -27,18 +27,28 @@ class ProcScoreBoard:
             return 1.0
 
     def _score(self, mode, s):
-        _pfe = max(0.0, float(s["pf"]) - self.PF_BASE)
+        try:
+            from core.pfcost import excess_pf
+            _pfe = excess_pf(s["pf"], s.get("base", self.PF_BASE))
+        except Exception:
+            _pfe = max(0.0, float(s["pf"]) - self.PF_BASE)
         return (float(s["freed"]) - self._lam(mode) * _pfe * (4096.0 / (1 << 20))
                 - self.REFILL_W * float(s.get("refill", 0.0)))
 
-    def record(self, mode, name, freed, pf_delta, ok=True, refill_bps=0.0):
+    def record(self, mode, name, freed, pf_delta, ok=True, refill_bps=0.0, base_pf=None):
         key = (mode, str(name or "").lower())
         a = self.ALPHA
         with self._lock:
             s = self._st.get(key)
             if s is None:
-                s = {"freed": 0.0, "pf": 0.0, "refill": 0.0, "n": 0, "cool": 0.0}
+                s = {"freed": 0.0, "pf": 0.0, "refill": 0.0, "n": 0, "cool": 0.0,
+                     "base": float(base_pf) if base_pf else self.PF_BASE}
                 self._st[key] = s
+            elif base_pf is not None:
+                try:
+                    s["base"] = (1.0 - a) * float(s.get("base", self.PF_BASE)) + a * float(base_pf)
+                except Exception:
+                    pass
             s["freed"] = (1.0 - a) * s["freed"] + a * (float(freed or 0) / (1 << 20))
             s["pf"] = (1.0 - a) * s["pf"] + a * float(pf_delta or 0)
             try:

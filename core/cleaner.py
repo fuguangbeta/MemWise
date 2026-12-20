@@ -512,17 +512,20 @@ class PareCleaner:
     def _trim_record(self, pid, name, snap, learner, ws_before, ws_after, pf_after, passes):
         """反馈判定 + 统计/学习/回弹记录；返回 (ok, freed, pf_delta, reason)。"""
         ok, freed, pf_delta = self.judger.check_feedback(
-            pid, pf_after, ws_before, ws_after, passes
+            pid, pf_after, ws_before, ws_after, passes, name=name
         )
         try:
             from .procscore import PROCSCORE
+            from .pfcost import expected_cost as _pf_expected
             _rb = 0.0
+            _base = None
             try:
                 _prf = learner.get_profile(name)
                 _rb = float(getattr(_prf, "refill_ewma", 0.0) or 0.0)
+                _base = _pf_expected(_prf, passes)
             except Exception:
                 pass
-            PROCSCORE.record(getattr(self, "_mode_actual", "normal"), name, freed, pf_delta, ok, _rb)
+            PROCSCORE.record(getattr(self, "_mode_actual", "normal"), name, freed, pf_delta, ok, _rb, base_pf=_base)
         except Exception:
             pass
         with self._lock:
@@ -1382,12 +1385,15 @@ class PareCleaner:
                             if _PS is not None:
                                 _post_pf = int((_post or {}).get("pf", 0) or 0)
                                 _rb = 0.0
+                                _base = None
                                 try:
+                                    from .pfcost import expected_cost as _pf_expected
                                     _prf = learner.get_profile(getattr(sn, "name", ""))
                                     _rb = float(getattr(_prf, "refill_ewma", 0.0) or 0.0)
+                                    _base = _pf_expected(_prf, 1)
                                 except Exception:
                                     pass
-                                _PS.record("full", getattr(sn, "name", ""), _f, max(0, _post_pf - _pre_pf), True, _rb)
+                                _PS.record("full", getattr(sn, "name", ""), _f, max(0, _post_pf - _pre_pf), True, _rb, base_pf=_base)
                         except Exception:
                             pass
                         tried += 1

@@ -1,6 +1,6 @@
-# MemWise v6.0.166
+# MemWise v6.0.167
 
-> 当前开发版本 **v6.0.166**（6.0 系列累计 166 条；本地构建 **6.0.166.beta**，尚未发布）。在 6.0.166 发布前，GitHub Releases 上的上一正式版仍是最新可下载版本，旧发布资产保持不变；本版为 6.0 系列重构基线，旧配置与学习数据可沿用；EFIS 旧调参状态会先备份再整套重置，ERIS/校准旧文件会先备份再重建（详见 [更新日志](CHANGELOG.md)）。
+> 当前开发版本 **v6.0.167**（6.0 系列累计 167 条；本地构建 **6.0.167.beta**，尚未发布）。在 6.0.167 发布前，GitHub Releases 上的上一正式版仍是最新可下载版本，旧发布资产保持不变；本版为 6.0 系列重构基线，旧配置与学习数据可沿用；EFIS 旧调参状态会先备份再整套重置，ERIS/校准旧文件会先备份再重建（详见 [更新日志](CHANGELOG.md)）。
 
 [![版本](https://img.shields.io/github/v/release/fuguangbeta/MemWise?label=%E7%89%88%E6%9C%AC&color=blue)](https://github.com/fuguangbeta/MemWise/releases) ![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2010%20%7C%2011-0078D4) ![依赖](https://img.shields.io/badge/%E4%BE%9D%E8%B5%96-%E9%9B%B6%E7%AC%AC%E4%B8%89%E6%96%B9-4CAF50) [![许可](https://img.shields.io/github/license/fuguangbeta/MemWise?label=%E8%AE%B8%E5%8F%AF)](https://github.com/fuguangbeta/MemWise/blob/main/LICENSE) [![Star](https://img.shields.io/github/stars/fuguangbeta/MemWise?label=Star&color=yellow)](https://github.com/fuguangbeta/MemWise/stargazers) [![总下载](https://img.shields.io/github/downloads/fuguangbeta/MemWise/total?label=%E6%80%BB%E4%B8%8B%E8%BD%BD&color=2ea44f)](https://github.com/fuguangbeta/MemWise/releases)
 
@@ -388,6 +388,7 @@ Before importing a configuration package or restoring defaults, MemWise creates 
 - [附录 D：构建与自检](docs/appendix.md#d)
 - [日志规范](docs/log-schema.md)：T1 / C / B / O / S / R / L / P 字段与原因码
 - [架构说明](docs/ARCHITECTURE.md)：分层、决策角色、工程约束
+- [自适应设计账本](docs/adaptive-design.md)：待设计清单与逐项设计记录
 
 The technical detail lives in a separate file:
 
@@ -397,6 +398,7 @@ The technical detail lives in a separate file:
 - [Appendix D: Building and Self-Check](docs/appendix.md#d)
 - [Log schema](docs/log-schema.md): T1 / C / B / O / S / R / L / P fields and reason codes
 - [Architecture](docs/ARCHITECTURE.md): layers, decision roles, engineering constraints
+- [Adaptive Design Ledger](docs/adaptive-design.md): design backlog and per-item design records
 
 ---
 

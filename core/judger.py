@@ -638,7 +638,7 @@ class PareJudger:
         self._pf_hist[pid] = (pf, now)
         self.pf_before[pid] = (pf, now)
 
-    def check_feedback(self, pid, pf_after, ws_before, ws_after, passes=2):
+    def check_feedback(self, pid, pf_after, ws_before, ws_after, passes=2, name=None):
         """检查清理效果，返回 (ok, freed, pf_delta)。PF 判据的允许量在原有基线之上叠加工序
         自身的 PF 速率推算量（2026-09-11 审查 F47）：活跃回填进程的页错主要来自它自己在工作，
         原先一律算作"本次清理的副作用"⇒ 这类进程恒判失败（实测 6/6）、β 单调升、清后基线永不
@@ -655,9 +655,15 @@ class PareJudger:
         with self._lock:  # trim 池并发调用，锁内累加防丢更新
             self.pf_delta_total = getattr(self, "pf_delta_total", 0) + pf_delta
         freed = max(0, ws_before - ws_after)
-        # PF 成本：empty_ws 每轮 ~40 PF；own = 按该进程自身速率推算的正常页错
+        # PF 成本：6.0.167 AD-1 —— 与 ProcScoreBoard 共用 pfcost.expected_cost（profile.cost_ewma）
+        # own = 按该进程自身速率推算的正常页错；无画像时 expected=40×passes（与旧公式等价）
         own = int(self._pf_rate.get(pid, 0.0) * dt)
-        allowed_pf = max(120, int(50 * dt), int(freed / (1 << 20) * 10), passes * 40) + own
+        try:
+            from .pfcost import expected_cost, allowed_pf as _pf_allowed
+            _prof = self.learner.get_profile(name) if name else None
+            allowed_pf = _pf_allowed(own, expected_cost(_prof, passes), freed, passes, dt)
+        except Exception:
+            allowed_pf = max(120, int(50 * dt), int(freed / (1 << 20) * 10), passes * 40) + own
         ok = pf_delta <= allowed_pf
         return ok, freed, pf_delta
 
