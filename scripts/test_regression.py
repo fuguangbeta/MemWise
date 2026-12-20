@@ -7129,6 +7129,19 @@ check("WS-FREEZE 行为：EWS 后 cap=ws_after×ratio（160→200MB），冻结�
 _cF3.shutdown()
 _zw.update(_saved_wzf)
 
+# 6.0.160 自适应强度控制器（AIMD）行为
+from core.adaptive import AdaptiveController
+_ap=AdaptiveController()
+_a0=_ap.intensity('full')
+for _ in range(3): _ap.update('full', 10.0, 45.0)
+_a1=_ap.intensity('full')
+_ap.update('full', 500.0, 45.0)
+_a2=_ap.intensity('full')
+check("自适应 AIMD：无感 3 窗小步升、UI 500ms 迟到折半、0.5 中性 = 旧 cooldown/sweep 值",
+      _a0==0.5 and abs(_a1-0.57)<1e-6 and abs(_a2-0.285)<1e-6
+      and abs(AdaptiveController().sweep_time_s('full')-0.75)<1e-6
+      and abs(AdaptiveController().cooldown_mul('full')-1.0)<1e-6)
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:

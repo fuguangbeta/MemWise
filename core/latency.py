@@ -9,6 +9,7 @@ _last = None
 _max_ms = 0.0
 _n = 0
 _huge = 0
+_last_taken = ""
 
 
 def heartbeat(period=None):
@@ -30,11 +31,13 @@ def heartbeat(period=None):
 
 def take_str():
     """窗口收口取走：max_ms/采样数；无采样返回 '-'。"""
-    global _last, _max_ms, _n, _huge
+    global _last, _max_ms, _n, _huge, _last_taken
     with _lock:
         if _n <= 0:
+            _last_taken = ""
             return "-"
         s = "%.0f/%d" % (_max_ms, _n)
+        _last_taken = s
         _last = None
         _max_ms = 0.0
         _n = 0
@@ -46,3 +49,7 @@ def peek():
     with _lock:
         return {"max_ms": _max_ms, "n": _n, "huge": _huge}
 
+
+
+def last_taken():
+    return _last_taken

@@ -75,10 +75,14 @@ class TargetController:
     def cooldown_for(self, mode):
         base = COOLDOWN_AFTER_END.get(mode, 30.0)
         n = int(self._low_streak.get(mode, 0) or 0)
-        if n >= 2:
-            _cap = LOW_YIELD_MAX_COOLDOWN_FULL if mode == "full" else LOW_YIELD_MAX_COOLDOWN
-            return min(_cap, base * (2 ** (n - 1)))
-        return base
+        cd = min((LOW_YIELD_MAX_COOLDOWN_FULL if mode == "full" else LOW_YIELD_MAX_COOLDOWN),
+                 base * (2 ** (n - 1))) if n >= 2 else base
+        try:
+            from core.adaptive import ADAPT
+            cd = cd * ADAPT.cooldown_mul(mode)
+        except Exception:
+            pass
+        return cd
 
     def can_start(self, mode, now=None):
         now = time.time() if now is None else float(now)

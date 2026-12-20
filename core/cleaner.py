@@ -1319,8 +1319,14 @@ class PareCleaner:
                 picked.append(sn); acc += int(sn.ws)
             self._stats_inc("full_sweep_cand", len(cands))
             t0 = time.perf_counter(); hits = 0; freed = 0; tried = 0
+            _sweep_s = 0.75
+            try:
+                from .adaptive import ADAPT as _ADAPT
+                _sweep_s = _ADAPT.sweep_time_s("full")
+            except Exception:
+                pass
             for sn in picked:
-                if time.perf_counter() - t0 > 0.75:
+                if time.perf_counter() - t0 > _sweep_s:
                     break
                 try:
                     _pre_ws = int(getattr(sn, "ws", 0) or 0)

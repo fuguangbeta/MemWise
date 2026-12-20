@@ -2522,6 +2522,11 @@ class MemWiseEngine:
                 int(getattr(self.cleaner, "_prio_fail_n", 0) or 0),
                 int(getattr(self, "_tx_win_n", 0) or 0), float(getattr(self, "_tx_win_gain", 0) or 0) / (1 << 20), _pf_s, _tb_s, len(getattr(self.cleaner, "_auto_freeze", {}) or {}), int(getattr(self.cleaner, "_auto_freeze_new_n", 0) or 0), int(getattr(self.cleaner, "_auto_freeze_released_n", 0) or 0), ",".join("%s:%d" % (k, v) for k, v in sorted((getattr(self.cleaner, "_auto_freeze_rel", {}) or {}).items(), key=lambda kv: -kv[1])[:6]) or "-", ",".join("%s:%d" % (k, v) for k, v in sorted((getattr(self.cleaner, "_auto_freeze_skip", {}) or {}).items(), key=lambda kv: -kv[1])[:6]) or "-")
             _d = _d + "|ws=%.0f/%.0f|ui=%s" % (_fgw, _allw, _ui_s)
+            try:
+                from .adaptive import ADAPT as _ADP
+                _d = _d + "|ai=%s" % _ADP.stat_str(mode)
+            except Exception:
+                pass
             _log_write("诊断", _d, raw=True)
         except Exception:
             pass
@@ -2653,6 +2658,15 @@ class MemWiseEngine:
                           'trim_rounds': delta['trim_rounds']}, m, closed, snap)
         self._log_b_line(mode, snap, tgt)
         self._log_win_diag(mode, closed, pending_text, delta, stats, tgt, snap, m, freed_mb, net_mb)
+        try:
+            from . import latency as _lat
+            from .adaptive import ADAPT
+            _uis = _lat.last_taken()
+            _uim = float(_uis.split("/")[0]) if _uis else -1.0
+            _avgp = float((tgt or {}).get("avg", 0) or 0)
+            ADAPT.update(mode, _uim, _avgp, freed_mb, float(getattr(self, "_cycle_pf", 0) or 0))
+        except Exception:
+            pass
         self._tx_win_n = 0
         self._tx_win_gain = 0
         self._tgt_block = {}
