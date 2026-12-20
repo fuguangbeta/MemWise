@@ -42,11 +42,13 @@ def effective_target(mode, efis_target=None):
 
 # 2026-12-20 6.0.153：WS-FREEZE（自动冷进程工作集硬上限）参数表——四模式单一来源。
 # None=关闭；ratio: cap=max(floor, ws_after*ratio)；per_window: 每窗最多新冻结 PID 数；pf_max: PF 增量阈值/60s
+# 6.0.158：六小时真机实验（6.0.153→157）证明自动硬上限会压到 msedge 的 16MB 级进程，
+# 导致浏览器/视频/网络卡顿——全局停用（保留代码，policy 全 None 即不启用）。
 WS_FREEZE_POLICIES = {
     "normal": None,
-    "deep": {"ratio": 1.50, "floor": 64 << 20, "per_window": 4, "pf_max": 300},
-    "full": {"ratio": 1.25, "floor": 16 << 20, "per_window": 12, "pf_max": 300},
-    "extreme": {"ratio": 1.10, "floor": 32 << 20, "per_window": 24, "pf_max": 300},
+    "deep": None,
+    "full": None,
+    "extreme": None,
 }
 
 

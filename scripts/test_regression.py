@@ -7102,11 +7102,8 @@ check("D 行目标被挡原因 tb（6.0.151）", "tb=%s" in _dsrc151 and "_tgt_n
 # 6.0.153 WS-FREEZE 四模式表 + 自动冻结/解冻行为
 from core.modes import WS_FREEZE_POLICIES, get_ws_freeze_policy
 _zw=WS_FREEZE_POLICIES
-check("WS-FREEZE 四模式表：normal 关；deep/full/extreme ratio/floor/配额/PF 上限齐全",
-      _zw["normal"] is None and all(k in _zw[m] for m in ("deep","full","extreme") for k in ("ratio","floor","per_window","pf_max"))
-      and (_zw["deep"]["ratio"],_zw["full"]["ratio"],_zw["extreme"]["ratio"])==(1.5,1.25,1.1)
-      and (_zw["deep"]["floor"],_zw["full"]["floor"],_zw["extreme"]["floor"])==(64<<20,16<<20,32<<20)
-      and (_zw["deep"]["per_window"],_zw["full"]["per_window"],_zw["extreme"]["per_window"])==(4,12,24))
+check("WS-FREEZE 6.0.158 已全局停用（6.0.157 的 msedge 16MB 硬上限导致浏览器卡顿）", all(v is None for v in _zw.values()))
+_saved_wzf=dict(_zw); _zw["full"]={"ratio":1.25,"floor":16<<20,"per_window":12,"pf_max":300}  # 仅行为测试临时启用
 _lrF3=PareLearner(); _lrF3.thompson_score=lambda n:0.9
 _jF3=PareJudger(_lrF3, {"never": [], "efis_params": {}}); _cF3=PareCleaner(_jF3)
 import core.winapi as _wF3
@@ -7130,6 +7127,7 @@ finally:
     _wF3.set_ws_cap,_wF3.clear_ws_cap,_wF3.get_process_memory=_of3
 check("WS-FREEZE 行为：EWS 后 cap=ws_after×ratio（160→200MB），冻结进入闸门，转前台即解冻", _okF3_set and _okF3_gate and _okF3_rel, "%r %r %r" % (_okF3_set,_okF3_gate,_okF3_rel))
 _cF3.shutdown()
+_zw.update(_saved_wzf)
 
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
