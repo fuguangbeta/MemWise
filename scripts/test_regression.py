@@ -7255,6 +7255,18 @@ _AD5._st["full"]["i"]=_old_i5
 check("AD-5 trim 间隔随强度：i=.5 → .3s；i=1 → .3×.6=.18s", abs(_s5a-0.3)<1e-6 and abs(_s5b-0.18)<1e-6, "%r %r"%(_s5a,_s5b))
 _ac5.shutdown()
 
+# 6.0.174 AD-2b 目标探索档
+from core.adaptive import AdaptiveController as _AC174
+_a174=_AC174()
+for _k174 in range(60):
+    _a174.update("full", 10.0, 45.0)
+    if _a174._st["full"].get("cq_left", 0) > 0: break
+_t174=_a174.target_for("full", 30)
+_ok174 = _a174._st["full"].get("cq_left", 0) > 0 and abs(_t174 - 44.5) < 1e-6
+_a174.update("full", 500.0, 46.0)
+_t174b=_a174.target_for("full", 30)
+check("AD-2b 探索档：i=max+好窗连击→cq_left>0 且 target=best+0.5−1=44.5；坏窗即取消回 45.5→被上限夹到 45.0", _ok174 and abs(_t174b-45.0)<1e-6, "%r %r" % (_t174,_t174b))
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:

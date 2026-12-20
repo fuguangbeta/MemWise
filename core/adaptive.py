@@ -13,7 +13,7 @@ from core.modes import ADAPTIVE_POLICIES
 class AdaptiveController:
     def __init__(self):
         self._st = {m: {"i": float(ADAPTIVE_POLICIES[m]["init"]), "good": 0, "bad": 0, "best": None, "n": 0,
-                        "bad_streak": 0, "hold": 0, "sweep_pause_until": 0.0,
+                        "bad_streak": 0, "hold": 0, "sweep_pause_until": 0.0, "gstreak": 0, "cq_left": 0, "cq_cool": 0, "cq_start_best": None, "cq_tries": 0,
                         "target_pause_until": 0.0, "all_pause_until": 0.0}
                     for m in ("normal", "deep", "full", "extreme")}
         self._ctx = {m: "" for m in self._st}
@@ -31,6 +31,8 @@ class AdaptiveController:
             if b is None:
                 return float(base)
             val = float(b) + float(TARGET_DYNAMIC.get("headroom_pt", 0.5))
+            if int(s.get("cq_left", 0) or 0) > 0:
+                val -= 1.0
             hi = float(base) * float(TARGET_DYNAMIC.get("max_mul", 1.5))
             return max(float(base), min(hi, val))
         except Exception:
@@ -68,6 +70,7 @@ class AdaptiveController:
                 s["bad_streak"] = nbad
                 s["bad"] += 1
                 s["good"] = 0
+                s["gstreak"] = 0
                 if nbad == 1:
                     s["i"] = max(pol["i_min"], s["i"] * 0.80)
                     s["sweep_pause_until"] = now + 120.0
@@ -82,6 +85,7 @@ class AdaptiveController:
                 s["good"] += 1
                 s["bad"] = 0
                 s["bad_streak"] = 0
+                s["gstreak"] = int(s.get("gstreak", 0)) + 1
                 try:
                     if pct is not None and (s["best"] is None or float(pct) < s["best"]):
                         s["best"] = float(pct)
@@ -92,7 +96,28 @@ class AdaptiveController:
                 elif s["good"] >= int(pol["streak"]):
                     s["i"] = min(pol["i_max"], s["i"] + pol["step"])
                     s["good"] = 0
-            # good_ms < ui <= bad_ms: 中性，不奖不罚
+            else:
+                s["gstreak"] = 0
+            # AD-2b 目标探索档：i=max 且连续 3 好窗 → 试 5 窗 target−1；达成→继续，失败→3 窗冷却
+            try:
+                if s.get("cq_left", 0) > 0:
+                    s["cq_left"] -= 1
+                    if ui > pol["bad_ms"]:
+                        s["cq_left"] = 0; s["cq_cool"] = 3
+                    elif s["cq_left"] == 0:
+                        _b0 = s.get("cq_start_best")
+                        if _b0 is not None and s.get("best") is not None and s["best"] < _b0 - 1e-9:
+                            s["cq_cool"] = 0
+                        else:
+                            s["cq_cool"] = 3
+                else:
+                    if s.get("cq_cool", 0) > 0:
+                        s["cq_cool"] -= 1
+                    if (s.get("cq_cool", 0) <= 0 and s["i"] >= float(pol["i_max"]) - 1e-9
+                            and int(s.get("gstreak", 0)) >= 3 and s.get("best") is not None):
+                        s["cq_left"] = 5; s["cq_start_best"] = float(s["best"]); s["cq_tries"] = int(s.get("cq_tries", 0)) + 1
+            except Exception:
+                pass
 
     def note_context(self, mode, name):
         """前台程序身份变化：降一档+3窗不加力；旧 score 折扣；不重置学习。"""
