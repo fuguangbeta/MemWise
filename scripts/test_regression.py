@@ -7129,6 +7129,17 @@ check("WS-FREEZE 行为：EWS 后 cap=ws_after×ratio（160→200MB），冻结�
 _cF3.shutdown()
 _zw.update(_saved_wzf)
 
+# 6.0.162 进程级收益/代价评分
+from core.procscore import ProcScoreBoard as _PSB
+_psb=_PSB()
+for _ in range(2): _psb.record('full','cold.exe', 100<<20, 10, True)
+_r_good=_psb.rank('full','cold.exe', 50<<20)
+_r_unknown=_psb.rank('full','new.exe', 20<<20)
+for _ in range(3): _psb.record('full','hot.exe', 1<<20, 200000, True)
+_r_hot=_psb.rank('full','hot.exe', 300<<20)
+check("进程级 score：高收益低 PF => rank>0；未测得探索正权；高 PF 3 次 => 负分+冷却",
+      _r_good>0 and _r_unknown>0 and _r_hot<0 and _psb.is_cooling('full','hot.exe'))
+
 # 6.0.161 四模式差异化自适应政策
 from core.modes import ADAPTIVE_POLICIES as _ADP
 from core.adaptive import AdaptiveController

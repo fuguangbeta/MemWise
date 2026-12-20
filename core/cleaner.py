@@ -514,6 +514,11 @@ class PareCleaner:
         ok, freed, pf_delta = self.judger.check_feedback(
             pid, pf_after, ws_before, ws_after, passes
         )
+        try:
+            from .procscore import PROCSCORE
+            PROCSCORE.record(getattr(self, "_mode_actual", "normal"), name, freed, pf_delta, ok)
+        except Exception:
+            pass
         with self._lock:
             # 先收后审：内存释放量始终计入，PF 增长仅影响学习信号
             if freed > 0:
@@ -1269,6 +1274,10 @@ class PareCleaner:
             if getattr(self, "_mode_actual", "") != "full" or getattr(self.judger, "_protect_input", False) is not True:
                 return
             self._full_sweep_diag = {}
+            try:
+                from .procscore import PROCSCORE as _PS
+            except Exception:
+                _PS = None
             never = self.judger.cfg.get("never", []) or []
             game_pids = getattr(self.judger, "_game_pid_set", set()) if self.game_mode else set()
             fg_set = getattr(self.judger, "_fg_protect_pids", set()) or set()
@@ -1309,7 +1318,13 @@ class PareCleaner:
                 if _la is None or _la[0] < 1:
                     _d["act"] += 1; continue
                 cands.append(sn)
-            cands.sort(key=lambda x: x.ws, reverse=True)
+            try:
+                if _PS is not None:
+                    cands.sort(key=lambda x: -_PS.rank("full", getattr(x, "name", ""), int(getattr(x, "ws", 0) or 0)))
+                else:
+                    cands.sort(key=lambda x: x.ws, reverse=True)
+            except Exception:
+                cands.sort(key=lambda x: x.ws, reverse=True)
             picked = []; acc = 0
             for sn in cands:
                 if len(picked) >= 64:
@@ -1330,9 +1345,19 @@ class PareCleaner:
                     break
                 try:
                     _pre_ws = int(getattr(sn, "ws", 0) or 0)
+                    try:
+                        _pre_pf = int((winapi.get_process_memory(sn.pid) or {}).get("pf", 0) or 0)
+                    except Exception:
+                        _pre_pf = 0
                     if _pre_ws and winapi.empty_ws(sn.pid):
                         _post = winapi.get_process_memory(sn.pid)
                         _f = max(0, _pre_ws - int((_post or {}).get("ws", 0) or 0)) if _post else 0
+                        try:
+                            if _PS is not None:
+                                _post_pf = int((_post or {}).get("pf", 0) or 0)
+                                _PS.record("full", getattr(sn, "name", ""), _f, max(0, _post_pf - _pre_pf), True)
+                        except Exception:
+                            pass
                         tried += 1
                         self._auto_freeze_try(sn, _pre_ws, int((_post or {}).get("ws", 0) or 0))
                         if _f:

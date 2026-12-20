@@ -2525,6 +2525,8 @@ class MemWiseEngine:
             try:
                 from .adaptive import ADAPT as _ADP
                 _d = _d + "|ai=%s" % _ADP.stat_str(mode)
+                from .procscore import PROCSCORE as _PSC
+                _d = _d + "|ps=%s" % _PSC.stat_str(mode)
             except Exception:
                 pass
             _log_write("诊断", _d, raw=True)

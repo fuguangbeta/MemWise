@@ -1,0 +1,74 @@
+# -*- coding: utf-8 -*-
+"""6.0.162 进程级收益/代价评分（第二层自适应）。
+record() 在每次 EWS 后写 EWMA：freed MB 与 PF 增量。
+score = freed_MB − λ × pf_MB（pf×4KB）；λ 由自适应强度 i 驱动：ui 差→i 降→λ 升。
+rank() 用于 sweep 候选排序：未知/样本少按 WS 的探索权重；负分排到底；冷却 TTL 600s 后重探。"""
+import threading
+import time
+
+
+class ProcScoreBoard:
+    ALPHA = 0.30
+    COOL_S = 600.0
+
+    def __init__(self):
+        self._st = {}
+        self._lock = threading.Lock()
+
+    def _lam(self, mode):
+        try:
+            from core.adaptive import ADAPT
+            i = ADAPT.intensity(mode)
+            return max(0.25, min(4.0, 1.0 + 2.0 * (0.5 - i)))
+        except Exception:
+            return 1.0
+
+    def _score(self, mode, s):
+        return float(s["freed"]) - self._lam(mode) * float(s["pf"]) * (4096.0 / (1 << 20))
+
+    def record(self, mode, name, freed, pf_delta, ok=True):
+        key = (mode, str(name or "").lower())
+        a = self.ALPHA
+        with self._lock:
+            s = self._st.get(key)
+            if s is None:
+                s = {"freed": 0.0, "pf": 0.0, "n": 0, "cool": 0.0}
+                self._st[key] = s
+            s["freed"] = (1.0 - a) * s["freed"] + a * (float(freed or 0) / (1 << 20))
+            s["pf"] = (1.0 - a) * s["pf"] + a * float(pf_delta or 0)
+            s["n"] = int(s.get("n", 0)) + 1
+            if s["n"] >= 3 and self._score(mode, s) < 0:
+                s["cool"] = time.time() + self.COOL_S
+
+    def rank(self, mode, name, ws_bytes):
+        key = (mode, str(name or "").lower())
+        now = time.time()
+        with self._lock:
+            s = self._st.get(key)
+            if s is None or s["n"] < 2:
+                return max(0.5, (float(ws_bytes or 0) / (1 << 20)) * 0.15)
+            if float(s.get("cool") or 0.0) > now:
+                return -1.0e9
+            return self._score(mode, s)
+
+    def is_cooling(self, mode, name):
+        s = self._st.get((mode, str(name or "").lower()))
+        return bool(s and float(s.get("cool") or 0.0) > time.time())
+
+    def stat_str(self, mode):
+        n = 0; cool = 0; neg = 0
+        now = time.time()
+        with self._lock:
+            for (m, _nm), s in self._st.items():
+                if m != mode:
+                    continue
+                n += 1
+                if self._score(m, s) < 0:
+                    neg += 1
+                if float(s.get("cool") or 0.0) > now:
+                    cool += 1
+        return "%d/%d/%d" % (n, neg, cool)
+
+
+PROCSCORE = ProcScoreBoard()
+
