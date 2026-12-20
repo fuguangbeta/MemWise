@@ -2530,6 +2530,10 @@ class MemWiseEngine:
                 try:
                     from .scoreweights import SCOREW as _SWQ
                     _d = _d + "|sw=%s" % _SWQ.stat_str()
+                    _ftnow = int(getattr(self, "_fast_trims", 0) or 0)
+                    _ftprev = int(getattr(self, "_ft_prev_diag", 0) or 0)
+                    _d = _d + "|ft=%d/%d" % (max(0, _ftnow - _ftprev), len(getattr(self.cleaner, "_fast_track", {}) or {}))
+                    self._ft_prev_diag = _ftnow
                 except Exception:
                     pass
             except Exception:
