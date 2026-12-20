@@ -10,6 +10,9 @@ import time
 class ProcScoreBoard:
     ALPHA = 0.30
     COOL_S = 600.0
+    PF_BASE = 40.0      # 6.0.166：empty_ws 自身的基线 PF（judger check_feedback 文档 ~40/轮）不计入代价
+    REFILL_W = 0.12     # 6.0.166：回填 MW/min 权重从 0.25 校准到 0.12，避免把正常进程误杀
+    NEG_FLOOR = -1.0    # 6.0.166：score 必须低于 −1MB 才进入冷却，轻微负分只降权不冷却
 
     def __init__(self):
         self._st = {}
@@ -24,8 +27,9 @@ class ProcScoreBoard:
             return 1.0
 
     def _score(self, mode, s):
-        return (float(s["freed"]) - self._lam(mode) * float(s["pf"]) * (4096.0 / (1 << 20))
-                - 0.25 * float(s.get("refill", 0.0)))
+        _pfe = max(0.0, float(s["pf"]) - self.PF_BASE)
+        return (float(s["freed"]) - self._lam(mode) * _pfe * (4096.0 / (1 << 20))
+                - self.REFILL_W * float(s.get("refill", 0.0)))
 
     def record(self, mode, name, freed, pf_delta, ok=True, refill_bps=0.0):
         key = (mode, str(name or "").lower())
@@ -43,7 +47,7 @@ class ProcScoreBoard:
                 _rf = 0.0
             s["refill"] = (1.0 - a) * float(s.get("refill", 0.0)) + a * _rf
             s["n"] = int(s.get("n", 0)) + 1
-            if s["n"] >= 3 and self._score(mode, s) < 0:
+            if s["n"] >= 3 and self._score(mode, s) < self.NEG_FLOOR:
                 s["cool"] = time.time() + self.COOL_S
 
     def rank(self, mode, name, ws_bytes):
