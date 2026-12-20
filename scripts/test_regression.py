@@ -7217,6 +7217,23 @@ _ac4=_AC3(); _ac4.update('full', 10.0, 60.0); _t3=_ac4.target_for('full', 30.0)
 _ac5=_AC3(); _ac5.update('full', 10.0, 20.0); _t4=_ac5.target_for('full', 30.0)
 check("AD-2 上界 30×1.5=45、下界=base(30)；best 40.6→41.1", _t3==45.0 and _t4==30.0)
 
+# 6.0.169 AD-3 排序权重在线学习
+from core.scoreweights import ScoreWeights as _SW3
+_sw3=_SW3()
+_sw3w0=_sw3.weights()
+_sw3.update((1.0,1.0,1.0,1.0,1.0), 1.0, 0.0)
+_sw3w1=_sw3.weights()
+for _ in range(100): _sw3.update((1.0,1.0,1.0,1.0,1.0), 1.0, 0.0)
+_sw3w2=_sw3.weights()
+check("AD-3 权重学习：初始=旧公式 .20/.20/−.15；高奖励一次 +0.02；上限 .30/.30/−.075",
+      abs(_sw3w0[0]-0.20)<1e-9 and abs(_sw3w0[1]-0.20)<1e-9 and abs(_sw3w0[2]+0.15)<1e-9
+      and abs(_sw3w1[0]-0.22)<1e-9 and abs(_sw3w1[1]-0.22)<1e-9 and abs(_sw3w1[2]+0.13)<1e-9
+      and abs(_sw3w2[0]-0.30)<1e-9 and abs(_sw3w2[1]-0.30)<1e-9 and abs(_sw3w2[2]+0.075)<1e-9)
+_sw3b=_SW3()
+for _ in range(100): _sw3b.update((1.0,1.0,1.0,1.0,1.0), 0.0, 1.0)
+_sw3bw=_sw3b.weights()
+check("AD-3 权重下限：持续误差向下夹在 .10/.10/−.225", abs(_sw3bw[0]-0.10)<1e-9 and abs(_sw3bw[2]+0.225)<1e-9)
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:

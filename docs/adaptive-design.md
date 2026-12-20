@@ -2,7 +2,7 @@
 
 > 2026-12-21 建立。记录「哪些写死的值该改成自适应、按什么证据设计、怎么落地、怎么验收」。
 > 用法：**一次只设计并实施一项（一个杠杆）** → 完成后把状态改为「已实施 + 版本」。未列证据的项保持「待证据」，不靠感觉动。
-> 当前进度：**AD-1 已实施（6.0.167）、AD-2 已实施（6.0.168）**；其余见下表。
+> 当前进度：**AD-1（6.0.167）、AD-2（6.0.168）、AD-3（6.0.169）已实施**；其余见下表。
 
 ## 0. 原则
 
@@ -36,7 +36,7 @@
 |---|---|---|---|---|---|
 | AD-1 | `judger.check_feedback` 的 allowed_pf；`procscore.PF_BASE` | 120、50·dt、40·passes、10/MB；PF_BASE 40 | 6.0.165 `ps` 末 27/18/15；两处各自假设 40 | 统一到 `profile.cost_ewma`，一个 `core/pfcost.py` | **已实施 6.0.167** |
 | AD-2 | `modes.effective_target` / `MODE_POLICIES.target` | 50/40/30/20 硬常数 | 30% 不可达（6.0.159：已用 7.65G vs 30%=5.07G；6.0.165 最佳无感 40.6）；over 恒 100% | 动态目标 = 好窗 best + 0.5，夹 [base, 1.5×base]（`TARGET_DYNAMIC`） | **已实施 6.0.168** |
-| AD-3 | `cleaner._composite_score_v2` 权重 | 0.6−kw、kw=.3、0.2 WS、0.2 regrowth、0.15 cost、0.15 bonus、`COMPOSITE_*` | 手拼权重无验证；6.0.165 sweep 27.8 候选中试 20.8 | 由实际释放结果学的阶梯权重（bandit 式） | 待设计 |
+| AD-3 | `cleaner._composite_score_v2` 的 3 个手拼权重 | ws .2 / regrowth .2 / cost −.15（θ/xfreed 已由 EFIS kw 调） | 手拼无验证；6.0.165 sweep 27.8 候选中试 20.8（时间预算耗尽 → 排序决定谁被清） | 在线 LMS：reward=min(1,freed/scale)，w+=η·err·φ；clamp 基线 ±50% | **已实施 6.0.169** |
 | AD-4 | `pressure.LOW_YIELD_*` | 64MB / FULL 16MB / over 1.0 / 24s·60s 上限 | 6.0.150 放开后 tx 4.8→8.6 但占用不动；6.0.165 low 4.9、cd 12.6 | 低产线按该模式近期释放分位数 | 待设计 |
 | AD-5 | `cleaner._trim_interval` | 0.3s 下限、2.0s 上限、0.1×x_freed | 用 refill_ewma 但上下限固定 | 上下限随 i | 待设计 |
 | AD-6 | fast-track 门槛 | 500/350/200 KB/s、300MB | 无直接验证 | 实测回填 vs 预测 | 待证据 |
@@ -143,15 +143,52 @@ EFIS 的 `mem_avg > target` 分支、B 行的 over。结果这些判断全都失
 
 - 不改 trigger_margin（AD-9）、不改 mode target 常数、不引入持久化。
 
-## 5. 每项设计的模板（AD-3 起照此写）
+## 5. AD-3 候选排序权重的在线学习（6.0.169，已实施）
+
+### 5.1 问题
+
+`_composite_score_v2` 的 5 个权重里，θ 与 预期释放 的权重由 EFIS 的 `composite_kalman_w` 调；
+另 3 个是手拼常数：WS 0.2、regrowth 0.2、cost −0.15 —— 从未被验证。
+6.0.165：sweep 候选 27.8 → 实际尝试 20.8（时间预算耗尽）→ 排序决定哪些候选先被清。
+每次 trim 都有结果（freed / pf）→ 可检验「这些特征是否真预测释放」。
+
+### 5.2 设计
+
+- 只学那 3 个没被 EFIS 管的权重（不碰 kw，不碰大进程 bonus / procscore bonus）。
+- 特征（归一，与原公式逐位相同）：
+  `φ = (θ, min(x_freed/COMPOSITE_FREED_SCALE,1), min(ws/COMPOSITE_WS_SCALE,1), min(regrowth,2), min(x_cost/500,1))`
+- 每次 trim 后：`reward = min(1, freed / COMPOSITE_FREED_SCALE)`，`pred = 当前 composite score`，
+  `err = reward − pred` → `w_i += 0.02 · err · φ_i`（在线 LMS），并 clamp：
+  ws/regrowth ∈ [0.10, 0.30]、cost ∈ [−0.225, −0.075]（基线 ±50%）。
+- 初始值 = 旧公式 → 无数据时行为逐位不变。
+- 实现：`core/scoreweights.py`（`ScoreWeights` / `SCOREW`）；`_composite_features` 新 helper；`_composite_score_v2` 读权重；`_trim_record` 记结果后 update；D 行新增 `sw=ws/reg/negcost`。
+
+### 5.3 全局消费方
+
+- `_composite_score_v2` 的排序消费点：cleaner L2 `candidates.sort(...)`。
+- kw/tw 路径保持（θ、x_freed 由 EFIS 调）——不重叠。
+- 归一尺 COMPOSITE_* 不动。
+
+### 5.4 验收
+
+- 单测：初始 0.20/0.20/−0.15；一次高奖励 +0.02 → 0.22；上限 0.30/0.30/−0.075；持续向下 → 0.10/−0.225。回归 1251。
+- 数据（下轮）：D `sw=` 缓慢移动；`sweep` 尝试/命中 不劣；B/ui 不劣。
+
+### 5.5 不做
+
+- 不动 kw（EFIS 已有）、不动 bonus、不动归一尺。
+
+## 6. 每项设计的模板（AD-4 起照此写）
 
 ```text
 ### 问题 → 证据（版本/窗数/字段）→ 设计（公式/数据源）→ 全局消费方 → 验收 → 回退 → 不做
 ```
 
-## 6. 后续记录
+## 7. 后续记录
 
 - 2026-12-21 6.0.167：AD-1 实施。`core/pfcost.py` 新增；`judger.check_feedback` 使用 expected/allowed；
   `_trim_record` 传 name；`ProcScoreBoard.record(base_pf=)`，`_score` 用 excess_pf；`check_feedback` 仍带旧公式 except 回落。回归 +2 → 1247。
 
 - 2026-12-21 6.0.168：AD-2 实施。modes.TARGET_DYNAMIC；adaptive.AdaptiveController.target_for；modes.effective_target → target_for；efis.get_params/诊断、engine._target_priority_now 的 policy.target 直读改为 effective_target。回归 1249（+2）。
+
+- 2026-12-21 6.0.169：AD-3 实施。core/scoreweights.py；_composite_features；_composite_score_v2 读 SCOREW；_trim_record update；D 行 sw=。回归 1251（+2）。

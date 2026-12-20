@@ -515,6 +515,13 @@ class PareCleaner:
             pid, pf_after, ws_before, ws_after, passes, name=name
         )
         try:
+            from .scoreweights import SCOREW
+            _swf = self._composite_features(snap, learner)
+            _swp = self._composite_score_v2(snap, learner)
+            SCOREW.update(_swf, min(1.0, float(freed or 0) / float(COMPOSITE_FREED_SCALE)), _swp)
+        except Exception:
+            pass
+        try:
             from .procscore import PROCSCORE
             from .pfcost import expected_cost as _pf_expected
             _rb = 0.0
@@ -662,36 +669,47 @@ class PareCleaner:
         pressure = 1.0 - 0.3 * (mem_pct / 100.0)
         return max(0.3, base * pressure)
 
-    def _composite_score_v2(self, s, learner):
-        """多维复合评分（θ/预期释放/WS/回弹/预期PF代价）——替代单维 θ 排序"""
+    def _composite_features(self, s, learner):
+        """AD-3：归一后的 5 特征（theta, 预期释放, WS, 回填, 预期 PF 代价），[0..1]。"""
         name = s.name.lower()
         theta = learner.thompson_score(name)
         p = learner.get_profile(name)
         x_freed = (p.effective_freed if p and hasattr(p, 'effective_freed') else 0)   # 2026-11-11 可靠性加权
-        x_cost = p.kalman.x_cost if p and hasattr(p.kalman, 'x_cost') else 0
-        # ctx 修正层 2026-11-08 移除（实测负收益）：直接用 Kalman 原始预测，与 thompson_score 一致
-        ws = s.ws
-        bl, _blt = self.judger.bl_get(name, getattr(s, "create", None))   # 2026-11-11 按实例取基线
+        x_cost = p.kalman.x_cost if (p and hasattr(p, 'kalman') and hasattr(p.kalman, 'x_cost')) else 0
+        ws = int(s.ws or 0)
+        bl, _blt = self.judger.bl_get(name, getattr(s, 'create', None))   # 2026-11-11 按实例取基线
         regrowth = ws / max(bl, 1) if bl > 0 else 1.0
+        return (min(theta, 1.0),
+                min(x_freed / COMPOSITE_FREED_SCALE, 1.0),
+                min(ws / COMPOSITE_WS_SCALE, 1.0),
+                min(regrowth, 2.0),
+                min(x_cost / 500.0, 1.0))
+
+    def _composite_score_v2(self, s, learner):
+        """多维复合评分（θ/预期释放/WS/回弹/预期PF代价）——AD-3：后 3 权重由 scoreweights 在线学。"""
+        name = s.name.lower()
+        f0, f1, f2, f3, f4 = self._composite_features(s, learner)
         kw = self.judger.cfg.get("efis_params", {}).get("composite_kalman_w", 0.3)
         tw = 0.6 - kw
+        w_ws, w_reg, w_cost = (0.20, 0.20, -0.15)
+        try:
+            from .scoreweights import SCOREW
+            w_ws, w_reg, w_cost = SCOREW.weights()
+        except Exception:
+            pass
         bonus = 0.0
-        if ws > COMPOSITE_WS_SCALE:
+        if int(s.ws or 0) > COMPOSITE_WS_SCALE:
             bonus += 0.15
         try:
             from .procscore import PROCSCORE
-            _prs = PROCSCORE.rank(getattr(self, "_mode_actual", "normal"), name, ws)
+            _prs = PROCSCORE.rank(getattr(self, "_mode_actual", "normal"), name, s.ws)
             if _prs <= -1.0e8:
                 return -1.0e9
             bonus += min(0.15, _prs * 0.01) if _prs > 0 else max(-0.15, _prs * 0.005)
         except Exception:
             pass
-        return (tw * min(theta, 1.0) +
-                kw * min(x_freed / COMPOSITE_FREED_SCALE, 1.0) +
-                0.2 * min(ws / COMPOSITE_WS_SCALE, 1.0) +
-                0.2 * min(regrowth, 2.0) -
-                0.15 * min(x_cost / 500.0, 1.0) +   # 预期 PF 代价惩罚：同等释放下低代价进程优先
-                bonus)
+        return (tw * f0 + kw * f1 + w_ws * f2 + w_reg * f3 + w_cost * f4 + bonus)
+
     @staticmethod
     def _bounded_submit(executor, fn, items, max_inflight, per_task_timeout, idle_timeout=60.0, deadline=None):
         """滑动窗口分批提交：在途 ≤ max_inflight；超时判定基于任务的真实执行时长
