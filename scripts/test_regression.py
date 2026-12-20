@@ -7133,7 +7133,8 @@ _zw.update(_saved_wzf)
 from core.modes import ADAPTIVE_POLICIES as _ADP
 from core.adaptive import AdaptiveController
 _adz=AdaptiveController()
-for _ in range(3): _adz.update('normal', 10.0, 45.0)
+for _ in range(3):
+    _adz.update('normal', 10.0, 45.0); _adz.update('full', 10.0, 45.0)
 _an=_adz.intensity('normal'); _af=_adz.intensity('full')
 check("四模式自适应差异：normal 4 窗才升且范围窄；full 3 窗升；bad 阈值/步长不同，初值仍 0.5 中性",
       _an==0.5 and abs(_af-0.57)<1e-6 and _ADP['normal']['i_max']<=0.75
