@@ -2027,14 +2027,14 @@ class MemWiseEngine:
 
     def _target_priority_now(self, mode, pct, now_wall=None):
         try:
-            from core.modes import get_policy as _get_policy
+            from core.modes import get_policy as _get_policy, effective_target as _et
             policy = _get_policy(mode)
         except Exception:
             return False
         try:
-            tgt = self._target_controller._target_for(mode) if self._target_controller else policy.target
+            tgt = self._target_controller._target_for(mode) if self._target_controller else _et(mode)
         except Exception:
-            tgt = policy.target
+            tgt = _et(mode)
         trigger = max(0.0, tgt - policy.trigger_margin)
         if pct <= trigger:
             return False

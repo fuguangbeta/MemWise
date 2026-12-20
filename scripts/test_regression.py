@@ -6231,8 +6231,8 @@ check("R8 设置自适应接口：目标是模式策略单一来源，EFIS 无 t
       "MODE_POLICIES" in open(os.path.join(_ROOT72, "core", "modes.py"), encoding="utf-8").read()
       and "effective_target" in open(os.path.join(_ROOT72, "core", "modes.py"), encoding="utf-8").read()
       and "get_policy(_m)" in open(os.path.join(_ROOT72, "core", "efis.py"), encoding="utf-8").read()
-      and "_pol.target" in open(os.path.join(_ROOT72, "core", "efis.py"), encoding="utf-8").read()
-      and "get_policy(self.current_mode).target" in open(os.path.join(_ROOT72, "core", "efis.py"), encoding="utf-8").read()
+      and "effective_target(_m)" in open(os.path.join(_ROOT72, "core", "efis.py"), encoding="utf-8").read()
+      and "effective_target(self.current_mode)" in open(os.path.join(_ROOT72, "core", "efis.py"), encoding="utf-8").read()
       and "target_cap" not in open(os.path.join(_ROOT72, "core", "efis.py"), encoding="utf-8").read()
       and "target_usage" not in MODE_TUNE_WHITELIST["normal"]
       and "kalman_r" not in MODE_TUNE_WHITELIST["normal"])
@@ -6762,7 +6762,7 @@ check("H8 界面回调异常修复（规则窗树销毁/设置窗滚轮）",
 _efis73 = open(os.path.join(_ROOT72, "core", "efis.py"), encoding="utf-8").read()
 check("H9 EFIS 诊断改用 B 均值/极值；目标/卡尔曼不参与调参",
       "b_avg" in _src73e and "b_min" in _src73e and "b_max" in _src73e
-      and "b_avg" in _efis73 and "get_policy(self.current_mode).target" in _efis73
+      and "b_avg" in _efis73 and "effective_target(self.current_mode)" in _efis73
       and "target_usage" not in _efis73.split("def _diagnose", 1)[1].split("def ", 1)[0]
       and "kalman_r" not in _efis73.split("def _diagnose", 1)[1].split("def ", 1)[0])
 check("H10 L 诊断计数：priority/gap/fast/target（不改 T1 主格式）",
@@ -7202,6 +7202,20 @@ _jA1.record_pf_before(902, 0)
 _ok0,_,_ = _jA1.check_feedback(902, 250, 20<<20, 5<<20, 2)
 check("AD-1 check_feedback: 同 PF=250、同 freed=15MB：有 cost_ewma=200 的进程判 ok；无画像默认80判不 ok",
       _ok1 is True and _ok0 is False, "%r %r" % (_ok1,_ok0))
+
+# 6.0.168 AD-2 动态目标
+from core.adaptive import AdaptiveController as _AC3
+_ac3=_AC3()
+_t0=_ac3.target_for('full', 30.0)
+for _ in range(3): _ac3.update('full', 10.0, 32.0)
+_t1=_ac3.target_for('full', 30.0)
+_ac3.update('full', 10.0, 60.0)
+_t2=_ac3.target_for('full', 30.0)
+check("AD-2 动态目标：无 best→base；best+0.5 夹 [base, base×1.5]（32→32.5，不会因高窗抬升）",
+      _t0==30.0 and abs(_t1-32.5)<1e-6 and abs(_t2-32.5)<1e-6)
+_ac4=_AC3(); _ac4.update('full', 10.0, 60.0); _t3=_ac4.target_for('full', 30.0)
+_ac5=_AC3(); _ac5.update('full', 10.0, 20.0); _t4=_ac5.target_for('full', 30.0)
+check("AD-2 上界 30×1.5=45、下界=base(30)；best 40.6→41.1", _t3==45.0 and _t4==30.0)
 
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")

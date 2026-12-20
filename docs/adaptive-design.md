@@ -2,7 +2,7 @@
 
 > 2026-12-21 建立。记录「哪些写死的值该改成自适应、按什么证据设计、怎么落地、怎么验收」。
 > 用法：**一次只设计并实施一项（一个杠杆）** → 完成后把状态改为「已实施 + 版本」。未列证据的项保持「待证据」，不靠感觉动。
-> 当前进度：**AD-1 已设计并实施（6.0.167）**；其余见下表。
+> 当前进度：**AD-1 已实施（6.0.167）、AD-2 已实施（6.0.168）**；其余见下表。
 
 ## 0. 原则
 
@@ -35,7 +35,7 @@
 | ID | 位置 / 对象 | 现固定值 | 证据 | 方向 | 状态 |
 |---|---|---|---|---|---|
 | AD-1 | `judger.check_feedback` 的 allowed_pf；`procscore.PF_BASE` | 120、50·dt、40·passes、10/MB；PF_BASE 40 | 6.0.165 `ps` 末 27/18/15；两处各自假设 40 | 统一到 `profile.cost_ewma`，一个 `core/pfcost.py` | **已实施 6.0.167** |
-| AD-2 | `modes.MODE_POLICIES` target / trigger_margin | 50/40/30/20；0/2 | 30% 不可达（6.0.159：已用 7.65G vs 30%=5.07G；6.0.165 最佳无感 40.6） | 「实测底 + 余量」动态目标，模式只做上下界 | 设计中（下一项） |
+| AD-2 | `modes.effective_target` / `MODE_POLICIES.target` | 50/40/30/20 硬常数 | 30% 不可达（6.0.159：已用 7.65G vs 30%=5.07G；6.0.165 最佳无感 40.6）；over 恒 100% | 动态目标 = 好窗 best + 0.5，夹 [base, 1.5×base]（`TARGET_DYNAMIC`） | **已实施 6.0.168** |
 | AD-3 | `cleaner._composite_score_v2` 权重 | 0.6−kw、kw=.3、0.2 WS、0.2 regrowth、0.15 cost、0.15 bonus、`COMPOSITE_*` | 手拼权重无验证；6.0.165 sweep 27.8 候选中试 20.8 | 由实际释放结果学的阶梯权重（bandit 式） | 待设计 |
 | AD-4 | `pressure.LOW_YIELD_*` | 64MB / FULL 16MB / over 1.0 / 24s·60s 上限 | 6.0.150 放开后 tx 4.8→8.6 但占用不动；6.0.165 low 4.9、cd 12.6 | 低产线按该模式近期释放分位数 | 待设计 |
 | AD-5 | `cleaner._trim_interval` | 0.3s 下限、2.0s 上限、0.1×x_freed | 用 refill_ewma 但上下限固定 | 上下限随 i | 待设计 |
@@ -102,13 +102,56 @@
 
 - 不改 safety gate、不改 freed 计算、不动 target、不动学习率/EWMA λ。
 
-## 4. 每项设计的模板（AD-2 起照此写）
+## 4. AD-2 动态目标（6.0.168，已实施）
+
+### 4.1 问题
+
+`MODE_POLICIES.target` 是 50/40/30/20 的硬常数。6.0.165 full 76 窗 `over` 恒 100%：每个采样 tick 的占用都高于
+这个目标；6.0.159 快照已用 7.65GB 而 30% 目标 = 5.07GB —— 永远达不到；同一批数据里好窗最低 40.6。
+
+这个不可达的常数被多处当真比较：`PidController` 的 error=usage−target（误差常年 12 点 → aggressiveness 饱和）、
+EFIS 的 `mem_avg > target` 分支、B 行的 over。结果这些判断全都失去分辨力。
+
+### 4.2 设计
+
+| 量 | 定义 |
+|---|---|
+| `best` | ADAPT 每模式记录的好窗（ui≤good_ms）B 均最低水位（6.0.165 full = 40.6） |
+| `TARGET_DYNAMIC` | `{headroom_pt: 0.5, max_mul: 1.5}` |
+| `effective_target(mode)` | `clamp(best + 0.5, base, base×1.5)`；无 best → base |
+
+- 0.5pt 抖动余量：窗口 B 均本身有 ±0.3 的跳动，不给余量会被单窗噪声反复击穿。
+- 下界 = 原 target（原目标仍是最低追求；动态目标只会向其合法方向抬）；上界 1.5×（normal 75 / deep 60 / full 45 / extreme 30）
+  防目标被抬高到破坏模式语义。
+- 新增 `AdaptiveController.target_for(mode, base)`；`modes.effective_target` 调它 → 唯一来源。
+- 消费方全部改走 `effective_target`：pressure `_target_for`（原有）、`efis.get_params` 的 target_usage、
+  `efis` 诊断 target、`engine._target_priority_now` 的 fallback；judger 的 PID target 经 efis_params 同步得到同值。
+
+### 4.3 全局一致性
+
+- `get_policy(m).target` 数值不变（[50,40,30,20] 仍被测试锁定）→ 语义=**下界**，不是唯一真相。
+- EFIS 的 target_usage 仍是只读注入、不在白名单里自动调。
+- 无持久化：重启后 best=None → 先回 base（一个窗口内），有好窗后即变为动态值。是重新观测，不是事故回滚。
+
+### 4.4 验收
+
+- 单测：无 best→base；best=32 → 32.5；best=60 → 上界 45；best=20 → 下界 30。回归 1249 全绿。
+- 下一轮 full ≥30 窗：D 行 `target=` 随 best 走（预期 41 左右）；`over` 不再是恒 100%；看 aggressiveness 下降
+  后 `pct` 是否被反推上升（预期：仍能回到 target 附近）。
+
+### 4.5 不做
+
+- 不改 trigger_margin（AD-9）、不改 mode target 常数、不引入持久化。
+
+## 5. 每项设计的模板（AD-3 起照此写）
 
 ```text
 ### 问题 → 证据（版本/窗数/字段）→ 设计（公式/数据源）→ 全局消费方 → 验收 → 回退 → 不做
 ```
 
-## 5. 后续记录
+## 6. 后续记录
 
 - 2026-12-21 6.0.167：AD-1 实施。`core/pfcost.py` 新增；`judger.check_feedback` 使用 expected/allowed；
   `_trim_record` 传 name；`ProcScoreBoard.record(base_pf=)`，`_score` 用 excess_pf；`check_feedback` 仍带旧公式 except 回落。回归 +2 → 1247。
+
+- 2026-12-21 6.0.168：AD-2 实施。modes.TARGET_DYNAMIC；adaptive.AdaptiveController.target_for；modes.effective_target → target_for；efis.get_params/诊断、engine._target_priority_now 的 policy.target 直读改为 effective_target。回归 1249（+2）。

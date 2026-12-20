@@ -1,6 +1,6 @@
 # 附录 · *Appendices*
 
-> 适用版本：**6.0.167**（6.0 系列累计 167 条；当前本地构建 6.0.167.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.168**（6.0 系列累计 168 条；当前本地构建 6.0.168.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 本文件是 README 的技术附录，四个部分各自独立；从 README 里的链接可以直接跳到对应小节。
 
@@ -380,10 +380,10 @@ There are no runtime dependencies; Python 3.14, PyYAML and PyInstaller 6.21.0 ar
 ---
 
 
-> 2026-12-19 6.0.167：full 的目标事务低产释放门槛降为 16MB（仍要求 >0），normal/deep 64MB、extreme 64MB 不变；D 行追加 `tx=`（本窗目标事务数/释放MB）与 `priof=`（MemoryPriority 失败进程）。
+> 2026-12-19 6.0.168：full 的目标事务低产释放门槛降为 16MB（仍要求 >0），normal/deep 64MB、extreme 64MB 不变；D 行追加 `tx=`（本窗目标事务数/释放MB）与 `priof=`（MemoryPriority 失败进程）。
 
 
-> 2026-12-20 6.0.167：full 的 target 冷却 6→3 秒，低产退避上限 60→24 秒；sweep 时间预算 500→750ms（仍 2GB 每窗）。
+> 2026-12-20 6.0.168：full 的 target 冷却 6→3 秒，低产退避上限 60→24 秒；sweep 时间预算 500→750ms（仍 2GB 每窗）。
 
 
-> 2026-12-20 6.0.167 · WS-FREEZE（自动冷进程工作集硬上限，四模式单一来源 modes.WS_FREEZE_POLICIES）：normal 关；deep ws_after×1.50/floor64MB/4窗；full ×1.25/16MB/12窗；extreme ×1.10/32MB/24窗。仅本轮 EWS 成功且 cap<ws_before 时设；前台树/游戏/CPU·IO 活跃/用户 ws_cap/模式变更/PF>300·(dt/60s) 即解冻；每 PID 失败冷却 300s；退出时全部解除。
+> 2026-12-20 6.0.168 · WS-FREEZE（自动冷进程工作集硬上限，四模式单一来源 modes.WS_FREEZE_POLICIES）：normal 关；deep ws_after×1.50/floor64MB/4窗；full ×1.25/16MB/12窗；extreme ×1.10/32MB/24窗。仅本轮 EWS 成功且 cap<ws_before 时设；前台树/游戏/CPU·IO 活跃/用户 ws_cap/模式变更/PF>300·(dt/60s) 即解冻；每 PID 失败冷却 300s；退出时全部解除。

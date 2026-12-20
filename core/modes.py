@@ -35,9 +35,19 @@ def get_policy(mode):
     return MODE_POLICIES.get(mode if mode in MODE_POLICIES else "normal", MODE_POLICIES["normal"])
 
 
+# 2026-12-21 6.0.168 AD-2：动态目标（设计见 docs/adaptive-design.md §4）。
+# 目标 = 好窗实测最低水位 best + 0.5 抖动余量，夹在 [base, base×1.5]；无 best → base（原常数）。
+TARGET_DYNAMIC = {"headroom_pt": 0.5, "max_mul": 1.5}
+
+
 def effective_target(mode, efis_target=None):
-    """模式目标唯一来源；efis_target 参数仅为旧调用方兼容，不再参与计算。"""
-    return float(get_policy(mode).target)
+    """模式目标唯一来源：AD-2 动态目标（best+余量，夹 [base, base×max_mul]）；efis_target 仅为旧调用方兼容。"""
+    _base = float(get_policy(mode).target)
+    try:
+        from core.adaptive import ADAPT
+        return float(ADAPT.target_for(mode, _base))
+    except Exception:
+        return _base
 
 
 # 2026-12-20 6.0.153：WS-FREEZE（自动冷进程工作集硬上限）参数表——四模式单一来源。

@@ -22,6 +22,20 @@ class AdaptiveController:
     def intensity(self, mode):
         return float(self._st.get(mode, self._st["normal"])["i"])
 
+    def target_for(self, mode, base):
+        """AD-2 动态目标：好窗 best + 余量，夹 [base, base×max_mul]；无 best → base。"""
+        try:
+            from core.modes import TARGET_DYNAMIC
+            s = self._st.get(mode)
+            b = s.get("best") if s else None
+            if b is None:
+                return float(base)
+            val = float(b) + float(TARGET_DYNAMIC.get("headroom_pt", 0.5))
+            hi = float(base) * float(TARGET_DYNAMIC.get("max_mul", 1.5))
+            return max(float(base), min(hi, val))
+        except Exception:
+            return float(base)
+
     def cooldown_mul(self, mode):
         """模式差异化：mul=1+cd_gain*(0.5−i) 再夹到该模式 clamp。i=0.5 恒为 1.0。"""
         pol = ADAPTIVE_POLICIES.get(mode, ADAPTIVE_POLICIES["normal"])

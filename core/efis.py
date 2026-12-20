@@ -3,7 +3,7 @@ EFIS 调参器 —— 因果诊断驱动的 10 参数自适应
 目标（target）与 kalman_r 由 ModePolicy 单一给值；EFIS 只调有消费方/规则的操作参数。
 按清理模式 4 组隔离（每组白名单见 MODE_TUNE_WHITELIST）；状态 schema v6（整套重置基线）
 """
-from core.modes import get_policy
+from core.modes import get_policy, effective_target
 import os, time, json
 from collections import deque
 
@@ -163,7 +163,7 @@ class EfisController:
         _p = dict(self._group(_m)["params"])
         try:
             _pol = get_policy(_m)
-            _p["target_usage"] = float(_pol.target)
+            _p["target_usage"] = float(effective_target(_m))
             _p["kalman_r"] = float(_pol.kalman_r)
         except Exception:
             pass
@@ -379,7 +379,7 @@ class EfisController:
         agg_mean = sum(s.get("agg", 0.5) for s in w) / n
         agg_change = sum(abs(s.get("agg", 0.5) - agg_mean) for s in w) / n
         results = {}
-        target = float(get_policy(self.current_mode).target)
+        target = float(effective_target(self.current_mode))
         if deepen_waste and deepen_cnt > 0:
             results["deepen_theta"] = +1
         elif theta_above < 0.15 and mem_avg > target:
