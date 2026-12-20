@@ -2488,7 +2488,7 @@ class MemWiseEngine:
             _tbd = getattr(self, "_tgt_block", {}) or {}
             _tb_s = ",".join("%s:%d" % (k, v) for k, v in sorted(_tbd.items(), key=lambda kv: -kv[1])[:6]) or "-"
             _pf_s = ",".join("%s:%d" % (k, v) for k, v in sorted(_pfb.items(), key=lambda kv: -kv[1])[:5]) or "-"
-            _d = "D|mode=%s|closed=%d|pending=%s|pct=%.1f|avail=%.2f|agg=%.2f|dur=%.0f|"                  "b=%.1f/%.1f/%.1f|over=%d/%d|target=%.0f|freed=%.0f|net=%.0f|src=%s|"                  "l2=%d|fail=%d|probe=%d/%d|rounds=%d|l3=%d|deepen=%d|rb=%d/%d|"                  "sweep=%d/%d/%d/%d/%.0f|block=%s|skip=%s|"                  "ops=%d,%d,%d,%d,%d|sys=%d/%d/%d|low=%d|cd=%.0f|theta=%.2f/%.2f|pf=%.0f|prio=%d/%d/%d|tx=%d/%.0f|priof=%s|tb=%s|frz=%d/%d/%d" % (
+            _d = "D|mode=%s|closed=%d|pending=%s|pct=%.1f|avail=%.2f|agg=%.2f|dur=%.0f|"                  "b=%.1f/%.1f/%.1f|over=%d/%d|target=%.0f|freed=%.0f|net=%.0f|src=%s|"                  "l2=%d|fail=%d|probe=%d/%d|rounds=%d|l3=%d|deepen=%d|rb=%d/%d|"                  "sweep=%d/%d/%d/%d/%.0f|block=%s|skip=%s|"                  "ops=%d,%d,%d,%d,%d|sys=%d/%d/%d|low=%d|cd=%.0f|theta=%.2f/%.2f|pf=%.0f|prio=%d/%d/%d|tx=%d/%.0f|priof=%s|tb=%s|frz=%d/%d/%d|fzrel=%s" % (
                 mode, 1 if closed else 0, pending_text or "-",
                 float(stats.get("mem_pct", 0)), float(stats.get("avail", 0)) / (1 << 30), float(stats.get("agg", 0)),
                 float(stats.get("cycle_duration", 0)), float(_t.get("avg", 0)), float(_t.get("min", 0)), float(_t.get("max", 0)),
@@ -2508,7 +2508,7 @@ class MemWiseEngine:
                 float(getattr(self, "_cycle_pf", 0.0)),
                 int(getattr(self.cleaner, "_prio_set_n", 0) or 0), int(getattr(self.cleaner, "_prio_restored_n", 0) or 0),
                 int(getattr(self.cleaner, "_prio_fail_n", 0) or 0),
-                int(getattr(self, "_tx_win_n", 0) or 0), float(getattr(self, "_tx_win_gain", 0) or 0) / (1 << 20), _pf_s, _tb_s, len(getattr(self.cleaner, "_auto_freeze", {}) or {}), int(getattr(self.cleaner, "_auto_freeze_new_n", 0) or 0), int(getattr(self.cleaner, "_auto_freeze_released_n", 0) or 0))
+                int(getattr(self, "_tx_win_n", 0) or 0), float(getattr(self, "_tx_win_gain", 0) or 0) / (1 << 20), _pf_s, _tb_s, len(getattr(self.cleaner, "_auto_freeze", {}) or {}), int(getattr(self.cleaner, "_auto_freeze_new_n", 0) or 0), int(getattr(self.cleaner, "_auto_freeze_released_n", 0) or 0), ",".join("%s:%d" % (k, v) for k, v in sorted((getattr(self.cleaner, "_auto_freeze_rel", {}) or {}).items(), key=lambda kv: -kv[1])[:6]) or "-")
             _log_write("诊断", _d, raw=True)
         except Exception:
             pass

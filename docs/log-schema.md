@@ -1,6 +1,6 @@
 # MemWise 日志编码规范（T1 / C / B / O / S / R / L / P）
 
-> 适用版本：**6.0.153**（6.0 系列累计 153 条；当前本地构建 6.0.153.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.154**（6.0 系列累计 154 条；当前本地构建 6.0.154.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 > 高频周期日志采用位置编码：首字段标识类型，字段顺序固定；T1/C/B/O/R/L/P 行不带 `[时间][类别]` 前缀（raw 写出），时间由 T1 的 epoch 提供；`[启动]` 的 S 行带常规前缀。低频 `[启动]`/`[界面]`/`[异常]`/`[配置]` 保留可读文本。
 
@@ -101,7 +101,7 @@ S|mode|interval|gap|em|passes|ops|log|lang|never|game
 K/C 的 reasons 均使用上述短码（C 最多 8 项，T1 最多 5 项）。
 
 
-## D 行（2026-12-19 · 6.0.153 起 · 四模式每窗诊断）
+## D 行（2026-12-19 · 6.0.154 起 · 四模式每窗诊断）
 
-- `D|mode=…|closed=…|pending=…|pct=…|avail=…|agg=…|dur=…|b=均/最低/最高|over=超目标tick/总tick|target=…|freed=…|net=…|src=源:MB,…|l2=…|fail=…|probe=成功/总数|rounds=…|l3=…|deepen=…|rb=候选/命中|sweep=候选/选中/尝试/命中/释放MB|block=fg…,cpu…,io…,act…,done…,core…,cap…,sm…|skip=…|ops=standby,modified,filecache,volume,registry|sys=global/shell/combine|low=…|cd=…|theta=均值/高θ占比|pf=…|prio=设/恢复/失败|tx=本窗目标事务数/释放MB|priof=失败进程:次数（前5）|tb=目标事务被挡原因:次数（前6）|frz=活跃冻结/本窗新冻/累计解冻`
+- `D|mode=…|closed=…|pending=…|pct=…|avail=…|agg=…|dur=…|b=均/最低/最高|over=超目标tick/总tick|target=…|freed=…|net=…|src=源:MB,…|l2=…|fail=…|probe=成功/总数|rounds=…|l3=…|deepen=…|rb=候选/命中|sweep=候选/选中/尝试/命中/释放MB|block=fg…,cpu…,io…,act…,done…,core…,cap…,sm…|skip=…|ops=standby,modified,filecache,volume,registry|sys=global/shell/combine|low=…|cd=…|theta=均值/高θ占比|pf=…|prio=设/恢复/失败|tx=本窗目标事务数/释放MB|priof=失败进程:次数（前5）|tb=目标事务被挡原因:次数（前6）|frz=活跃冻结/本窗新冻/累计解冻|fzrel=解冻原因:次数（前6）`
 - 每窗报告后写；四模式统一。非 full 的 `sweep`/`block` 为 0/-；`D` 不替代 T1/C/B/O，只作诊断。

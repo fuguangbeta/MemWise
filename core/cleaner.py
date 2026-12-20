@@ -83,6 +83,7 @@ class PareCleaner:
         self._auto_freeze_new_n = 0
         self._auto_freeze_block_until = {}
         self._auto_freeze_released_n = 0
+        self._auto_freeze_rel = {}          # 6.0.154：本窗解冻原因计数
         self._in_internal_gap = False
         self._prio_restored_n = 0  # 诊断计数：MemoryPriority 恢复成功次数（累计）
         self._prio_fail_n = 0      # 诊断计数：MemoryPriority 降为 1 失败次数（累计；区分“无候选”与“设置被拒”）
@@ -1389,14 +1390,20 @@ class PareCleaner:
                 pm = {}
             with self._lock:
                 self._auto_freeze[pid] = {"cap": cap, "orig_max": int(orig or 0), "mode": mode,
-                                           "pf": int(pm.get("pf", 0) or 0), "ts": now}
+                                           "pf": int(pm.get("pf", 0) or 0), "ts": now,
+                                           "name": str(getattr(snap, "name", "?") or "?")[:24]}
                 self._auto_freeze_new_n += 1
                 _fs = set(getattr(self.judger, "_auto_frozen_pids", set())); _fs.add(pid)
                 self.judger._auto_frozen_pids = _fs
+            try:
+                from .engine import _diag_log
+                _diag_log("wsfrz set pid=%s name=%s cap=%.0fMB before=%.0f after=%.0fMB" % (pid, str(getattr(snap, "name", "?"))[:24], cap / (1 << 20), wsb / (1 << 20), wsa / (1 << 20)))
+            except Exception:
+                pass
         except Exception:
             pass
 
-    def _auto_freeze_release(self, pid, set_block=False):
+    def _auto_freeze_release(self, pid, set_block=False, reason="?"):
         """解除一个自动冻结（clear_ws_cap 还原原 max）；可置 300s 禁冻冷却（PF 超阈）。"""
         try:
             with self._lock:
@@ -1412,6 +1419,15 @@ class PareCleaner:
             if set_block:
                 self._auto_freeze_block_until[int(pid)] = time.time() + 300.0
             self._auto_freeze_released_n = int(getattr(self, "_auto_freeze_released_n", 0)) + 1
+            try:
+                _rr = getattr(self, "_auto_freeze_rel", None)
+                if _rr is None:
+                    _rr = self._auto_freeze_rel = {}
+                _rr[reason] = int(_rr.get(reason, 0)) + 1
+                from .engine import _diag_log
+                _diag_log("wsfrz rel pid=%s name=%s reason=%s cap=%.0fMB" % (pid, rec.get("name", "?"), reason, int(rec.get("cap", 0)) / (1 << 20)))
+            except Exception:
+                pass
         except Exception:
             pass
 
@@ -1441,22 +1457,23 @@ class PareCleaner:
                     continue
                 _rel = False
                 try:
+                    _why = ""
                     if (not _pol) or _rec.get("mode") != _cur:
-                        _rel = True
+                        _why = "mode"
                     elif getattr(_s, "fg", False) or _pid in getattr(self.judger, "_fg_protect_pids", set()):
-                        _rel = True
+                        _why = "fg"
                     elif self.game_mode and _pid in getattr(self.judger, "_game_pid_set", set()):
-                        _rel = True
+                        _why = "game"
                     elif float(getattr(_s, "cpu", 0.0) or 0.0) >= self.judger._gate("cpu_gate", 8.0):
-                        _rel = True
+                        _why = "cpu"
                     elif self.judger._io_active(_pid):
-                        _rel = True
+                        _why = "io"
                     elif self.judger.ws_cap_blocked(getattr(_s, "path", None)):
-                        _rel = True
+                        _why = "usercap"
                 except Exception:
                     _rel = False
-                if _rel:
-                    self._auto_freeze_release(_pid)
+                if _why:
+                    self._auto_freeze_release(_pid, reason=_why)
                     continue
                 try:
                     _pm = winapi.get_process_memory(_pid) or {}
@@ -1464,7 +1481,7 @@ class PareCleaner:
                     _d = _pf - int(_rec.get("pf", _pf) or 0)
                     _dt = max(0.001, _now - float(_rec.get("ts", _now) or _now))
                     if _d > int((_pol or {}).get("pf_max", 300)) * max(1.0, _dt / 60.0):
-                        self._auto_freeze_release(_pid, set_block=True)
+                        self._auto_freeze_release(_pid, set_block=True, reason="pf")
                         continue
                     _rec["pf"] = _pf; _rec["ts"] = _now
                 except Exception:
@@ -1482,6 +1499,7 @@ class PareCleaner:
         self._in_internal_gap = bool(internal_gap)
         if not internal_gap:
             self._auto_freeze_new_n = 0
+            self._auto_freeze_rel = {}
         self.judger._mode_guard = _guard_for_mode(_mode)
         try:
             from .modes import get_policy as _gp
