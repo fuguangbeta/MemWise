@@ -35,6 +35,8 @@ class TargetController:
         self._win = self._new_window()
         self._last_end = {}
         self._low_streak = {}
+        self._gain_ewma = {}   # AD-4：每模式近期 target 事务释放量 EWMA（字节）
+        self._gain_n = {}      # AD-4：样本数（≥5 才启用自适应低产线）
         self._mode_seen = None
         self._last_pct = None
         self._low_events = 0
@@ -71,6 +73,17 @@ class TargetController:
     def _target_for(self, mode):
         # 目标单一来源：ModePolicy.target（EFIS 不再保存/调整目标）。
         return effective_target(mode)
+
+    def low_yield_bytes(self, mode):
+        """AD-4：低产线 = 该模式近期 target 释放 EWMA 的一半（夹 1MB..原固定值）。
+        样本 <5 或 ewma=0 → 原固定值（旧行为）。"""
+        base = LOW_YIELD_BYTES_FULL if mode == "full" else LOW_YIELD_BYTES
+        try:
+            if int(self._gain_n.get(mode, 0)) >= 5 and float(self._gain_ewma.get(mode, 0.0)) > 0:
+                return max(1 << 20, min(float(base), float(self._gain_ewma[mode]) * 0.5))
+        except Exception:
+            pass
+        return base
 
     def cooldown_for(self, mode):
         base = COOLDOWN_AFTER_END.get(mode, 30.0)
@@ -117,7 +130,12 @@ class TargetController:
                 _b_first = bool(get_policy(mode).target_b_first)
             except Exception:
                 _b_first = False
-            _low_bytes = LOW_YIELD_BYTES_FULL if mode == "full" else LOW_YIELD_BYTES
+            try:
+                self._gain_ewma[mode] = 0.75 * float(self._gain_ewma.get(mode, 0.0)) + 0.25 * max(0, int(gain_bytes or 0))
+                self._gain_n[mode] = int(self._gain_n.get(mode, 0)) + 1
+            except Exception:
+                pass
+            _low_bytes = self.low_yield_bytes(mode)
             if gain < _low_bytes or (over and not _b_first):
                 self._low_streak[mode] = int(self._low_streak.get(mode, 0) or 0) + 1
                 self._low_events += 1

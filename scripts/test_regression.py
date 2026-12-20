@@ -7234,6 +7234,15 @@ for _ in range(100): _sw3b.update((1.0,1.0,1.0,1.0,1.0), 0.0, 1.0)
 _sw3bw=_sw3b.weights()
 check("AD-3 权重下限：持续误差向下夹在 .10/.10/−.225", abs(_sw3bw[0]-0.10)<1e-9 and abs(_sw3bw[2]+0.225)<1e-9)
 
+# 6.0.170 AD-4 自适应低产线
+from core.pressure import LOW_YIELD_BYTES_FULL as _LY4
+_c4, _e4, _p4 = _mk63("full", 30)
+_t4a = _p4.low_yield_bytes("full")
+for _j4 in range(6): _p4.note_target_result("full", 20<<20, now=6000.0+_j4)
+_t4b = _p4.low_yield_bytes("full")
+_ew4 = _p4._gain_ewma["full"]
+check("AD-4 低产线：<5 样本→原 16MB；6 次 20MB 后→min(16MB, 0.5×EWMA)", _t4a == _LY4 and _t4b < _LY4 and abs(_t4b - _ew4*0.5) < 1)
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:

@@ -2,7 +2,7 @@
 
 > 2026-12-21 建立。记录「哪些写死的值该改成自适应、按什么证据设计、怎么落地、怎么验收」。
 > 用法：**一次只设计并实施一项（一个杠杆）** → 完成后把状态改为「已实施 + 版本」。未列证据的项保持「待证据」，不靠感觉动。
-> 当前进度：**AD-1（6.0.167）、AD-2（6.0.168）、AD-3（6.0.169）已实施**；其余见下表。
+> 当前进度：**AD-1（6.0.167）…AD-4（6.0.170）已实施**；其余见下表。
 
 ## 0. 原则
 
@@ -37,7 +37,7 @@
 | AD-1 | `judger.check_feedback` 的 allowed_pf；`procscore.PF_BASE` | 120、50·dt、40·passes、10/MB；PF_BASE 40 | 6.0.165 `ps` 末 27/18/15；两处各自假设 40 | 统一到 `profile.cost_ewma`，一个 `core/pfcost.py` | **已实施 6.0.167** |
 | AD-2 | `modes.effective_target` / `MODE_POLICIES.target` | 50/40/30/20 硬常数 | 30% 不可达（6.0.159：已用 7.65G vs 30%=5.07G；6.0.165 最佳无感 40.6）；over 恒 100% | 动态目标 = 好窗 best + 0.5，夹 [base, 1.5×base]（`TARGET_DYNAMIC`） | **已实施 6.0.168** |
 | AD-3 | `cleaner._composite_score_v2` 的 3 个手拼权重 | ws .2 / regrowth .2 / cost −.15（θ/xfreed 已由 EFIS kw 调） | 手拼无验证；6.0.165 sweep 27.8 候选中试 20.8（时间预算耗尽 → 排序决定谁被清） | 在线 LMS：reward=min(1,freed/scale)，w+=η·err·φ；clamp 基线 ±50% | **已实施 6.0.169** |
-| AD-4 | `pressure.LOW_YIELD_*` | 64MB / FULL 16MB / over 1.0 / 24s·60s 上限 | 6.0.150 放开后 tx 4.8→8.6 但占用不动；6.0.165 low 4.9、cd 12.6 | 低产线按该模式近期释放分位数 | 待设计 |
+| AD-4 | `pressure.LOW_YIELD_*` 低产线 | 64MB / FULL 16MB（硬） | 6.0.165 tx 5.9→64MB/window ≈10.8MB/事务；low 4.9/窗、cd 12.6 → 多被判低产 | 按该模式近期 target 释放 EWMA 的一半（≥5 样本；夹 1MB..原固定值） | **已实施 6.0.170** |
 | AD-5 | `cleaner._trim_interval` | 0.3s 下限、2.0s 上限、0.1×x_freed | 用 refill_ewma 但上下限固定 | 上下限随 i | 待设计 |
 | AD-6 | fast-track 门槛 | 500/350/200 KB/s、300MB | 无直接验证 | 实测回填 vs 预测 | 待证据 |
 | AD-7 | sweep 准入 | CPU 8% / IO 4MB/s / WS 1MB / low_activity 1 轮 | 6.0.165 block：cpu0 io0 act0 → 本地未咬合 | 本机分位数替换绝对门 | 待证据 |
@@ -178,13 +178,42 @@ EFIS 的 `mem_avg > target` 分支、B 行的 over。结果这些判断全都失
 
 - 不动 kw（EFIS 已有）、不动 bonus、不动归一尺。
 
-## 6. 每项设计的模板（AD-4 起照此写）
+## 6. AD-4 低产线自适应（6.0.170，已实施）
+
+### 6.1 问题
+
+低产线 `LOW_YIELD_BYTES_FULL = 16MB`（其它 64MB）是拍出来的硬数。6.0.165：tx 5.9 次/窗 / 64MB → 平均每事务≈10.8MB；
+low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低产」→ 退避。
+「低产」应相对：拿本模式近期真实释放来定，而不是拿一个跨机器跨负载的固定 MB 数。
+
+### 6.2 设计
+
+- TargetController 每模式 `_gain_ewma`（α=.25，字节；含 0 样本一起 EWMA）+ `_gain_n`。
+- `low_yield_bytes(mode)` = base（原固定值）当 n<5 或 ewma≤0；否则 `clamp(0.5×ewma, 1MB, base)`。
+- `note_target_result` 的低产判据用它替换原固定比较；`LOW_YIELD_OVER_MARGIN` / `target_b_first` 的超目标规则不动。
+- 原固定值现在只是**上限**（自适应只会收紧下限，不会比原来更松）。
+
+### 6.3 一致性
+
+- 只有 note_target_result 消费 `low_yield_bytes`；`cooldown_for` / `can_start` 不变。
+- <5 样本保持旧值时回归逐位不变（1251→1252 只多新增的断言）。
+
+### 6.4 验收
+
+- 新测试：<5 样本 → 16MB；6 次 20MB → ewma 16.44MB → 低产线 8.22MB。
+- 数据：`low` 应下降、`tx` 可能升；看 pct 是否改善、ui 是否稳。
+
+### 6.5 不做
+
+- 不动冷却上限/倍率、over 规则、cwnd 之类。
+
+## 7. 每项设计的模板（AD-5 起照此写）
 
 ```text
 ### 问题 → 证据（版本/窗数/字段）→ 设计（公式/数据源）→ 全局消费方 → 验收 → 回退 → 不做
 ```
 
-## 7. 后续记录
+## 8. 后续记录
 
 - 2026-12-21 6.0.167：AD-1 实施。`core/pfcost.py` 新增；`judger.check_feedback` 使用 expected/allowed；
   `_trim_record` 传 name；`ProcScoreBoard.record(base_pf=)`，`_score` 用 excess_pf；`check_feedback` 仍带旧公式 except 回落。回归 +2 → 1247。
@@ -192,3 +221,5 @@ EFIS 的 `mem_avg > target` 分支、B 行的 over。结果这些判断全都失
 - 2026-12-21 6.0.168：AD-2 实施。modes.TARGET_DYNAMIC；adaptive.AdaptiveController.target_for；modes.effective_target → target_for；efis.get_params/诊断、engine._target_priority_now 的 policy.target 直读改为 effective_target。回归 1249（+2）。
 
 - 2026-12-21 6.0.169：AD-3 实施。core/scoreweights.py；_composite_features；_composite_score_v2 读 SCOREW；_trim_record update；D 行 sw=。回归 1251（+2）。
+
+- 2026-12-21 6.0.170：AD-4 实施。pressure.TargetController: low_yield_bytes()（_gain_ewma α.25，_gain_n≥5，0.5×ewma 夹 1MB..base）；note_target_result 用它。回归 1252（+1）。
