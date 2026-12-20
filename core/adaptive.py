@@ -6,16 +6,12 @@
 因此 bad 只认 >150ms；25–150ms 为中性观察。"""
 import threading
 
+from core.modes import ADAPTIVE_POLICIES
+
 
 class AdaptiveController:
-    INIT = 0.5
-    GOOD_MS = 25.0
-    BAD_MS = 150.0
-    STEP = 0.07
-    DECAY = 0.5
-
     def __init__(self):
-        self._st = {m: {"i": self.INIT, "good": 0, "bad": 0, "best": None, "n": 0}
+        self._st = {m: {"i": float(ADAPTIVE_POLICIES[m]["init"]), "good": 0, "bad": 0, "best": None, "n": 0}
                     for m in ("normal", "deep", "full", "extreme")}
         self._lock = threading.Lock()
 
@@ -23,14 +19,17 @@ class AdaptiveController:
         return float(self._st.get(mode, self._st["normal"])["i"])
 
     def cooldown_mul(self, mode):
-        """i=0.5 → 1.0（不变）；i=1 → 0.6（更高强度）；i=0.1 → 1.32（更保守）。"""
+        """模式差异化：mul=1+cd_gain*(0.5−i) 再夹到该模式 clamp。i=0.5 恒为 1.0。"""
+        pol = ADAPTIVE_POLICIES.get(mode, ADAPTIVE_POLICIES["normal"])
         i = self.intensity(mode)
-        return max(0.5, 1.0 + 0.8 * (self.INIT - i))
+        v = 1.0 + float(pol["cd_gain"]) * (0.5 - i)
+        lo, hi = pol["cd_clamp"]
+        return max(lo, min(hi, v))
 
     def sweep_time_s(self, mode="full"):
         """i=0.5 → 0.75s（旧值）；i=1 → 1.125s；i=0.1 → 0.45s。"""
         i = self.intensity(mode)
-        return max(0.25, 0.75 + 0.75 * (i - self.INIT))
+        return max(0.25, 0.75 + 0.75 * (i - 0.5))
 
     def update(self, mode, ui_ms, pct=None, freed_mb=0.0, pf=0.0):
         if mode not in self._st:
@@ -41,14 +40,15 @@ class AdaptiveController:
             return
         if ui < 0:
             return
+        pol = ADAPTIVE_POLICIES.get(mode, ADAPTIVE_POLICIES["normal"])
         with self._lock:
             s = self._st[mode]
             s["n"] += 1
-            if ui > self.BAD_MS:
-                s["i"] = max(0.10, s["i"] * self.DECAY)
+            if ui > pol["bad_ms"]:
+                s["i"] = max(pol["i_min"], s["i"] * pol["decay"])
                 s["bad"] += 1
                 s["good"] = 0
-            elif ui <= self.GOOD_MS:
+            elif ui <= pol["good_ms"]:
                 s["good"] += 1
                 s["bad"] = 0
                 try:
@@ -56,10 +56,10 @@ class AdaptiveController:
                         s["best"] = float(pct)
                 except Exception:
                     pass
-                if s["good"] >= 3:
-                    s["i"] = min(1.0, s["i"] + self.STEP)
+                if s["good"] >= int(pol["streak"]):
+                    s["i"] = min(pol["i_max"], s["i"] + pol["step"])
                     s["good"] = 0
-            # 25 < ui <= 150: 中性，不奖不罚
+            # good_ms < ui <= bad_ms: 中性，不奖不罚
 
     def stat_str(self, mode):
         s = self._st.get(mode) or self._st["normal"]

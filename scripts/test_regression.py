@@ -7129,6 +7129,17 @@ check("WS-FREEZE 行为：EWS 后 cap=ws_after×ratio（160→200MB），冻结�
 _cF3.shutdown()
 _zw.update(_saved_wzf)
 
+# 6.0.161 四模式差异化自适应政策
+from core.modes import ADAPTIVE_POLICIES as _ADP
+from core.adaptive import AdaptiveController
+_adz=AdaptiveController()
+for _ in range(3): _adz.update('normal', 10.0, 45.0)
+_an=_adz.intensity('normal'); _af=_adz.intensity('full')
+check("四模式自适应差异：normal 4 窗才升且范围窄；full 3 窗升；bad 阈值/步长不同，初值仍 0.5 中性",
+      _an==0.5 and abs(_af-0.57)<1e-6 and _ADP['normal']['i_max']<=0.75
+      and _ADP['extreme']['bad_ms']==300.0 and _ADP['deep']['step']<_ADP['full']['step'],
+      "an=%r af=%r" % (_an,_af))
+
 # 6.0.160 自适应强度控制器（AIMD）行为
 from core.adaptive import AdaptiveController
 _ap=AdaptiveController()
