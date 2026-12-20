@@ -45,7 +45,7 @@ def effective_target(mode, efis_target=None):
 WS_FREEZE_POLICIES = {
     "normal": None,
     "deep": {"ratio": 1.50, "floor": 64 << 20, "per_window": 4, "pf_max": 300},
-    "full": {"ratio": 1.25, "floor": 64 << 20, "per_window": 12, "pf_max": 300},
+    "full": {"ratio": 1.25, "floor": 16 << 20, "per_window": 12, "pf_max": 300},
     "extreme": {"ratio": 1.10, "floor": 32 << 20, "per_window": 24, "pf_max": 300},
 }
 

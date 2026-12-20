@@ -7105,7 +7105,7 @@ _zw=WS_FREEZE_POLICIES
 check("WS-FREEZE 四模式表：normal 关；deep/full/extreme ratio/floor/配额/PF 上限齐全",
       _zw["normal"] is None and all(k in _zw[m] for m in ("deep","full","extreme") for k in ("ratio","floor","per_window","pf_max"))
       and (_zw["deep"]["ratio"],_zw["full"]["ratio"],_zw["extreme"]["ratio"])==(1.5,1.25,1.1)
-      and (_zw["deep"]["floor"],_zw["full"]["floor"],_zw["extreme"]["floor"])==(64<<20,64<<20,32<<20)
+      and (_zw["deep"]["floor"],_zw["full"]["floor"],_zw["extreme"]["floor"])==(64<<20,16<<20,32<<20)
       and (_zw["deep"]["per_window"],_zw["full"]["per_window"],_zw["extreme"]["per_window"])==(4,12,24))
 _lrF3=PareLearner(); _lrF3.thompson_score=lambda n:0.9
 _jF3=PareJudger(_lrF3, {"never": [], "efis_params": {}}); _cF3=PareCleaner(_jF3)

@@ -84,6 +84,7 @@ class PareCleaner:
         self._auto_freeze_block_until = {}
         self._auto_freeze_released_n = 0
         self._auto_freeze_rel = {}          # 6.0.154：本窗解冻原因计数
+        self._auto_freeze_skip = {}         # 6.0.156：本窗冻结跳过原因计数
         self._in_internal_gap = False
         self._prio_restored_n = 0  # 诊断计数：MemoryPriority 恢复成功次数（累计）
         self._prio_fail_n = 0      # 诊断计数：MemoryPriority 降为 1 失败次数（累计；区分“无候选”与“设置被拒”）
@@ -1352,38 +1353,46 @@ class PareCleaner:
     def _auto_freeze_try(self, snap, ws_before, ws_after):
         """EWS 成功后为冷后台进程设持久 working-set 硬上限（参数来自 modes.WS_FREEZE_POLICIES）。
         仅 cap<ws_before 才设；用户手动 ws_cap 优先（ws_cap_blocked 时跳过）；每窗配额由主轮重置。"""
+        def _sk(_c):
+            try:
+                _d = getattr(self, "_auto_freeze_skip", None)
+                if _d is None:
+                    _d = self._auto_freeze_skip = {}
+                _d[_c] = int(_d.get(_c, 0)) + 1
+            except Exception:
+                pass
         try:
             if getattr(self, "_manual_run", False):
-                return
+                _sk("manual"); return
             from .modes import get_ws_freeze_policy
             mode = getattr(self, "_mode_actual", "normal")
             pol = get_ws_freeze_policy(mode)
             if not pol:
-                return
+                _sk("modeoff"); return
             pid = int(snap.pid)
             if pid in getattr(self.judger, "_auto_frozen_pids", set()):
-                return
+                _sk("already"); return
             now = time.time()
             if now < float(self._auto_freeze_block_until.get(pid, 0.0) or 0.0):
-                return
+                _sk("block"); return
             if getattr(snap, "fg", False) or pid in getattr(self.judger, "_fg_protect_pids", set()):
-                return
+                _sk("fg"); return
             if self.game_mode and pid in getattr(self.judger, "_game_pid_set", set()):
-                return
+                _sk("game"); return
             if self.judger.ws_cap_blocked(getattr(snap, "path", None)):
-                return
+                _sk("usercap"); return
             wsa = int(ws_after or 0); wsb = int(ws_before or 0)
             if wsa <= 0 or wsa >= wsb:
-                return
+                _sk("ws0" if wsa <= 0 else "nowin"); return
             cap = max(int(pol["floor"]), int(wsa * float(pol["ratio"])))
             if cap >= wsb:
-                return
+                _sk("capge"); return
             with self._lock:
                 if self._auto_freeze_new_n >= int(pol["per_window"]):
-                    return
+                    _sk("quota"); return
             ok, _why, orig = winapi.set_ws_cap(pid, cap, int(pol["floor"]))
             if not ok:
-                return
+                _sk("setfail"); return
             try:
                 pm = winapi.get_process_memory(pid) or {}
             except Exception:
@@ -1500,6 +1509,7 @@ class PareCleaner:
         if not internal_gap:
             self._auto_freeze_new_n = 0
             self._auto_freeze_rel = {}
+            self._auto_freeze_skip = {}
         self.judger._mode_guard = _guard_for_mode(_mode)
         try:
             from .modes import get_policy as _gp
