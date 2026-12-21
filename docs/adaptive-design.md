@@ -248,3 +248,8 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
   达成（best 被刷新）→ cq_cool=0 继续下一轮；5 窗没达成 → cq_cool=3 窗冷却；坏窗（ui>bad_ms）立即取消并 cool=3。i 不 max 时不挑战。
 - target_for 在 cq_left>0 时减 1.0（仍夹 [base, base×1.5]）。日志 ai 不变；探索由 target 的下降（43→42 等）可读。
 - 回归 1254（+1）。
+
+### 6.0.175 真·修复：6.0.173 的 AD-3 v2 / AD-4 v2 没装上去（执行漏检）
+- 发现：6.0.173 的 code patch 没有命中（scoreweights 仍 6.0.169 v1；pressure 仍 0.5×EWMA）；6.0.173 commit 只改了文档/版本。6.0.174 的 30 窗与 19:23 的 66 窗都是旧行为学出来的。
+- 6.0.175 重新打上：scoreweights 中心化 (r−rm)−(p−pm) + WARMUP8 + ANCHOR.002 + DEADBAND .05 + ETA .01 + BUDGET .40（ws+reg 总和固定、不再双双顶格）；pressure 低产线 0.5→1.0×EWMA；两条旧测试换成 v2 断言。
+- 教训：patch 脚本必须 打印 count 并检查，脚本失败不能只靠后续 version bump 掩盖。

@@ -80,7 +80,7 @@ class TargetController:
         base = LOW_YIELD_BYTES_FULL if mode == "full" else LOW_YIELD_BYTES
         try:
             if int(self._gain_n.get(mode, 0)) >= 5 and float(self._gain_ewma.get(mode, 0.0)) > 0:
-                return max(1 << 20, min(float(base), float(self._gain_ewma[mode]) * 0.5))
+                return max(1 << 20, min(float(base), float(self._gain_ewma[mode]) * 1.0))
         except Exception:
             pass
         return base
