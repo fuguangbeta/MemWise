@@ -699,8 +699,8 @@ class PareCleaner:
         tw = 0.6 - kw
         w_ws, w_reg, w_cost = (0.20, 0.20, -0.15)
         try:
-            from .scoreweights import SCOREW
-            w_ws, w_reg, w_cost = SCOREW.weights()
+            from .weightbandit import WB
+            w_ws, w_reg, w_cost = WB.weights(getattr(self, "_mode_actual", "normal"))
         except Exception:
             pass
         bonus = 0.0

@@ -2525,6 +2525,11 @@ class MemWiseEngine:
             try:
                 from .adaptive import ADAPT as _ADP
                 _d = _d + "|ai=%s" % _ADP.stat_str(mode)
+                try:
+                    from .weightbandit import WB as _WB
+                    _d = _d + "|arm=%s" % _WB.stat(mode)
+                except Exception:
+                    pass
                 from .procscore import PROCSCORE as _PSC
                 _d = _d + "|ps=%s" % _PSC.stat_str(mode)
                 try:
@@ -2676,6 +2681,8 @@ class MemWiseEngine:
             _uim = float(_uis.split("/")[0]) if _uis else -1.0
             _avgp = float((tgt or {}).get("avg", 0) or 0)
             ADAPT.update(mode, _uim, _avgp, freed_mb, float(getattr(self, "_cycle_pf", 0) or 0))
+            from .weightbandit import WB
+            WB.observe(mode, float(freed_mb) - float(getattr(self, "_cycle_pf", 0) or 0) * 4096.0 / (1 << 20))
         except Exception:
             pass
         try:

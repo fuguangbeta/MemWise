@@ -253,3 +253,8 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 - 发现：6.0.173 的 code patch 没有命中（scoreweights 仍 6.0.169 v1；pressure 仍 0.5×EWMA）；6.0.173 commit 只改了文档/版本。6.0.174 的 30 窗与 19:23 的 66 窗都是旧行为学出来的。
 - 6.0.175 重新打上：scoreweights 中心化 (r−rm)−(p−pm) + WARMUP8 + ANCHOR.002 + DEADBAND .05 + ETA .01 + BUDGET .40（ws+reg 总和固定、不再双双顶格）；pressure 低产线 0.5→1.0×EWMA；两条旧测试换成 v2 断言。
 - 教训：patch 脚本必须 打印 count 并检查，脚本失败不能只靠后续 version bump 掩盖。
+
+### 6.0.177 AD-3 改版：bandit（Thompson）
+- 新建 core/weightbandit.py：ARMS base/wsize/wcost/wchurn（固定权重）；每窗 Thompson 采一个 arm → _composite_score_v2 用 WB.weights(mode)；窗末 engine WB.observe(mode, freed_MB−PF_MB)（reward=U）；reward>最近20窗中位→α+1，否则 β+1；前8窗只记录；60窗后成功率≥.75且≥10次试→锁定。
+- D 行新增 arm=arm:α/β。旧 SCOREW 连续学习不再被 composite 读取（保留给旧测试）。
+- 回归 1255（+1）。

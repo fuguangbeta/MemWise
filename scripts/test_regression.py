@@ -7266,6 +7266,14 @@ _g1 = (_SWG.WARMUP == 8 and _SWG.BUDGET == 0.40 and _SWG.DEADBAND == 0.05 and _S
 _g2 = ("* 1.0" in open("core/pressure.py", encoding="utf-8").read())
 _g3 = ("checked_replace" in open("scripts/patch_guard.py", encoding="utf-8").read())
 check("6.0.176 实现标记硬闸：AD-3 v2 常量、AD-4 1.0×、patch_guard 必须真在源码里", _g1 and _g2 and _g3)
+# 6.0.177 AD-3 bandit
+from core.weightbandit import WeightBandit as _WBT, ARMS as _WBA
+_wb=_WBT()
+_wb0=_wb.weights("full")
+_wb._st["full"]["wsize"]=[5000.0,1.0]
+_wbp=set(_wb.pick("full") for _ in range(20))
+check("6.0.177 bandit：初始 arm=base（旧基线），高后验 arm 被采样选中", _wb0==_WBA["base"] and _wbp=={"wsize"})
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:
