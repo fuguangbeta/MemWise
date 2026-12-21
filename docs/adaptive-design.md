@@ -315,4 +315,11 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 - **EFIS full（L A83行/B21行）**：pid_kp .45/.55→当前.45下限；pid_kd .25/.30；cooloff 120/150/180；learning_rate 全.10下限；anchor_margin 全.05下限；cpu_gate全3下限；io_gate全1下限；deepen_theta全.6默认且full无消费；layer3_agg_gate full无消费。建议full冻结值 kp.45/kd.30/cooloff150/lr.10/anchor.05/cpu3/io1并停止full自动调参（需用户批准）；不删消费代码，不改normal/deep/extreme。
 - **代码/文档冲突（只报告）**：现行 modes.py 与回归都 full.target_b_first=True（低产只看释放，over不计；旧spec说仅extreme—以代码+测试为准，请裁决改文档/代码）；can_trim full跳过CPU/IO/活动但_trim_precheck→execution_allowed仍检查；旧spec与handoff/workstate有6.0.084/187旧值。
 - **门槛**：新证据需同相位（自适应判相B均|Δ|<3）至少30+30窗（或≥60并分相）、B三列/pct/ui>150=0/闭合不降、回归1257全绿、version_audit strict、重建后full≥30窗只确认能力不降。基线旧exe 6.0.188/3eae683，不迁移学习状态；不改安全门/裁决；不push/发布。
+### 2026-12-22 6.0.190 full 冻结首批落地（用户批准范围 A–D）
+- A：删除 WS-FREEZE 全链残留——modes.WS_FREEZE_POLICIES/get_ws_freeze_policy、cleaner `_auto_freeze_*` 全部状态/调用/方法、judger `_auto_frozen_pids` 判据、engine D 行 frz/fzrel/fzskip 与 sweep block 的 frz；旧行为测试删除，改为负向守卫。grep core scripts 的 `auto_freeze|WS_FREEZE|fzrel|fzskip` 零命中。
+- B：删除 ADAPTIVE_POLICIES.decay 死键（四模式）。
+- C：full 的 EFIS 冻结——新增 FULL_FROZEN_PARAMS={pid_kp:.45,pid_kd:.30,cooloff_base:150,learning_rate:.10,anchor_margin:.05,cpu_gate:3.0,io_gate:1.0}；MODE_DEFAULTS[full]=该组；MODE_TUNE_WHITELIST[full]=[]（不再调参）；旧状态加载时 full 非白名单参数归一为冻结值；normal/deep/extreme 原样。
+- D：full.target_b_first=True 是6.0.142既定行为（full与extreme均B-first，低产只看释放量不看over）；full门分层：can_trim跳过时间门但_trim_precheck→execution_allowed仍查CPU/IO/活动，保留复检；WS-FREEZE永不复活条款保留；handoff/workstate旧值随后更正。
+- 回归 1256（删旧WS测试、留负向守卫）；version_audit --strict OK。未做：sweep容量/时间预算、AD-4/AD-2b调参、新自适应、安全门/D4-L1.3。
+
 

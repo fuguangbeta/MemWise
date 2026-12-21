@@ -1,6 +1,8 @@
 # MemWise 架构说明
 
-> 适用版本：**6.0.188**（6.0 系列累计 188 条；当前本地构建 6.0.188.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.190**（6.0 系列累计 190 条；当前本地构建 6.0.190.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+
+> 6.0.190：full 已退出 EFIS 自动调参并冻结为 pid_kp .45 / pid_kd .30 / cooloff_base 150 / learning_rate .10 / anchor_margin .05 / cpu_gate 3.0 / io_gate 1.0（full 白名单=[]）；下文旧版本描述中 full 参与自动调参的内容为历史。
 
 本文按仓库当前代码梳理。`core/engine.py` 是编排者，负责守护循环、固定报告 tick、窗口账本、事件队列、状态迁移与看门狗；`core/pressure.py` 的 `TargetController` 负责 1 秒触发决策；`core/lanes.py` 提供单飞异步 lane 与窗口账本；`core/ops.py` 是系统操作原语的唯一入口。
 

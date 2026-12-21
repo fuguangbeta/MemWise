@@ -79,12 +79,6 @@ class PareCleaner:
         self._prio_set_n = 0       # 诊断计数：MemoryPriority 降为 1 成功次数（累计）
         self._prio_fail_by_name = {}  # 6.0.145：失败进程名计数（D 行 priof=）
         self._prio_fail_until = {}    # 6.0.148：MemoryPriority 失败 PID 冷却（300s，避免每轮重试）
-        self._auto_freeze = {}            # 6.0.153 WS-FREEZE：{pid: {cap, orig_max, mode, pf, ts}}
-        self._auto_freeze_new_n = 0
-        self._auto_freeze_block_until = {}
-        self._auto_freeze_released_n = 0
-        self._auto_freeze_rel = {}          # 6.0.154：本窗解冻原因计数
-        self._auto_freeze_skip = {}         # 6.0.156：本窗冻结跳过原因计数
         self._in_internal_gap = False
         self._prio_restored_n = 0  # 诊断计数：MemoryPriority 恢复成功次数（累计）
         self._prio_fail_n = 0      # 诊断计数：MemoryPriority 降为 1 失败次数（累计；区分“无候选”与“设置被拒”）
@@ -181,10 +175,6 @@ class PareCleaner:
 
     def shutdown(self):
         """安全关闭线程池"""
-        try:
-            self._auto_freeze_release_all()
-        except Exception:
-            pass
         self._probe_executor.shutdown(wait=False)
         self._trim_executor.shutdown(wait=False)
 
@@ -205,8 +195,6 @@ class PareCleaner:
             if path:
                 if self.judger.ws_cap_blocked(path):
                     return 0   # 第八道门（2026-10-15 补）：fast-track 通道此前缺此门
-                if pid in getattr(self.judger, "_auto_frozen_pids", set()):
-                    return 0
                 if _is_self_path(path):
                     return 0
                 _nl = path.rsplit("\\", 1)[-1].lower()
@@ -561,10 +549,6 @@ class PareCleaner:
                 self.judger.mark_failed(name, p.fail_cnt if p else 1)
                 self.stats["failed_feedback"] += 1
         if ok:
-            try:
-                self._auto_freeze_try(snap, ws_before, ws_after)
-            except Exception:
-                pass
             return True, freed, pf_delta, "完成"
         return False, freed, pf_delta, "PF超标"
 
@@ -793,7 +777,6 @@ class PareCleaner:
         self.judger.update_anchors(snaps)
         self.judger._fg_protect_pids = self._build_fg_protect_set(snaps)
         self.sync_game_mode(snaps, getattr(self, "_last_mode", None) or "normal")
-        self._auto_freeze_tick(snaps)
 
     def sync_game_mode(self, snaps, mode=None):
         """游戏模式实时启停与 PID 保护集刷新（engine 0.5s gap 快照与 L2 共用；单点规则）。"""
@@ -1210,8 +1193,6 @@ class PareCleaner:
             # 被 cap 的页回填即硬缺页，EWS 只会自造抖动（2026-10-15 改为统一判定方法）
             if self.judger.ws_cap_blocked(getattr(s, "path", None)):
                 continue
-            if s.pid in getattr(self.judger, "_auto_frozen_pids", set()):
-                continue
             # 前台进程低压力不碰（与 can_trim 同规则——Layer2 有前台保护，深度聚合不得缺失）
             if ((getattr(s, 'fg', False) or s.pid in getattr(self.judger, "_fg_protect_pids", set()))
                     and (getattr(self.judger, '_protect_input', False) or getattr(self.judger, 'aggressiveness', 0.0) < 0.35)):
@@ -1344,7 +1325,7 @@ class PareCleaner:
                 cpu_gate = max(4.0, _cvs[int(len(_cvs) * 0.9)]) if _cvs else 8.0
             except Exception:
                 cpu_gate = 8.0
-            _d = {"done": 0, "game": 0, "fg": 0, "core": 0, "cap": 0, "small": 0, "cpu": 0, "io": 0, "act": 0, "frozen": 0}
+            _d = {"done": 0, "game": 0, "fg": 0, "core": 0, "cap": 0, "small": 0, "cpu": 0, "io": 0, "act": 0}
             cands = []
             for sn in snaps:
                 pid = sn.pid
@@ -1352,8 +1333,6 @@ class PareCleaner:
                     continue
                 if pid in done:
                     _d["done"] += 1; continue
-                if pid in getattr(self.judger, "_auto_frozen_pids", set()):
-                    _d["frozen"] += 1; continue
                 if pid in game_pids:
                     _d["game"] += 1; continue
                 if pid in fg_set or getattr(sn, "fg", False):
@@ -1432,7 +1411,6 @@ class PareCleaner:
                         except Exception:
                             pass
                         tried += 1
-                        self._auto_freeze_try(sn, _pre_ws, int((_post or {}).get("ws", 0) or 0))
                         if _f:
                             self._stats_inc("freed_bytes", _f)
                             freed += _f; hits += 1
@@ -1445,160 +1423,11 @@ class PareCleaner:
             self._full_sweep_diag = {"cand": len(cands), "picked": len(picked), "tried": tried, "hits": hits, "freed": freed, "blocks": _d}
             try:
                 from .engine import _diag_log
-                _diag_log("full_sweep 候选=%d 选中=%d 尝试=%d 命中=%d 释放=%.1fMB 挡:fg=%d cpu=%d io=%d act=%d done=%d core=%d cap=%d small=%d frz=%d" % (
+                _diag_log("full_sweep 候选=%d 选中=%d 尝试=%d 命中=%d 释放=%.1fMB 挡:fg=%d cpu=%d io=%d act=%d done=%d core=%d cap=%d small=%d" % (
                     len(cands), len(picked), tried, hits, freed / (1 << 20), _d["fg"], _d["cpu"], _d["io"], _d["act"],
-                    _d["done"], _d["core"], _d["cap"], _d["small"], _d.get("frozen", 0)))
+                    _d["done"], _d["core"], _d["cap"], _d["small"]))
             except Exception:
                 pass
-        except Exception:
-            pass
-
-    # ── 2026-12-20 6.0.153：WS-FREEZE（自动冷进程工作集硬上限）────────────────
-    def _auto_freeze_try(self, snap, ws_before, ws_after):
-        """EWS 成功后为冷后台进程设持久 working-set 硬上限（参数来自 modes.WS_FREEZE_POLICIES）。
-        仅 cap<ws_before 才设；用户手动 ws_cap 优先（ws_cap_blocked 时跳过）；每窗配额由主轮重置。"""
-        def _sk(_c):
-            try:
-                _d = getattr(self, "_auto_freeze_skip", None)
-                if _d is None:
-                    _d = self._auto_freeze_skip = {}
-                _d[_c] = int(_d.get(_c, 0)) + 1
-            except Exception:
-                pass
-        try:
-            if getattr(self, "_manual_run", False):
-                _sk("manual"); return
-            from .modes import get_ws_freeze_policy
-            mode = getattr(self, "_mode_actual", "normal")
-            pol = get_ws_freeze_policy(mode)
-            if not pol:
-                _sk("modeoff"); return
-            pid = int(snap.pid)
-            if pid in getattr(self.judger, "_auto_frozen_pids", set()):
-                _sk("already"); return
-            now = time.time()
-            if now < float(self._auto_freeze_block_until.get(pid, 0.0) or 0.0):
-                _sk("block"); return
-            if getattr(snap, "fg", False) or pid in getattr(self.judger, "_fg_protect_pids", set()):
-                _sk("fg"); return
-            if self.game_mode and pid in getattr(self.judger, "_game_pid_set", set()):
-                _sk("game"); return
-            if self.judger.ws_cap_blocked(getattr(snap, "path", None)):
-                _sk("usercap"); return
-            wsa = int(ws_after or 0); wsb = int(ws_before or 0)
-            if wsa < 0 or wsa >= wsb:
-                _sk("nowin"); return
-            cap = max(int(pol["floor"]), int(wsa * float(pol["ratio"])))
-            if cap >= wsb:
-                _sk("capge"); return
-            with self._lock:
-                if self._auto_freeze_new_n >= int(pol["per_window"]):
-                    _sk("quota"); return
-            ok, _why, orig = winapi.set_ws_cap(pid, cap, int(pol["floor"]))
-            if not ok:
-                _sk("setfail"); return
-            try:
-                pm = winapi.get_process_memory(pid) or {}
-            except Exception:
-                pm = {}
-            with self._lock:
-                self._auto_freeze[pid] = {"cap": cap, "orig_max": int(orig or 0), "mode": mode,
-                                           "pf": int(pm.get("pf", 0) or 0), "ts": now,
-                                           "name": str(getattr(snap, "name", "?") or "?")[:24]}
-                self._auto_freeze_new_n += 1
-                _fs = set(getattr(self.judger, "_auto_frozen_pids", set())); _fs.add(pid)
-                self.judger._auto_frozen_pids = _fs
-            try:
-                from .engine import _diag_log
-                _diag_log("wsfrz set pid=%s name=%s cap=%.0fMB before=%.0f after=%.0fMB" % (pid, str(getattr(snap, "name", "?"))[:24], cap / (1 << 20), wsb / (1 << 20), wsa / (1 << 20)))
-            except Exception:
-                pass
-        except Exception:
-            pass
-
-    def _auto_freeze_release(self, pid, set_block=False, reason="?"):
-        """解除一个自动冻结（clear_ws_cap 还原原 max）；可置 300s 禁冻冷却（PF 超阈）。"""
-        try:
-            with self._lock:
-                rec = self._auto_freeze.pop(int(pid), None)
-            if rec is None:
-                return
-            try:
-                winapi.clear_ws_cap(int(pid), int(rec.get("orig_max", 0) or 0))
-            except Exception:
-                pass
-            _fs = set(getattr(self.judger, "_auto_frozen_pids", set())); _fs.discard(int(pid))
-            self.judger._auto_frozen_pids = _fs
-            if set_block:
-                self._auto_freeze_block_until[int(pid)] = time.time() + 300.0
-            self._auto_freeze_released_n = int(getattr(self, "_auto_freeze_released_n", 0)) + 1
-            try:
-                _rr = getattr(self, "_auto_freeze_rel", None)
-                if _rr is None:
-                    _rr = self._auto_freeze_rel = {}
-                _rr[reason] = int(_rr.get(reason, 0)) + 1
-                from .engine import _diag_log
-                _diag_log("wsfrz rel pid=%s name=%s reason=%s cap=%.0fMB" % (pid, rec.get("name", "?"), reason, int(rec.get("cap", 0)) / (1 << 20)))
-            except Exception:
-                pass
-        except Exception:
-            pass
-
-    def _auto_freeze_release_all(self):
-        for _p in list(getattr(self, "_auto_freeze", {})):
-            self._auto_freeze_release(_p)
-
-    def _auto_freeze_tick(self, snaps):
-        """每轮快照：解冻前台树/游戏/CPU·IO 活跃/用户 cap/模式变更/PF 超阈的进程（不在 gap 轮）。"""
-        try:
-            if getattr(self, "_in_internal_gap", False):
-                return
-            from .modes import get_ws_freeze_policy
-            _cur = getattr(self, "_mode_actual", "normal")
-            _pol = get_ws_freeze_policy(_cur)
-            _by = {s.pid: s for s in snaps}
-            _now = time.time()
-            with self._lock:
-                _items = list(self._auto_freeze.items())
-            for _pid, _rec in _items:
-                _s = _by.get(_pid)
-                if _s is None:
-                    with self._lock:
-                        self._auto_freeze.pop(_pid, None)
-                    _fs = set(getattr(self.judger, "_auto_frozen_pids", set())); _fs.discard(_pid)
-                    self.judger._auto_frozen_pids = _fs
-                    continue
-                _rel = False
-                try:
-                    _why = ""
-                    if (not _pol) or _rec.get("mode") != _cur:
-                        _why = "mode"
-                    elif getattr(_s, "fg", False) or _pid in getattr(self.judger, "_fg_protect_pids", set()):
-                        _why = "fg"
-                    elif self.game_mode and _pid in getattr(self.judger, "_game_pid_set", set()):
-                        _why = "game"
-                    elif float(getattr(_s, "cpu", 0.0) or 0.0) >= self.judger._gate("cpu_gate", 8.0):
-                        _why = "cpu"
-                    elif self.judger._io_active(_pid):
-                        _why = "io"
-                    elif self.judger.ws_cap_blocked(getattr(_s, "path", None)):
-                        _why = "usercap"
-                except Exception:
-                    _rel = False
-                if _why:
-                    self._auto_freeze_release(_pid, reason=_why)
-                    continue
-                try:
-                    _pm = winapi.get_process_memory(_pid) or {}
-                    _pf = int(_pm.get("pf", 0) or 0)
-                    _d = _pf - int(_rec.get("pf", _pf) or 0)
-                    _dt = max(0.001, _now - float(_rec.get("ts", _now) or _now))
-                    if _d > int((_pol or {}).get("pf_max", 300)) * max(1.0, _dt / 60.0):
-                        self._auto_freeze_release(_pid, set_block=True, reason="pf")
-                        continue
-                    _rec["pf"] = _pf; _rec["ts"] = _now
-                except Exception:
-                    pass
         except Exception:
             pass
 
@@ -1610,10 +1439,6 @@ class PareCleaner:
         _mode = mode if mode in CLEAN_MODES else "normal"
         self._mode_actual = _mode
         self._in_internal_gap = bool(internal_gap)
-        if not internal_gap:
-            self._auto_freeze_new_n = 0
-            self._auto_freeze_rel = {}
-            self._auto_freeze_skip = {}
         self.judger._mode_guard = _guard_for_mode(_mode)
         try:
             from .modes import get_policy as _gp

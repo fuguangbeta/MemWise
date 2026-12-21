@@ -58,14 +58,18 @@ MIN_ADJUST_DWELL = 30
 #    收益小于复杂度，故整体移除；状态升级时每个模式保留当时生效的场景组，行为零跳变 ──
 # 目标与 kalman_r 已迁入 ModePolicy（target / kalman_r），不再在 EFIS 状态/诊断里。
 # 下列仅保留有消费方、有诊断规则的操作参数初始值；其余取 PARAMS 默认。
+# 6.0.190：full 的 EFIS 冻结值（用户批准）——full 不再自动调参，只消费这组固定快照。
+FULL_FROZEN_PARAMS = {
+    "pid_kp": 0.45, "pid_kd": 0.30, "cooloff_base": 150, "learning_rate": 0.10,
+    "anchor_margin": 0.05, "cpu_gate": 3.0, "io_gate": 1.0,
+}
+
 MODE_DEFAULTS = {
     "normal": {},
     "deep": {
         "cooloff_base": 240, "learning_rate": 0.60, "pid_kp": 0.80, "deepen_theta": 0.50,
     },
-    "full": {
-        "cooloff_base": 180, "learning_rate": 0.70,
-    },
+    "full": dict(FULL_FROZEN_PARAMS),
     # Extreme 独立组：状态/调参桶完全独立；在安全边界内放开响应与活跃门。
     # target 20 由 ModePolicy 固定，保持 best-effort；extreme 的 main/gap 都走 full 守卫，
     # pid/cpu_gate/io_gate 在 extreme 无消费方，故不在白名单、也不设模式初值。
@@ -83,7 +87,7 @@ MODE_DEFAULTS = {
 MODE_TUNE_WHITELIST = {
     "normal": list(PARAMS.keys()),
     "deep": [k for k in PARAMS if k not in ("layer3_agg_gate",)],
-    "full": [k for k in PARAMS if k not in ("layer3_agg_gate", "deepen_theta")],
+    "full": [],  # 6.0.190：full 冻结，不再调参（FULL_FROZEN_PARAMS；normal/deep/extreme 不动）
     # extreme：main/gap 均走 full 守卫，L3 门/锚点/深清/PID/CPU/IO 门无消费方；只调 3 项有消费参数。
     "extreme": [k for k in PARAMS if k in ("cooloff_base", "learning_rate")],
 }
@@ -252,8 +256,11 @@ class EfisController:
                 _p = g.get("params", {})
                 for _k in list(_p.keys()):
                     if _k not in _allow and _k in PARAMS:
-                        if _p[_k] != PARAMS[_k]["default"]:
-                            _p[_k] = PARAMS[_k]["default"]
+                        _dflt = PARAMS[_k]["default"]
+                        if not _allow:
+                            _dflt = MODE_DEFAULTS.get(_m, {}).get(_k, _dflt)
+                        if _p[_k] != _dflt:
+                            _p[_k] = _dflt
                             _norm_changed = True
                         _syms = g.get("symptoms", {})
                         _syms.pop(_k + "+", None)

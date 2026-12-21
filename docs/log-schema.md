@@ -1,6 +1,6 @@
 # MemWise 日志编码规范（T1 / C / B / O / S / R / L / P）
 
-> 适用版本：**6.0.188**（6.0 系列累计 188 条；当前本地构建 6.0.188.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.190**（6.0 系列累计 190 条；当前本地构建 6.0.190.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 > 高频周期日志采用位置编码：首字段标识类型，字段顺序固定；T1/C/B/O/R/L/P 行不带 `[时间][类别]` 前缀（raw 写出），时间由 T1 的 epoch 提供；`[启动]` 的 S 行带常规前缀。低频 `[启动]`/`[界面]`/`[异常]`/`[配置]` 保留可读文本。
 
@@ -103,5 +103,5 @@ K/C 的 reasons 均使用上述短码（C 最多 8 项，T1 最多 5 项）。
 
 ## D 行（2026-12-19 · 6.0.168 起 · 四模式每窗诊断）
 
-- `D|mode=…|closed=…|pending=…|pct=…|avail=…|agg=…|dur=…|b=均/最低/最高|over=超目标tick/总tick|target=…|freed=…|net=…|src=源:MB,…|l2=…|fail=…|probe=成功/总数|rounds=…|l3=…|deepen=…|rb=候选/命中|sweep=候选/选中/尝试/命中/释放MB|block=fg…,cpu…,io…,act…,done…,core…,cap…,sm…|skip=…|ops=standby,modified,filecache,volume,registry|sys=global/shell/combine|low=…|cd=…|theta=均值/高θ占比|pf=…|prio=设/恢复/失败|tx=本窗目标事务数/释放MB|priof=失败进程:次数（前5）|tb=目标事务被挡原因:次数（前6）|frz=活跃冻结/本窗新冻/累计解冻|fzrel=解冻原因:次数（前6）|fzskip=冻结跳过原因:次数（前6）|ws=前台保护WS/全进程WS的MB|ui=UI心跳最大迟到ms/采样数|ai=自适应强度i/最佳无感pct|ps=已评分进程/负分/冷却中|sw=实际排序权重kw/ws/reg/cost（2位小数，固定 base 四元组，kw=.30）|ft=本窗 fast_retrim 成功/尝试/新增候选|psx=本窗新评估/负分/新冷却|ly=AD-4当前低产线MB`|iv=本窗trim间隔中位秒|cq=挑战剩余窗/累计挑战次数`|mg=噪声触发边距pt`
+- `D|mode=…|closed=…|pending=…|pct=…|avail=…|agg=…|dur=…|b=均/最低/最高|over=超目标tick/总tick|target=…|freed=…|net=…|src=源:MB,…|l2=…|fail=…|probe=成功/总数|rounds=…|l3=…|deepen=…|rb=候选/命中|sweep=候选/选中/尝试/命中/释放MB|block=fg…,cpu…,io…,act…,done…,core…,cap…,sm…|skip=…|ops=standby,modified,filecache,volume,registry|sys=global/shell/combine|low=…|cd=…|theta=均值/高θ占比|pf=…|prio=设/恢复/失败|tx=本窗目标事务数/释放MB|priof=失败进程:次数（前5）|tb=目标事务被挡原因:次数（前6）|ws=前台保护WS/全进程WS的MB|ui=UI心跳最大迟到ms/采样数|ai=自适应强度i/最佳无感pct|ps=已评分进程/负分/冷却中|sw=实际排序权重kw/ws/reg/cost（2位小数，固定 base 四元组，kw=.30）|ft=本窗 fast_retrim 成功/尝试/新增候选|psx=本窗新评估/负分/新冷却|ly=AD-4当前低产线MB`|iv=本窗trim间隔中位秒|cq=挑战剩余窗/累计挑战次数`|mg=噪声触发边距pt`
 - 每窗报告后写；四模式统一。非 full 的 `sweep`/`block` 为 0/-；`D` 不替代 T1/C/B/O，只作诊断。

@@ -50,32 +50,16 @@ def effective_target(mode, efis_target=None):
         return _base
 
 
-# 2026-12-20 6.0.153：WS-FREEZE（自动冷进程工作集硬上限）参数表——四模式单一来源。
-# None=关闭；ratio: cap=max(floor, ws_after*ratio)；per_window: 每窗最多新冻结 PID 数；pf_max: PF 增量阈值/60s
-# 6.0.158：六小时真机实验（6.0.153→157）证明自动硬上限会压到 msedge 的 16MB 级进程，
-# 导致浏览器/视频/网络卡顿——全局停用（保留代码，policy 全 None 即不启用）。
-WS_FREEZE_POLICIES = {
-    "normal": None,
-    "deep": None,
-    "full": None,
-    "extreme": None,
-}
-
-
-def get_ws_freeze_policy(mode):
-    return WS_FREEZE_POLICIES.get(mode)
-
-
 # 2026-12-20 6.0.161：四模式差异化的自适应 AIMD 政策（单一来源）。
 # init=0.5 精确中性；之后按模式哲学/实测差异：normal 日常少动，deep 中速，full 用 6.0.159 实测(25/150ms)，
 # extreme 本就不保前台、容忍度更高。i∈[i_min,i_max]；cooldown_mul=1+cd_gain*(0.5-i)（再夹到 clamp）。
 ADAPTIVE_POLICIES = {
-    "normal": {"init": 0.5, "step": 0.03, "streak": 4, "decay": 0.5, "good_ms": 20.0, "bad_ms": 250.0,
+    "normal": {"init": 0.5, "step": 0.03, "streak": 4, "good_ms": 20.0, "bad_ms": 250.0,
                "i_min": 0.30, "i_max": 0.75, "cd_gain": 0.25, "cd_clamp": (0.90, 1.10)},
-    "deep": {"init": 0.5, "step": 0.05, "streak": 3, "decay": 0.5, "good_ms": 25.0, "bad_ms": 180.0,
+    "deep": {"init": 0.5, "step": 0.05, "streak": 3, "good_ms": 25.0, "bad_ms": 180.0,
              "i_min": 0.15, "i_max": 0.90, "cd_gain": 0.60, "cd_clamp": (0.70, 1.25)},
-    "full": {"init": 0.5, "step": 0.07, "streak": 3, "decay": 0.5, "good_ms": 25.0, "bad_ms": 150.0,
+    "full": {"init": 0.5, "step": 0.07, "streak": 3, "good_ms": 25.0, "bad_ms": 150.0,
              "i_min": 0.10, "i_max": 1.00, "cd_gain": 0.80, "cd_clamp": (0.60, 1.35)},
-    "extreme": {"init": 0.5, "step": 0.05, "streak": 4, "decay": 0.5, "good_ms": 25.0, "bad_ms": 300.0,
+    "extreme": {"init": 0.5, "step": 0.05, "streak": 4, "good_ms": 25.0, "bad_ms": 300.0,
                 "i_min": 0.20, "i_max": 1.00, "cd_gain": 0.55, "cd_clamp": (0.70, 1.25)},
 }

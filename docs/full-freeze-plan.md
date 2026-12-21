@@ -1,5 +1,7 @@
 # full 终局冻结方案（分析稿 · 6.0.188 基线）
 
+> **状态更新 2026-12-22：用户已批准并执行 6.0.190。** A 已删 WS-FREEZE 全链残留（modes/cleaner/judger/engine D 三字段/旧测试）；B 已删 ADAPTIVE_POLICIES.decay；C 已实施 full EFIS 7值冻结且白名单空、停止自动调参；D 文档纠错随后同步。下文原分析/提案保留作审计依据，现状以代码与本状态为准；未批准的 D4/D5 未做。
+
 > 2026-12-22 · 第一阶段只读分析，不改代码、不改参数。基线 6.0.188.beta：HEAD 3eae683 ← 7d99068；exe 10,500,999 B / 6FAEB3C5…CC64791B；回归 1257；version_audit OK；线上 v5.10.154。
 > 结论先行：**full 的主轮/L3/sweep/target/shell/fast-retrim/安全门有用，冻结；最确实的赘肉是已停用的 WS-FREEZE 全链。EFIS 多数参数有消费但贴边界，判存疑并冻结，不能把“有消费”写成“有效提升”。**
 

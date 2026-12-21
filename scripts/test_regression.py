@@ -777,7 +777,7 @@ check("托盘初始 tip 键", "MemWise — 智能内存看护" in _EN_A)
 set_language("zh_CN")
 
 print("\n[23] EFIS 参数组/目标单一来源（6.0：ModePolicy target/kalman + EFIS v6 重置）")
-from core.efis import MODE_DEFAULTS, MODE_TUNE_WHITELIST, PARAMS, STATE_VERSION, EfisController
+from core.efis import MODE_DEFAULTS, MODE_TUNE_WHITELIST, PARAMS, STATE_VERSION, EfisController, FULL_FROZEN_PARAMS
 from core.modes import MODE_POLICIES, effective_target, get_policy
 # ── 参数/白名单/模式策略 ──
 check("EFIS 9 个操作参数；target/kalman_r 已移出 EFIS；composite_kalman_w 已移除", len(PARAMS) == 9
@@ -790,19 +790,21 @@ check("模式目标/卡尔曼初值单一来源（normal50/deep40/full30/extreme
       and [get_policy(m).kalman_r for m in ("normal", "deep", "full", "extreme")] == [5.0, 4.0, 3.0, 2.0]
       and effective_target("full", 35) == 30 and effective_target("extreme", 35) == 20
       and all(get_policy(m).target == get_policy(m).target for m in ("normal", "deep", "full", "extreme")))
-check("白名单仅含消费参数：normal9 / deep8 / full7 / extreme2；无 target/kalman/composite_kalman_w；extreme 无 pid/门",
+check("白名单仅含消费参数：normal9 / deep8 / full0(冻结) / extreme2；无 target/kalman/composite_kalman_w；extreme 无 pid/门",
       MODE_TUNE_WHITELIST["normal"] == list(PARAMS.keys())
       and len(MODE_TUNE_WHITELIST["normal"]) == 9
-      and len(MODE_TUNE_WHITELIST["deep"]) == 8 and len(MODE_TUNE_WHITELIST["full"]) == 7
+      and len(MODE_TUNE_WHITELIST["deep"]) == 8 and MODE_TUNE_WHITELIST["full"] == []
       and MODE_TUNE_WHITELIST["extreme"] == ["cooloff_base", "learning_rate"]
       and "composite_kalman_w" not in PARAMS
       and "target_usage" not in MODE_TUNE_WHITELIST["normal"]
       and "kalman_r" not in MODE_TUNE_WHITELIST["full"]
       and "layer3_agg_gate" not in MODE_TUNE_WHITELIST["deep"]
-      and "anchor_margin" in MODE_TUNE_WHITELIST["deep"] and "anchor_margin" in MODE_TUNE_WHITELIST["full"]
+      and "anchor_margin" in MODE_TUNE_WHITELIST["deep"] and "anchor_margin" not in MODE_TUNE_WHITELIST["full"]
       and "deepen_theta" not in MODE_TUNE_WHITELIST["full"]
       and "pid_kp" not in MODE_TUNE_WHITELIST["extreme"] and "cpu_gate" not in MODE_TUNE_WHITELIST["extreme"]
       and "pid_kp" not in MODE_DEFAULTS["extreme"] and "cpu_gate" not in MODE_DEFAULTS["extreme"]
+      and MODE_DEFAULTS["full"] == FULL_FROZEN_PARAMS
+      and FULL_FROZEN_PARAMS == {"pid_kp":0.45,"pid_kd":0.30,"cooloff_base":150,"learning_rate":0.10,"anchor_margin":0.05,"cpu_gate":3.0,"io_gate":1.0}
       and get_policy("extreme").target_b_first is True
       and not get_policy("normal").target_b_first and not get_policy("deep").target_b_first
       and get_policy("full").target_b_first)
@@ -835,15 +837,16 @@ for i in range(10):
     _ef25.tick(_osc25("normal", i))
 _pid_n = _ef25.get_params("normal")["pid_kp"]
 check("normal 振荡后 pid_kp 下降", _pid_n < 0.6, f"pid_kp={_pid_n}")
-check("full 组初始 pid_kp 未被污染", _ef25.get_params("full")["pid_kp"] == 0.6, f"pid_kp={_ef25.get_params('full')['pid_kp']}")
+check("full 组初始为冻结值 .45，未被 normal 调参污染", _ef25.get_params("full")["pid_kp"] == 0.45, f"pid_kp={_ef25.get_params('full')['pid_kp']}")
 for i in range(10):
     s25 = _osc25("full", i)
     s25["mem_pct"] = 30 + (i % 2) * 10
     _ef25.tick(s25)
 check("full 白名单外 deepen_theta 不变", _ef25.get_params("full")["deepen_theta"] == 0.6,
       f"deepen_theta={_ef25.get_params('full')['deepen_theta']}")
-check("full 组 pid_kp 可调(白名单内,gap 阶段消费)", _ef25.get_params("full")["pid_kp"] < 0.6,
-      f"pid_kp={_ef25.get_params('full')['pid_kp']}")
+check("6.0.190 full EFIS 冻结：再 tick 也不调参，7 值全等于 FULL_FROZEN_PARAMS",
+      all(_ef25.get_params("full")[k] == v for k,v in FULL_FROZEN_PARAMS.items()),
+      str(_ef25.get_params("full")))
 check("normal 组不受 full 调参影响", abs(_ef25.get_params("normal")["pid_kp"] - _pid_n) < 1e-9,
       f"normal pid_kp={_ef25.get_params('normal')['pid_kp']}")
 # ── 旧 schema → v6：先备份、整套重置；旧参数/症状/日志不延续 ──
@@ -879,16 +882,17 @@ check("v3 → v6：备份 .v3.bak、整套重置、默认参数",
       os.path.isfile(_tmp26e + ".v3.bak") and _efm26.get_params("normal")["pid_kp"] == 0.6
       and _efm26.get_params("normal")["target_usage"] == 50 and _efm26._cycle == 0)
 # v6 往返：调参值保留；target/kalman facade 不进状态
-_efm25.set_mode("full")
+_efm25.set_mode("deep")
 _efm25.params["pid_kp"] = 0.8
 _efm25._cycle = 42
 _efm25.save()
 _efm25b = EfisController(_tmp25)
-check("v6 往返：10 参数/cycle 保留，target/kalman 仍由策略给值",
-      _efm25b.get_params("full")["pid_kp"] == 0.8 and _efm25b._cycle == 42
-      and _efm25b.get_params("full")["target_usage"] == 30
-      and _efm25b.get_params("full")["kalman_r"] == 3.0,
-      str(_efm25b.get_params("full")))
+check("v6 往返：deep 可调参数/cycle 保留，target/kalman 仍由策略给值；full 载入归一为冻结值",
+      _efm25b.get_params("deep")["pid_kp"] == 0.8 and _efm25b._cycle == 42
+      and _efm25b.get_params("deep")["target_usage"] == 40
+      and _efm25b.get_params("deep")["kalman_r"] == 4.0
+      and _efm25b.get_params("full")["pid_kp"] == 0.45,
+      str(_efm25b.get_params("deep")))
 check("场景维度已删除:控制器不再持有场景属性",
       not hasattr(_efm25b, "current_scene") and not hasattr(_efm25b, "_scene_stable")
       and not hasattr(_efm25b, "_last_scene"))
@@ -907,7 +911,7 @@ check("v6 加载归一：extreme 白名单外 pid/cpu/io 回默认，白名单�
       and _efn25.get_params("extreme")["io_gate"] == 4.0
       and _efn25.get_params("extreme")["cooloff_base"] == 90.0
       and _efn25.get_params("full")["deepen_theta"] == 0.6
-      and _efn25.get_params("full")["pid_kp"] == 0.8,
+      and _efn25.get_params("full")["pid_kp"] == 0.45,
       str(_efn25.get_params("extreme")))
 _n25saved = json.load(open(_tmpn25e, encoding="utf-8"))["efis"]["mode_params"]["extreme"]["params"]
 check("v6 加载归一后立即落盘（不再把伪调参值留到下次保存）",
@@ -2076,7 +2080,7 @@ check("F31 崩溃恢复提示含退出指引", "如需彻底退出" in _gui34 an
 check("兼容：旧画像无 probe_zero 字段可加载", Profile.from_dict({"name": "old.exe"}).probe_zero == 0)
 check("兼容：新参数在旧 efis_state 下有默认值",
       EfisController(state_path=None).get_params("normal").get("cpu_gate") == 8.0
-      and EfisController(state_path=None).get_params("full").get("io_gate") == 4.0)
+      and EfisController(state_path=None).get_params("full").get("io_gate") == 1.0)
 check("兼容：v3 迁移后新参数同样有默认值", _efm25.get_params("normal").get("cpu_gate") == 8.0)
 _t_old34 = _os34.path.join(_tf34.mkdtemp(), "old_state.json")
 _io34.open(_t_old34, "w", encoding="utf-8").write(json.dumps({
@@ -3131,8 +3135,8 @@ check("W4b 跳过计入 shell 记录 skipped（tried/ok_n/skipped）",
 # EFIS 白名单守卫不可达性（2026-12-10）：四模式均登记 ⇒ tick 的 whitelist 分支当前不可达，
 # 保留为未来模式防御；此断言保证「一旦新增模式却漏登记白名单，这里先红」。
 from core.efis import MODE_TUNE_WHITELIST as _WL_ef
-check("EFIS 四模式调参白名单均非空",
-      all(_WL_ef.get(_m) for _m in ("normal", "deep", "full", "extreme")))
+check("EFIS 调参白名单：normal/deep/extreme 非空；full 冻结为空（6.0.190）",
+      all(_WL_ef.get(_m) for _m in ("normal", "deep", "extreme")) and _WL_ef.get("full") == [])
 # W5 引擎接线：施加/簿记/守卫（mock syscall；FakeSniffer 桩）
 _E45 = MemWiseEngine(lr_x, _j_x2, c_x2, _efis_x, _FakeSniffer(),
                      os.path.join(tempfile.mkdtemp(), "state45.json"))
@@ -7100,35 +7104,12 @@ check("PF5 优先级失败 PID 冷却：同 PID 不每轮重试，冷却到期�
 _dsrc151=open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core", "engine.py"), encoding="utf-8").read()
 check("D 行目标被挡原因 tb（6.0.151）", "tb=%s" in _dsrc151 and "_tgt_note_block" in _dsrc151 and "_tgt_block" in _dsrc151)
 
-# 6.0.153 WS-FREEZE 四模式表 + 自动冻结/解冻行为
-from core.modes import WS_FREEZE_POLICIES, get_ws_freeze_policy
-_zw=WS_FREEZE_POLICIES
-check("WS-FREEZE 6.0.158 已全局停用（6.0.157 的 msedge 16MB 硬上限导致浏览器卡顿）", all(v is None for v in _zw.values()))
-_saved_wzf=dict(_zw); _zw["full"]={"ratio":1.25,"floor":16<<20,"per_window":12,"pf_max":300}  # 仅行为测试临时启用
-_lrF3=PareLearner(); _lrF3.thompson_score=lambda n:0.9
-_jF3=PareJudger(_lrF3, {"never": [], "efis_params": {}}); _cF3=PareCleaner(_jF3)
-import core.winapi as _wF3
-_of3=(_wF3.set_ws_cap,_wF3.clear_ws_cap,_wF3.get_process_memory)
-try:
-    _cF3._mode_actual="full"; _cF3._in_internal_gap=False; _cF3._manual_run=False
-    _jF3._fg_protect_pids=set(); _jF3._auto_frozen_pids=set(); _jF3._game_pid_set=set(); _cF3.game_mode=False
-    _jF3._mode_guard="full"; _jF3._protect_input=True
-    _callsF3=[]
-    _wF3.set_ws_cap=lambda pid,cap,minb=0: (_callsF3.append(("set",pid,cap,minb)),(True,"",1<<40))[1]
-    _wF3.clear_ws_cap=lambda pid,orig: (_callsF3.append(("clear",pid,orig)),(True,""))[1]
-    _wF3.get_process_memory=lambda pid: {"ws": 200<<20, "pf": 10}
-    _sF3=_PFs(902,"freezeme.exe",ws=300<<20); _sF3.path=r"d:\freezeme.exe"
-    _cF3._auto_freeze_try(_sF3, 300<<20, 160<<20)
-    _setF3=[c for c in _callsF3 if c[0]=="set"]
-    _okF3_set = len(_setF3)==1 and _setF3[0][1]==902 and _setF3[0][2]==200<<20 and 902 in _jF3._auto_frozen_pids
-    _okF3_gate = _jF3.can_trim(_sF3)[1]=="已自动冻结"
-    _sF3.fg=True; _cF3._auto_freeze_tick([_sF3])
-    _okF3_rel = any(c[0]=="clear" and c[1]==902 for c in _callsF3) and 902 not in _jF3._auto_frozen_pids
-finally:
-    _wF3.set_ws_cap,_wF3.clear_ws_cap,_wF3.get_process_memory=_of3
-check("WS-FREEZE 行为：EWS 后 cap=ws_after×ratio（160→200MB），冻结进入闸门，转前台即解冻", _okF3_set and _okF3_gate and _okF3_rel, "%r %r %r" % (_okF3_set,_okF3_gate,_okF3_rel))
-_cF3.shutdown()
-_zw.update(_saved_wzf)
+# 6.0.190 已停用自动冻结全链删除（原 6.0.158 起停用；不留测试壳）
+_ext190 = "".join(open("core/"+_n, encoding="utf-8").read() for _n in ("modes.py","cleaner.py","judger.py","engine.py"))
+_tok190 = ("WS_"+"FREEZE", "_auto_"+"freeze", "_auto_"+"frozen", "fz"+"rel", "fz"+"skip")
+check("6.0.190 已停用自动冻结全链残余清零：core 无旧标识；ADAPT 无 decay 死键",
+      all(_t not in _ext190 for _t in _tok190)
+      and "decay" not in "".join(open("core/"+_n, encoding="utf-8").read() for _n in ("adaptive.py","modes.py")))
 
 # 6.0.165 回填代价 + 上下文切换
 from core.procscore import ProcScoreBoard as _PSB2
@@ -7236,7 +7217,7 @@ check("6.0.188 AD-4 下限=base×0.5：极小 EWMA 不再把 full 低产线压�
 from core.adaptive import ADAPT as _AD5
 class _NDL5:
     def get_profile(self, n): return None
-_ac5=PareCleaner(_jF3); _ac5._mode_actual="full"
+_ac5=PareCleaner(PareJudger(PareLearner(), {"never": [], "efis_params": {}})); _ac5._mode_actual="full"
 _old_i5=_AD5._st["full"]["i"]
 _AD5._st["full"]["i"]=0.5; _s5a=_ac5._trim_interval(_NDL5(), "x", 50)
 _AD5._st["full"]["i"]=1.0; _s5b=_ac5._trim_interval(_NDL5(), "x", 50)
