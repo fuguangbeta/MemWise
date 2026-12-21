@@ -1,6 +1,6 @@
 # 附录 · *Appendices*
 
-> 适用版本：**6.0.186**（6.0 系列累计 186 条；当前本地构建 6.0.186.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.187**（6.0 系列累计 187 条；当前本地构建 6.0.187.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 本文件是 README 的技术附录，四个部分各自独立；从 README 里的链接可以直接跳到对应小节。
 
@@ -195,7 +195,6 @@ EFIS 是参数自适应层，只调 **10 个有消费方、有白名单、有诊
 | pid_kp / pid_kd | 0.60 / 0.10 | 0.45 到 2.00 / 0.05 到 0.35 | 压力调节器的比例与微分系数（gap 轻量阶段仍消费 PID） |
 | cooloff_base | 360 | 60 到 360 | 进程失败冷却基准秒数（**不是**目标事务冷却；目标冷却由 ModePolicy 给值） |
 | learning_rate | 0.50 | 0.10 到 0.90 | 反馈学习率 |
-| composite_kalman_w | 0.30 | 0.10 到 0.50 | 预测与实测的合成权重 |
 | anchor_margin | 0.15 | 0.05 到 0.30 | 稳态锚点抑制余量（normal 主轮与 gap；deep/full 仅 gap 轮） |
 | cpu_gate / io_gate | 8.0 / 4.0 | 3 到 25 / 1 到 16 | 活跃门：CPU 占比与磁盘 MB/s |
 
@@ -210,20 +209,19 @@ EFIS 是参数自适应层，只调 **10 个有消费方、有白名单、有诊
 
 `EfisController.get_params()` 仍输出这两个键（只读 facade），供 PID、cleaner、T1 P、CLI/GUI/learner 使用；目标不再被 EFIS 诊断/修改。extreme 20 为 best-effort：实测 B 均值可高于 20，不抬高目标；由结果低产退避控制目标事务频率（见下）。
 
-模式初始值（其余取默认）：normal 无额外覆盖；deep cooloff 240、learning_rate 0.60、pid_kp 0.80、deepen_theta 0.50；full cooloff 180、learning_rate 0.70；extreme cooloff 60、learning_rate 0.85。每模式只调整有消费方的参数：normal 全部 10 项；deep 排除 `layer3_agg_gate`（9 项）；full 排除 `layer3_agg_gate`、`deepen_theta`（8 项，PID/CPU/IO 在 gap 轮仍生效）；**extreme 的 main/gap 都走 full 守卫，L3 门/锚点/深清/PID/CPU/IO 门均无消费方，故只调 `cooloff_base`、`learning_rate`、`composite_kalman_w` 3 项**。deep/full 主轮跳过锚点/回弹，但 gap 轮走 normal 轻量守卫仍读 `anchor_margin`（gap 阻尼），因此该参数对 deep/full 有消费、可调。v6 加载时把非白名单参数归一为 `PARAMS` 默认，防旧状态残留伪调参值。游戏窗口清空评估窗口且不调参；评估每 5 轮一次、窗口满 5 轮才诊断；同一参数同向症状连续 2 次才走一步，最近 30 轮内不重复调整同一参数，反向症状按步长冻结较小者（`anchor_margin`、`cpu_gate`、`io_gate` 不参与冻结）。落盘后写回运行配置，并同步 PID 增益与 `kalman_r`。
+模式初始值（其余取默认）：normal 无额外覆盖；deep cooloff 240、learning_rate 0.60、pid_kp 0.80、deepen_theta 0.50；full cooloff 180、learning_rate 0.70；extreme cooloff 60、learning_rate 0.85。每模式只调整有消费方的参数：normal 全部 9 项；deep 排除 `layer3_agg_gate`（8 项）；full 排除 `layer3_agg_gate`、`deepen_theta`（7 项，PID/CPU/IO 在 gap 轮仍生效）；**extreme 的 main/gap 都走 full 守卫，L3 门/锚点/深清/PID/CPU/IO 门均无消费方，故只调 `cooloff_base`、`learning_rate` 2 项**。6.0.187 移除无消费的 `composite_kalman_w`（原 10 项→9 项）。deep/full 主轮跳过锚点/回弹，但 gap 轮走 normal 轻量守卫仍读 `anchor_margin`（gap 阻尼），因此该参数对 deep/full 有消费、可调。v6 加载时把非白名单参数归一为 `PARAMS` 默认，防旧状态残留伪调参值。游戏窗口清空评估窗口且不调参；评估每 5 轮一次、窗口满 5 轮才诊断；同一参数同向症状连续 2 次才走一步，最近 30 轮内不重复调整同一参数，反向症状按步长冻结较小者（`anchor_margin`、`cpu_gate`、`io_gate` 不参与冻结）。落盘后写回运行配置，并同步 PID 增益与 `kalman_r`。
 
 **v6 迁移**：旧 v3/v4/v5 状态先备份为 `.vN.bak`（重名加序号），随后**整套重置**——旧参数、旧症状、旧调参日志、旧 cycle 全部丢弃，回到四模式默认基线，只保留合法的 `current_mode`；事件日志留痕；状态文件不写 `target_usage`/`kalman_r`。理由：旧参数来自旧引擎且多处贴边，与 6.0 的新目标/新事务语义不可混用。
 
 **诊断压力改用 B 行**：`mem_avg` 取该评估窗口的 B 行 1 秒均值（缺失时回退 T1 `mem_pct`）；`mem_hi/lo` 取 B 行 max/min；`mem_amp=(max-min)/avg`；目标取 ModePolicy。`b_avg/b_min/b_max/b_over/b_ticks/b_target` 进入 EFIS 的 stats。
 
-诊断依据（仅 10 个操作参数）：
+诊断依据（仅 9 个操作参数）：
 
 - `deepen_theta`：深清额外释放均值 <10MB×规模系数时上调；θ>0.6 的画像占比 <15% 且 B 均值高于目标时下调。
 - `layer3_agg_gate`（仅 normal）：L3 触发率 <10% 且 B 均值高于目标时下调；触发率 ≥90% 且 `deepen_extra / layer3_ran < 50MB×规模系数` 时上调。
 - `pid_kp`：B 振幅 >10%，或 agg 波动 >0.2 且缺页/秒 >80 时下调；B 均值高于目标 5 个百分点以上且有成功清理时上调。`pid_kd`：B 振幅 >8% 时上调；<3% 且 B 均值低于目标时下调。
 - `cooloff_base`：冷却计数 > 清理数×20% 时下调；重复失败 > max(清理数×5%, 2) 时上调。
 - `learning_rate`：B 振幅 >10%，或 agg 波动 >0.2 且缺页/秒 >80 时下调；B 振幅 <4%、低于目标、有清理且每进程释放 <60MB 时上调。
-- `composite_kalman_w`：每进程释放 <20MB 时下调；>100MB 时上调。
 - `anchor_margin`：有抑制且 B 均值高于目标时下调；无抑制且低于目标 5 个百分点以上时上调。
 - `cpu_gate` / `io_gate`：B 均值高于目标且清理进程数不足轮数时上调；重复失败偏多时下调。
 
@@ -246,7 +244,6 @@ EFIS is the parameter adaptation layer. It tunes only **10 operational parameter
 | pid_kp / pid_kd | 0.60 / 0.10 | 0.45 to 2.00 / 0.05 to 0.35 | PID gains (still consumed by the gap PID stage) |
 | cooloff_base | 360 | 60 to 360 | Base failure cooldown for process trims (**not** target cooldown; target cooldown comes from ModePolicy) |
 | learning_rate | 0.50 | 0.10 to 0.90 | Feedback learning rate |
-| composite_kalman_w | 0.30 | 0.10 to 0.50 | Blend of prediction and measurement |
 | anchor_margin | 0.15 | 0.05 to 0.30 | Stable-state suppression margin (normal main/gap; deep/full gap only) |
 | cpu_gate / io_gate | 8.0 / 4.0 | 3 to 25 / 1 to 16 | Activity gates: CPU share and disk MB/s |
 
@@ -261,7 +258,7 @@ Single source for target (`target_usage`) and `kalman_r`: `ModePolicy`
 
 `EfisController.get_params()` still emits these two keys as read-only facades for PID, cleaner, T1 P, CLI/GUI and learner; EFIS diagnosis never modifies the target. extreme 20 is best-effort: observed B average may stay above 20; the target is not raised. Target frequency is constrained by result-based low-yield backoff (below).
 
-Mode initial values (the rest use defaults): normal none; deep cooloff 240, learning_rate 0.60, pid_kp 0.80, deepen_theta 0.50; full cooloff 180, learning_rate 0.70; extreme cooloff 60, learning_rate 0.85. Each mode tunes only parameters with a consumer: normal tunes all 10; deep excludes `layer3_agg_gate` (9); full excludes `layer3_agg_gate` and `deepen_theta` (8; PID/CPU/IO still apply in gap); **extreme's main and gap rounds both use the full guard, so the L3 gate, anchor margin, deepen, PID, CPU and IO gates have no consumer and extreme tunes only `cooloff_base`, `learning_rate` and `composite_kalman_w`**. deep/full main rounds skip the anchor/rebound damping, but their gap rounds use the normal light guard and still read `anchor_margin` (gap damping), so that parameter has a consumer and is tunable for them. On v6 load, non-whitelisted parameters are normalised to `PARAMS` defaults so stale pseudo-tuned values cannot persist. Game windows clear the evaluation window and tune nothing; evaluation runs every 5 rounds and diagnoses once the window has 5 rounds; a parameter changes one step only after the same symptom appears twice in the same direction, does not change again within 30 rounds, and reverse conflicts freeze the smaller step (`anchor_margin`, `cpu_gate`, `io_gate` exempt). After saving, the running configuration is updated and PID gains plus `kalman_r` are synchronised.
+Mode initial values (the rest use defaults): normal none; deep cooloff 240, learning_rate 0.60, pid_kp 0.80, deepen_theta 0.50; full cooloff 180, learning_rate 0.70; extreme cooloff 60, learning_rate 0.85. Each mode tunes only parameters with a consumer: normal tunes all 9; deep excludes `layer3_agg_gate` (8); full excludes `layer3_agg_gate` and `deepen_theta` (7; PID/CPU/IO still apply in gap); **extreme's main and gap rounds both use the full guard, so the L3 gate, anchor margin, deepen, PID, CPU and IO gates have no consumer and extreme tunes only `cooloff_base` and `learning_rate`**. 6.0.187 removed the no-consumer `composite_kalman_w` (10→9 parameters). deep/full main rounds skip the anchor/rebound damping, but their gap rounds use the normal light guard and still read `anchor_margin` (gap damping), so that parameter has a consumer and is tunable for them. On v6 load, non-whitelisted parameters are normalised to `PARAMS` defaults so stale pseudo-tuned values cannot persist. Game windows clear the evaluation window and tune nothing; evaluation runs every 5 rounds and diagnoses once the window has 5 rounds; a parameter changes one step only after the same symptom appears twice in the same direction, does not change again within 30 rounds, and reverse conflicts freeze the smaller step (`anchor_margin`, `cpu_gate`, `io_gate` exempt). After saving, the running configuration is updated and PID gains plus `kalman_r` are synchronised.
 
 **v6 migration**: old v3/v4/v5 state is backed up as `.vN.bak` (numbered if needed) and then **fully reset** — old params, symptoms, adjustment log and cycle are discarded; four-mode defaults apply; only a valid `current_mode` is kept; an event is logged; state never stores `target_usage`/`kalman_r`. Rationale: old parameters came from the old engine and sat at bounds; they are not compatible with 6.0 target/transaction semantics.
 
@@ -274,7 +271,6 @@ Diagnosis evidence (10 operational parameters only):
 - `pid_kp`: lower when B amplitude is >10%, or agg variation is >0.2 with page faults/second >80; raise when B average is more than 5 points above target with successful trims. `pid_kd`: raise when B amplitude is >8%; lower when <3% and B average is below target.
 - `cooloff_base`: shorten when cooldown count exceeds 20% of trims; lengthen when repeat failures exceed max(5% of trims, 2).
 - `learning_rate`: lower when B amplitude >10% or agg variation >0.2 with page faults/second >80; raise when B amplitude <4%, below target, with trims and <60MB released per process.
-- `composite_kalman_w`: lower when release per process is <20MB; raise when >100MB.
 - `anchor_margin`: lower (tighter suppression) when suppression occurs and B average is above target; raise when suppression is zero and B average is more than 5 points below target.
 - `cpu_gate` / `io_gate`: raise (relax admission) when B average is above target with fewer trims than rounds; lower (tighten) when repeat failures are high.
 

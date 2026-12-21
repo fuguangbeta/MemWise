@@ -30,7 +30,6 @@ PARAMS = {
     "pid_kd":             {"min": 0.05, "max": 0.35, "default": 0.10, "step": 0.05},  # max 0.35：防漂移触顶（0.50 的 D 项振荡尖峰，90 分位失真）
     "cooloff_base":       {"min": 60,   "max": 360,  "default": 360,  "step": 30},
     "learning_rate":      {"min": 0.10, "max": 0.90, "default": 0.50, "step": 0.05},  # EWMA 反馈学习率（λ）：接入 record_clean 的 gain/cost EWMA 主通道，fast/slow 趋势通道固定
-    "composite_kalman_w": {"min": 0.10, "max": 0.50, "default": 0.30, "step": 0.05},
     "anchor_margin":      {"min": 0.05, "max": 0.30, "default": 0.15,  "step": 0.05},  # 稳态锚点抑制余量（P1-D：余量小=抑制更严/清理更多；余量大=更保守）
     # ── 活跃门（2026-09-11 审查 F22 新增）：原为硬编码常量，而这两个门是量化收益最大的单点
     #    （CPU 门在浏览器高峰/IDE 编译场景影响 18-26% 释放量、IO 门在下载/播放场景 4.9%），
@@ -86,7 +85,7 @@ MODE_TUNE_WHITELIST = {
     "deep": [k for k in PARAMS if k not in ("layer3_agg_gate",)],
     "full": [k for k in PARAMS if k not in ("layer3_agg_gate", "deepen_theta")],
     # extreme：main/gap 均走 full 守卫，L3 门/锚点/深清/PID/CPU/IO 门无消费方；只调 3 项有消费参数。
-    "extreme": [k for k in PARAMS if k in ("cooloff_base", "learning_rate", "composite_kalman_w")],
+    "extreme": [k for k in PARAMS if k in ("cooloff_base", "learning_rate")],
 }
 
 
@@ -411,11 +410,6 @@ class EfisController:
         elif mem_amp < 0.04 and mem_avg < target and trimmed_total > 0 \
                 and freed_total / max(trimmed_total, 1) < 60:
             results["learning_rate"] = +1
-        if trimmed_total > 0 and freed_total / max(trimmed_total, 1) < 20:
-            results["composite_kalman_w"] = -1
-        elif trimmed_total > 0 and freed_total / max(trimmed_total, 1) > 100:
-            # 平均每进程释放充足 → 回升 Kalman 权重（原只有 -1 单向下降）
-            results["composite_kalman_w"] = +1
         # 锚点抑制自平衡（压缩能力兜底）：抑制拦截多但内存仍高于目标 → 收紧抑制余量
         # （多清）；无抑制且内存低于目标 → 放宽余量（更保守）。防"抑制过度压不下去"
         suppress_avg = sum(s.get("suppress_cnt", 0) for s in w) / n
@@ -503,7 +497,7 @@ class EfisController:
             return ""
         PARAM_CN = {"deepen_theta":"深度门槛","layer3_agg_gate":"深层清理","pid_kp":"响应速度",
                     "pid_kd":"抑制震荡",
-                    "cooloff_base":"失败冷却","composite_kalman_w":"卡尔曼权重",
+                    "cooloff_base":"失败冷却",
                     "learning_rate":"学习速率",
                     "anchor_margin":"锚点余量",
                     "cpu_gate":"CPU活跃门","io_gate":"IO活跃门"}

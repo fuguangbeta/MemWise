@@ -2566,7 +2566,7 @@ class MemWiseEngine:
                     pass
                 try:
                     from .scoreweights import SORTW as _SORTW
-                    _d = _d + "|sw=%s" % _SORTW.stat_str(self.cleaner._composite_kw())
+                    _d = _d + "|sw=%s" % _SORTW.stat_str()
                     _ftnow = int(getattr(self, "_fast_trims", 0) or 0)
                     _ftprev = int(getattr(self, "_ft_prev_diag", 0) or 0)
                     _fttrynow = int(getattr(self, "_fast_track_tries", 0) or 0)

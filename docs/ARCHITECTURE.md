@@ -1,6 +1,6 @@
 # MemWise 架构说明
 
-> 适用版本：**6.0.186**（6.0 系列累计 186 条；当前本地构建 6.0.186.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.187**（6.0 系列累计 187 条；当前本地构建 6.0.187.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 本文按仓库当前代码梳理。`core/engine.py` 是编排者，负责守护循环、固定报告 tick、窗口账本、事件队列、状态迁移与看门狗；`core/pressure.py` 的 `TargetController` 负责 1 秒触发决策；`core/lanes.py` 提供单飞异步 lane 与窗口账本；`core/ops.py` 是系统操作原语的唯一入口。
 
@@ -67,7 +67,7 @@
 
 ### EfisController（core/efis.py）：每 5 轮诊断调参
 
-`WINDOW=5`、`EVAL_INTERVAL=5`：`tick(stats)` 每轮累积，第 5 轮且窗口满 5 才进入 `_diagnose()`。诊断压力改用 **B 行 1 秒均值/极值**（缺失时回退 T1 `mem_pct`），目标取 `ModePolicy.target`；用 B 均值/振幅、释放/缺页、成败、深清与 L3 收益、冷却/重复失败、θ/agg 稳定性生成 ±1 方向；`layer3_agg_gate` 的收益证据取 `deepen_extra`（`deepen_extra / layer3_ran` 低于阈值且 L3 触发率 ≥90% 时收紧）。`MODE_TUNE_WHITELIST` 按 normal/deep/full/extreme 过滤，10 个操作参数为 `deepen_theta`、`layer3_agg_gate`、`pid_kp`、`pid_kd`、`cooloff_base`、`learning_rate`、`composite_kalman_w`、`anchor_margin`、`cpu_gate`、`io_gate`；白名单：normal 10、**deep 9（除 `layer3_agg_gate`）**、**full 8（再除 `deepen_theta`）**——deep/full 主轮跳过锚点/回弹，但 gap 轮用 normal 轻量守卫仍读 `anchor_margin`（gap 阻尼）与 PID/CPU/IO 门；**extreme 的 main/gap 均走 full 守卫，L3 门/锚点/深清/PID/CPU/IO 门无消费方，白名单只留 `cooloff_base`、`learning_rate`、`composite_kalman_w` 3 项**；**target 与 kalman_r 不在 EFIS 参数/状态/诊断中**，由 `ModePolicy` 单一给值，`get_params` 只读注入供 PID/cleaner/T1/CLI/GUI/learner 消费。`_apply()` 同向症状需连续 2 次、每次一个 step，并有 30 轮最小停留与反向冲突冻结（`anchor_margin`、`cpu_gate`、`io_gate` 例外）。模式参数组彼此隔离；游戏窗口清空评估窗口且不调参。落盘后 `engine` 写回 `CFG` 与 `judger.cfg`，调用 `sync_pid_from_cfg()` 更新 kp/kd/target，并把 `kalman_r` 同步给 `PareLearner` 与全部画像。状态 schema 为 **v6**：旧 v3/v4/v5 先备份为 `.vN.bak` 后整套重置（旧参数/症状/日志/cycle 丢弃，仅保留合法 current_mode）并留事件日志；状态只写 10 个操作参数；加载时把非白名单参数归一为 `PARAMS` 默认。
+`WINDOW=5`、`EVAL_INTERVAL=5`：`tick(stats)` 每轮累积，第 5 轮且窗口满 5 才进入 `_diagnose()`。诊断压力改用 **B 行 1 秒均值/极值**（缺失时回退 T1 `mem_pct`），目标取 `ModePolicy.target`；用 B 均值/振幅、释放/缺页、成败、深清与 L3 收益、冷却/重复失败、θ/agg 稳定性生成 ±1 方向；`layer3_agg_gate` 的收益证据取 `deepen_extra`（`deepen_extra / layer3_ran` 低于阈值且 L3 触发率 ≥90% 时收紧）。`MODE_TUNE_WHITELIST` 按 normal/deep/full/extreme 过滤，9 个操作参数为 `deepen_theta`、`layer3_agg_gate`、`pid_kp`、`pid_kd`、`cooloff_base`、`learning_rate`、`anchor_margin`、`cpu_gate`、`io_gate`；白名单：normal 9、**deep 8（除 `layer3_agg_gate`）**、**full 7（再除 `deepen_theta`）**——deep/full 主轮跳过锚点/回弹，但 gap 轮用 normal 轻量守卫仍读 `anchor_margin`（gap 阻尼）与 PID/CPU/IO 门；**extreme 的 main/gap 均走 full 守卫，L3 门/锚点/深清/PID/CPU/IO 门无消费方，白名单只留 `cooloff_base`、`learning_rate` 2 项**；**target 与 kalman_r 不在 EFIS 参数/状态/诊断中**，由 `ModePolicy` 单一给值，`get_params` 只读注入供 PID/cleaner/T1/CLI/GUI/learner 消费。`_apply()` 同向症状需连续 2 次、每次一个 step，并有 30 轮最小停留与反向冲突冻结（`anchor_margin`、`cpu_gate`、`io_gate` 例外）。模式参数组彼此隔离；游戏窗口清空评估窗口且不调参。落盘后 `engine` 写回 `CFG` 与 `judger.cfg`，调用 `sync_pid_from_cfg()` 更新 kp/kd/target，并把 `kalman_r` 同步给 `PareLearner` 与全部画像。状态 schema 为 **v6**：旧 v3/v4/v5 先备份为 `.vN.bak` 后整套重置（旧参数/症状/日志/cycle 丢弃，仅保留合法 current_mode）并留事件日志；状态只写 9 个操作参数；加载时把非白名单参数归一为 `PARAMS` 默认。
 
 ### ERIS（core/eris.py）：五维评估 + 自标定
 
@@ -83,7 +83,7 @@
 - 单 exe：`MemWise.spec` 以 `memwise_gui.py` 为入口，`datas=[]`、`console=False`，PyInstaller 单文件分发。
 - **高 DPI**：`init_runtime` 声明 per-monitor 感知；GUI 启动按 `winapi.get_window_dpi` 校正 `tk scaling`，`WM_DPICHANGED`（0x02E0）在窗口过程里异步取新 DPI + 建议矩形，再由 `_hard_rebuild_ui` 整树重建（与语言切换同路径）。
 - 学习状态 v5：`core/learner.py` 的 `STATE_VERSION = 5`，`PareLearner.save()` 写入 `"version": 5`，含 `profiles`、`stable_anchors`、`rebound`；`load()` 对高于 v5 的文件忽略、对低于 v5 的兼容加载（下次保存升级为 v5），坏画像逐条跳过。文件为 `data/memwise_state.json`。
-- EFIS v6：`core/efis.py` 的 `EfisController.save()` 写入 `"version": 6`，`mode_params` 只含 10 个操作参数；`load()` 对 v3/v4/v5 先备份 `.vN.bak` 并整套重置回四模式默认基线，对 v6 把非白名单参数归一为 `PARAMS` 默认；`target_usage`/`kalman_r` 不进状态、由 `ModePolicy` 注入。文件为 `data/memwise_efis_state.json`。
+- EFIS v6：`core/efis.py` 的 `EfisController.save()` 写入 `"version": 6`，`mode_params` 只含 9 个操作参数；`load()` 对 v3/v4/v5 先备份 `.vN.bak` 并整套重置回四模式默认基线，对 v6 把非白名单参数归一为 `PARAMS` 默认；`target_usage`/`kalman_r` 不进状态、由 `ModePolicy` 注入。文件为 `data/memwise_efis_state.json`。
 - ERIS 平滑窗 v9：`core/eris.py` 的 `ERIS_STATE_V = 9`，文件为 `data/memwise_eris_ewma.json`，内容为按模式分桶的 `hist_by_mode`；旧 schema 文件先备份为 `.vN.bak` 再忽略重建。
 - 校准 v6：`core/eris.py` 的 `CALIB_STATE_V = 6`，文件为 `data/memwise_eris_calib.json`，由 `new_calib()`/`_bucket()` 使用；schema 不符或校验失败时先备份为 `.vN.bak`（无版本号时 `.old.bak`）并回到冷启动标定；导入配置包后通过 `memwise_eris_recalib.flag` 触发重标（原校准备份为 `.recalib.bak`）。
 - 配置包只含 `config.yaml`、`memwise_state.json`、`memwise_efis_state.json`、`memwise_eris_ewma.json`；不包含运行日志、崩溃日志与 `memwise_eris_calib.json`；恢复默认会清除校准文件。

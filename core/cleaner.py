@@ -690,17 +690,10 @@ class PareCleaner:
                 min(regrowth, 2.0),
                 min(x_cost / 500.0, 1.0))
 
-    def _composite_kw(self):
-        """EFIS composite_kalman_w 的唯一读取口；缺失/异常回落默认 0.30。"""
-        try:
-            return float(self.judger.cfg.get("efis_params", {}).get("composite_kalman_w", 0.30))
-        except Exception:
-            return 0.30
-
     def _composite_weights(self):
-        """6.0.182 AD-3 终局：排序四元组单一来源（kw 取 EFIS，其余固定 base）。"""
+        """6.0.187 AD-3 终局：排序四元组单一来源（完全固定 base）。"""
         from .scoreweights import SORTW
-        return SORTW.weights(self._composite_kw())
+        return SORTW.weights()
 
     def _composite_score_v2(self, s, learner):
         """多维复合评分（θ/预期释放/WS/回弹/预期PF代价）——6.0.182：固定 base，不再在线学权重。"""

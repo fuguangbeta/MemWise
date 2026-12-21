@@ -2,7 +2,7 @@
 
 > 2026-12-21 建立。记录「哪些写死的值该改成自适应、按什么证据设计、怎么落地、怎么验收」。
 > 用法：**一次只设计并实施一项（一个杠杆）** → 完成后把状态改为「已实施 + 版本」。未列证据的项保持「待证据」，不靠感觉动。
-> 当前进度：**AD-1..5（6.0.167–171；AD-3 v2 于 6.0.175 补装；AD-4 v2=1.0× 于 6.0.175 补装）、AD-6 仪表（6.0.172 → 6.0.180 半衰期）、AD-2b 探索档（6.0.174）；AD-3 改为臂式 bandit（6.0.177 四臂 → 6.0.180 六臂）；AD-7/8/10 部分落地（6.0.179）；AD-9 噪声边距（6.0.180）；6.0.181 修 D 行 `sw=` 观测；**6.0.182 AD-3 经预注册裁决阴性，已彻底停用 bandit/LMS，永久固定 base；6.0.183 AD-2b 入场阈值改为 i_max−0.15（full 0.85）；6.0.186 修正 ft 口径并加 psx、ly 只读诊断**；其余见下表。
+> 当前进度：**AD-1..5（6.0.167–171；AD-3 v2 于 6.0.175 补装；AD-4 v2=1.0× 于 6.0.175 补装）、AD-6 仪表（6.0.172 → 6.0.180 半衰期）、AD-2b 探索档（6.0.174）；AD-3 改为臂式 bandit（6.0.177 四臂 → 6.0.180 六臂）；AD-7/8/10 部分落地（6.0.179）；AD-9 噪声边距（6.0.180）；6.0.181 修 D 行 `sw=` 观测；**6.0.182 AD-3 经预注册裁决阴性，已彻底停用 bandit/LMS，永久固定 base；6.0.183 AD-2b 入场阈值改为 i_max−0.15（full 0.85）；6.0.186 修正 ft 口径并加 psx、ly 只读诊断；6.0.187 kw 也固定 .30，并移除无消费的 EFIS composite_kalman_w**；其余见下表。
 
 ## 0. 原则
 
@@ -36,7 +36,7 @@
 |---|---|---|---|---|---|
 | AD-1 | `judger.check_feedback` 的 allowed_pf；`procscore.PF_BASE` | 120、50·dt、40·passes、10/MB；PF_BASE 40 | 6.0.165 `ps` 末 27/18/15；两处各自假设 40 | 统一到 `profile.cost_ewma`，一个 `core/pfcost.py` | **已实施 6.0.167** |
 | AD-2 | `modes.effective_target` / `MODE_POLICIES.target` | 50/40/30/20 硬常数 | 30% 不可达（6.0.159：已用 7.65G vs 30%=5.07G；6.0.165 最佳无感 40.6）；over 恒 100% | 动态目标 = 好窗 best + 0.5，夹 [base, 1.5×base]（`TARGET_DYNAMIC`） | **已实施 6.0.168** |
-| AD-3 | `cleaner._composite_score_v2` 的手拼权重 | ws .20 / regrowth .20 / cost −.15；kw/tw 由 EFIS `composite_kalman_w` 给 | 手拼无验证；LMS 连续失败（6.0.169/173）；bandit 60 窗预注册无 arm 达标、77 窗复核更差（wfreed mean .55→.458） | 固定 base；删 `weightbandit.py`/旧 LMS/`arm=`；`sw=` 只读实际权重 | **已终止（阴性）6.0.182；永久 base** |
+| AD-3 | `cleaner._composite_score_v2` 的手拼权重 | 全部固定 base：kw .30 / ws .20 / regrowth .20 / cost −.15 | 手拼无验证；LMS 连续失败；bandit 60 窗预注册无 arm 达标、77 窗复核更差（wfreed mean .55→.458） | 固定 base；删 bandit/旧 LMS/`arm=`/已无消费的 EFIS `composite_kalman_w`；`sw=` 只读实际权重 | **已终止（阴性）6.0.182；6.0.187 四元组全固定** |
 | AD-4 | `pressure.LOW_YIELD_*` 低产线 | 64MB / FULL 16MB（硬） | 6.0.165 tx 5.9→64MB/window ≈10.8MB/事务；low 4.9/窗、cd 12.6 → 多被判低产 | 按该模式近期 target 释放量的 **1.0×EWMA**（不是一半；≥5 样本；夹 1MB..原固定值） | **已实施 6.0.170；v2 1.0× 于 6.0.175 真装上** |
 | AD-5 | `cleaner._trim_interval` 上下限 | 0.3s / 2.0s 硬限 | 公式已用 refill_ewma/x_freed，仅边界未自适应 | 上下限 × ADAPT.cooldown_mul(mode)（i=.5→×1 原值；i=1→×0.6） | **已实施 6.0.171** |
 | AD-6 | fast-track 门槛 | 500/350/200 KB/s、300MB → 6.0.180 半衰期 | 无直接验证；6.0.171 之前 D 行无 ft 字段 → 6.0.172 加 ft= 本窗快清成功/当窗 fast_track 数 | 先采集；6.0.180 改无因次 t_half=gain_ewma/(2·refill_ewma)<30s | **仪表 6.0.172；门槛改半衰期 6.0.180，真机数据待采** |
@@ -297,3 +297,8 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 - 问题证据：6.0.181 的 77 窗 ft 第一值合计820/非零73窗，而第二值只有 w7=2。第二值原为 len(_fast_track) 的报告时残量，不是当窗 fast-track 候选；无法算命中率。ps=17/24/… 是库存快照的累计和，不能回答每窗新评估/负分/冷却流量。low= 只有事件数，看不到 AD-4 当前实际低产线。
 - 6.0.186 只读改动（不改判定/阈值/评分/排序）：ft=本窗 fast_retrim 成功数 / 实际调用次数 / fast-track 新增候选数（三数流量，累计计数器做窗差分）；psx=本窗 [PROCSCORE.record 调用次数, 负分次数, 新进入冷却次数]（flow，库存 ps 原样保留）；ly=当前 low_yield_bytes(mode) MB（D 行尾）。
 - 回归 1257（新增2条）；不改策略、不加计时器、不改安全门。
+
+### 6.0.187 AD-3 终局补全：kw 也固定 .30，删除无消费的 EFIS composite_kalman_w
+- 发现问题：6.0.182 恢复了 EFIS kw/tw 读取，但 6.0.186 首窗实测 sw=0.35/0.20/0.20/-0.15（EFIS 状态残留值），不是完整 base 四元组 .30。且 `composite_kalman_w` 自 6.0.180 bandit 覆盖后已无实际消费，仍留在 EFIS 参数面是死旋钮。
+- 改动：`scoreweights.SortWeights` 四元组全部固定 `(0.30,0.20,0.20,-0.15)`；cleaner 不再读 EFIS kw/tw；从 `core/efis.py` PARAMS/白名单/诊断/PARAM_CN 移除 `composite_kalman_w`（PARAMS 10→9；白名单 normal9/deep8/full7/extreme2；状态仍 v6，旧状态未知键加载时被忽略）。D `sw=` 与评分同一静态源。
+- 回归1256 全绿（PARAMS循环少1条）；这是彻底“永久回 base”，不再残留无形变参。其他 EFIS 参数面不动。

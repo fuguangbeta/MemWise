@@ -200,7 +200,7 @@ c2 = config_load()
 check("默认列表不被污染", "zzz_test" not in c2["clean_operations"])
 
 print("\n[9] EFIS")
-check("PARAMS 10 keys（target/kalman_r 归 ModePolicy）", len(PARAMS)==10
+check("PARAMS 9 keys（6.0.187 移除无消费的 composite_kalman_w；target/kalman_r 仍归 ModePolicy）", len(PARAMS)==9
       and "target_usage" not in PARAMS and "kalman_r" not in PARAMS)
 for k,v in PARAMS.items():
     check(f"{k} valid range", v["min"]<=v["default"]<=v["max"])
@@ -780,7 +780,7 @@ print("\n[23] EFIS 参数组/目标单一来源（6.0：ModePolicy target/kalman
 from core.efis import MODE_DEFAULTS, MODE_TUNE_WHITELIST, PARAMS, STATE_VERSION, EfisController
 from core.modes import MODE_POLICIES, effective_target, get_policy
 # ── 参数/白名单/模式策略 ──
-check("EFIS 10 个操作参数；target/kalman_r 已移出 EFIS", len(PARAMS) == 10
+check("EFIS 9 个操作参数；target/kalman_r 已移出 EFIS；composite_kalman_w 已移除", len(PARAMS) == 9
       and "target_usage" not in PARAMS and "kalman_r" not in PARAMS
       and "target_usage" not in MODE_DEFAULTS.get("normal", {})
       and "target_usage" not in MODE_DEFAULTS.get("deep", {})
@@ -790,11 +790,12 @@ check("模式目标/卡尔曼初值单一来源（normal50/deep40/full30/extreme
       and [get_policy(m).kalman_r for m in ("normal", "deep", "full", "extreme")] == [5.0, 4.0, 3.0, 2.0]
       and effective_target("full", 35) == 30 and effective_target("extreme", 35) == 20
       and all(get_policy(m).target == get_policy(m).target for m in ("normal", "deep", "full", "extreme")))
-check("白名单仅含消费参数：normal10 / deep9 / full8 / extreme3；无 target/kalman；extreme 无 pid/门",
+check("白名单仅含消费参数：normal9 / deep8 / full7 / extreme2；无 target/kalman/composite_kalman_w；extreme 无 pid/门",
       MODE_TUNE_WHITELIST["normal"] == list(PARAMS.keys())
-      and len(MODE_TUNE_WHITELIST["normal"]) == 10
-      and len(MODE_TUNE_WHITELIST["deep"]) == 9 and len(MODE_TUNE_WHITELIST["full"]) == 8
-      and MODE_TUNE_WHITELIST["extreme"] == ["cooloff_base", "learning_rate", "composite_kalman_w"]
+      and len(MODE_TUNE_WHITELIST["normal"]) == 9
+      and len(MODE_TUNE_WHITELIST["deep"]) == 8 and len(MODE_TUNE_WHITELIST["full"]) == 7
+      and MODE_TUNE_WHITELIST["extreme"] == ["cooloff_base", "learning_rate"]
+      and "composite_kalman_w" not in PARAMS
       and "target_usage" not in MODE_TUNE_WHITELIST["normal"]
       and "kalman_r" not in MODE_TUNE_WHITELIST["full"]
       and "layer3_agg_gate" not in MODE_TUNE_WHITELIST["deep"]
@@ -7259,12 +7260,12 @@ _src_e182 = open("core/engine.py", encoding="utf-8").read()
 _src_w182 = open("core/scoreweights.py", encoding="utf-8").read()
 _old_tokens182 = ("weightbandit", "WeightBandit", "WB.", "SCOREW", "ScoreWeights")
 _no_old182 = all(x not in (_src_c182 + _src_e182 + _src_w182) for x in _old_tokens182)
-_w182ok = (_swn.weights(0.30) == (0.30, 0.20, 0.20, -0.15)
-           and _swn.weights(0.40) == (0.40, 0.20, 0.20, -0.15)
-           and _swn.stat_str(0.30) == "0.30/0.20/0.20/-0.15"
+_w182ok = (_swn.weights() == (0.30, 0.20, 0.20, -0.15)
+           and _swn.stat_str() == "0.30/0.20/0.20/-0.15"
            and _SW182.weights() == (0.30, 0.20, 0.20, -0.15)
-           and _no_old182 and "random" not in _src_w182 and not os.path.exists("core/weightbandit.py"))
-check("6.0.182 AD-3 阴性止损：ws/reg/cost 固定 base，kw 唯一走 EFIS；旧 bandit/LMS 无残留", _w182ok)
+           and _no_old182 and "random" not in _src_w182 and not os.path.exists("core/weightbandit.py")
+           and "composite_kalman_w" not in _src_c182 and "composite_kalman_w" not in _src_e182)
+check("6.0.187 AD-3 终局：四元组完全固定 base（kw=.30），旧 bandit/LMS/EFIS kw 残留清除", _w182ok)
 _g2 = ("* 1.0" in open("core/pressure.py", encoding="utf-8").read())
 _g3 = ("checked_replace" in open("scripts/patch_guard.py", encoding="utf-8").read())
 check("6.0.182 实现标记硬闸：AD-4 1.0×、patch_guard 在源码", _g2 and _g3)
