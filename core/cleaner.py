@@ -91,6 +91,7 @@ class PareCleaner:
         self._fc_fail_streak = 0
         self._fc_backoff_until = 0.0
         self._fast_track = {}  # {pid: create} 高回填率进程，gap-fill 期间快速重清（create 供身份复检）
+        self._ft_added_n = 0   # 6.0.186 诊断：fast-track 候选新增累计（含多轮重建）
         self._iv_hist = []     # 6.0.178：本窗 _trim_interval 观测（D 行 iv= 中位）
         self._game_tree_mem = {}  # {pid: (create, miss)} 游戏树两轮记忆（2026-11-08）
         self._lock = threading.Lock()
@@ -1118,6 +1119,7 @@ class PareCleaner:
                 _rf = float(getattr(p, "refill_ewma", 0) or 0)
                 if _gn > 0 and _rf > 0 and (_gn / (2.0 * _rf)) < _FT_HALF_S:
                     self._fast_track[s.pid] = getattr(s, "create", None)
+                    self._ft_added_n = int(getattr(self, "_ft_added_n", 0) or 0) + 1
             except Exception:
                 pass
         candidates.sort(key=lambda s: -self._composite_score_v2(s, learner) - getattr(s, '_growth_bonus', 0))

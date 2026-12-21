@@ -1210,6 +1210,7 @@ class MemWiseEngine:
         self._gap_next_mono = 0.0
         self._gap_rounds = 0        # 诊断计数：gap 进程轮提交数（累计）
         self._fast_trims = 0        # 诊断计数：fast retrim 成功次数（累计）
+        self._fast_track_tries = 0  # 6.0.186 诊断：fast_retrim 实际调用次数（累计）
         self._target_tx_n = 0       # 诊断计数：目标事务提交数（累计）
         self._tx_win_n = 0          # 6.0.145：本窗目标事务完成数/释放（D 行 tx=）
         self._tx_win_gain = 0
@@ -2251,6 +2252,7 @@ class MemWiseEngine:
         try:
             _f0 = int(self.cleaner.stats.get('freed_bytes', 0) or 0)
             _ft_hits = 0
+            _ft_tries = 0
             for ft_pid in list(self.cleaner._fast_track)[:5]:
                 if ft_pid in self.cleaner.judger._game_pid_set:
                     self.cleaner._fast_track.pop(ft_pid, None)
@@ -2259,6 +2261,7 @@ class MemWiseEngine:
                 if _ft_snap is None:
                     self.cleaner._fast_track.pop(ft_pid, None)
                     continue
+                _ft_tries += 1
                 if not self.cleaner.fast_retrim(ft_pid, self.cleaner._fast_track.get(ft_pid), snap=_ft_snap):
                     self.cleaner._fast_track.pop(ft_pid, None)
                 else:
@@ -2270,6 +2273,7 @@ class MemWiseEngine:
             if _df:
                 self._ledger.add_freed('proc', _df)
             self._fast_trims += _ft_hits
+            self._fast_track_tries += _ft_tries
         finally:
             gate.release()
 
@@ -2554,12 +2558,31 @@ class MemWiseEngine:
                 from .procscore import PROCSCORE as _PSC
                 _d = _d + "|ps=%s" % _PSC.stat_str(mode)
                 try:
+                    _psxf = _PSC.flow(mode)
+                    _psxp = getattr(self, "_psx_prev_diag", (0, 0, 0))
+                    _d = _d + "|psx=%d/%d/%d" % tuple(int(_psxf[i]) - int(_psxp[i]) for i in range(3))
+                    self._psx_prev_diag = _psxf
+                except Exception:
+                    pass
+                try:
                     from .scoreweights import SORTW as _SORTW
                     _d = _d + "|sw=%s" % _SORTW.stat_str(self.cleaner._composite_kw())
                     _ftnow = int(getattr(self, "_fast_trims", 0) or 0)
                     _ftprev = int(getattr(self, "_ft_prev_diag", 0) or 0)
-                    _d = _d + "|ft=%d/%d" % (max(0, _ftnow - _ftprev), len(getattr(self.cleaner, "_fast_track", {}) or {}))
+                    _fttrynow = int(getattr(self, "_fast_track_tries", 0) or 0)
+                    _fttryprev = int(getattr(self, "_ft_try_prev_diag", 0) or 0)
+                    _ftaddnow = int(getattr(self.cleaner, "_ft_added_n", 0) or 0)
+                    _ftaddprev = int(getattr(self, "_ft_add_prev_diag", 0) or 0)
+                    _d = _d + "|ft=%d/%d/%d" % (max(0, _ftnow - _ftprev), max(0, _fttrynow - _fttryprev), max(0, _ftaddnow - _ftaddprev))
                     self._ft_prev_diag = _ftnow
+                    self._ft_try_prev_diag = _fttrynow
+                    self._ft_add_prev_diag = _ftaddnow
+                except Exception:
+                    pass
+                try:
+                    _tcl = getattr(self, "_target_controller", None)
+                    if _tcl is not None:
+                        _d = _d + "|ly=%.1f" % (float(_tcl.low_yield_bytes(mode)) / (1 << 20))
                 except Exception:
                     pass
             except Exception:

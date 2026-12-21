@@ -16,6 +16,7 @@ class ProcScoreBoard:
 
     def __init__(self):
         self._st = {}
+        self._flow = {}   # 6.0.186：按模式的当窗流量累计 [评估次数, 负分次数, 新进入冷却次数]
         self._lock = threading.Lock()
 
     def _lam(self, mode):
@@ -57,8 +58,15 @@ class ProcScoreBoard:
                 _rf = 0.0
             s["refill"] = (1.0 - a) * float(s.get("refill", 0.0)) + a * _rf
             s["n"] = int(s.get("n", 0)) + 1
-            if s["n"] >= 3 and self._score(mode, s) < self.NEG_FLOOR:
-                s["cool"] = time.time() + self.COOL_S
+            _now = time.time()
+            _sc = self._score(mode, s)
+            _neg = _sc < 0
+            _newcool = False
+            if s["n"] >= 3 and _sc < self.NEG_FLOOR:
+                _newcool = float(s.get("cool") or 0.0) <= _now
+                s["cool"] = _now + self.COOL_S
+            _fl = self._flow.setdefault(mode, [0, 0, 0])
+            _fl[0] += 1; _fl[1] += int(_neg); _fl[2] += int(_newcool)
 
     def rank(self, mode, name, ws_bytes):
         key = (mode, str(name or "").lower())
@@ -102,6 +110,11 @@ class ProcScoreBoard:
                 if float(s.get("cool") or 0.0) > now:
                     cool += 1
         return "%d/%d/%d" % (n, neg, cool)
+
+    def flow(self, mode):
+        """6.0.186：返回该模式累计 [评估次数, 负分次数, 新进入冷却次数]，由 D 行做窗差分。"""
+        with self._lock:
+            return tuple(self._flow.get(mode, (0, 0, 0)))
 
 
 PROCSCORE = ProcScoreBoard()

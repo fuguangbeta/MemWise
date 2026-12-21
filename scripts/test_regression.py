@@ -7276,6 +7276,20 @@ for _k180 in range(10): _a180.update("full", 10.0, 45.0 if _k180%2 else 47.0)
 _m1=_a180.margin_for("full", 0.0)
 check("6.0.180 trigger_margin 用噪声：无数据→base(2.0)；有波动→1.5σ in (0,3]", _m0==2.0 and 0.0<_m1<=3.0)
 
+# 6.0.186 仪表真实性：fast-track/低产线/ps流量
+from core.procscore import ProcScoreBoard as _PSB186
+_pb186 = _PSB186()
+_before186 = _pb186.flow("full")
+_pb186.record("full", "flowprobe.exe", 10 << 20, 0, True, 0.0, base_pf=40.0)
+_after186 = _pb186.flow("full")
+check("6.0.186 psx 当窗流量：一次评估计入一次、非负不冷却", _before186 == (0, 0, 0) and _after186 == (1, 0, 0), "%r %r" % (_before186, _after186))
+_se186 = open("core/engine.py", encoding="utf-8").read()
+_sc186 = open("core/cleaner.py", encoding="utf-8").read()
+_sp186 = open("core/procscore.py", encoding="utf-8").read()
+check("6.0.186 D 行诊断：ft=成功/尝试/新增、psx=流量、ly=低产线；计数源在实现里",
+      "|ft=%d/%d/%d" in _se186 and "|psx=%d/%d/%d" in _se186 and "|ly=%.1f" in _se186
+      and "_ft_added_n" in _sc186 and "_fast_track_tries" in _se186 and "def flow(" in _sp186)
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:
