@@ -12,6 +12,8 @@ from core.modes import ADAPTIVE_POLICIES
 
 
 class AdaptiveController:
+    CQ_I_GAP = 0.15   # 6.0.183：入场从 i_max 提前到 i_max−0.15（full 0.85）；只影响探索时机
+
     def __init__(self):
         self._st = {m: {"i": float(ADAPTIVE_POLICIES[m]["init"]), "good": 0, "bad": 0, "best": None, "n": 0,
                         "bad_streak": 0, "hold": 0, "sweep_pause_until": 0.0, "gstreak": 0, "cq_left": 0, "cq_cool": 0, "cq_start_best": None, "cq_tries": 0,
@@ -115,7 +117,7 @@ class AdaptiveController:
                     s["good"] = 0
             else:
                 s["gstreak"] = 0
-            # AD-2b 目标探索档：i=max 且连续 3 好窗 → 试 5 窗 target−1；达成→继续，失败→3 窗冷却
+            # AD-2b 目标探索档：i≥i_max−CQ_I_GAP 且连续 3 好窗 → 试 5 窗 target−1；达成→继续，失败→3 窗冷却
             try:
                 if s.get("cq_left", 0) > 0:
                     s["cq_left"] -= 1
@@ -130,7 +132,7 @@ class AdaptiveController:
                 else:
                     if s.get("cq_cool", 0) > 0:
                         s["cq_cool"] -= 1
-                    if (s.get("cq_cool", 0) <= 0 and s["i"] >= float(pol["i_max"]) - 1e-9
+                    if (s.get("cq_cool", 0) <= 0 and s["i"] >= float(pol["i_max"]) - self.CQ_I_GAP - 1e-9
                             and int(s.get("gstreak", 0)) >= 3 and s.get("best") is not None):
                         s["cq_left"] = 5; s["cq_start_best"] = float(s["best"]); s["cq_tries"] = int(s.get("cq_tries", 0)) + 1
             except Exception:

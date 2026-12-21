@@ -7246,9 +7246,10 @@ for _k174 in range(60):
     if _a174._st["full"].get("cq_left", 0) > 0: break
 _t174=_a174.target_for("full", 30)
 _ok174 = _a174._st["full"].get("cq_left", 0) > 0 and abs(_t174 - 44.5) < 1e-6
+_ok174i = abs(_a174._st["full"].get("i", 0.0) - 0.85) < 1e-6  # 6.0.183：i=.85 就入场，不再等 i=1.0
 _a174.update("full", 500.0, 46.0)
 _t174b=_a174.target_for("full", 30)
-check("AD-2b 探索档：i=max+好窗连击→cq_left>0 且 target=best+0.5−1=44.5；坏窗即取消回 45.5→被上限夹到 45.0", _ok174 and abs(_t174b-45.0)<1e-6, "%r %r" % (_t174,_t174b))
+check("AD-2b 探索档（6.0.183）：i=.85+好窗连击→cq_left>0 且 target=44.5；坏窗即取消回 45.0", _ok174 and _ok174i and abs(_t174b-45.0)<1e-6, "%r %r" % (_t174,_t174b))
 
 # 6.0.182 AD-3 终局：固定 base 权重；旧 bandit / LMS 无残留
 from core.scoreweights import SortWeights as _SWT182, SORTW as _SW182
