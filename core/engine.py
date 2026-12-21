@@ -2559,8 +2559,7 @@ class MemWiseEngine:
                 from .procscore import PROCSCORE as _PSC
                 _d = _d + "|ps=%s" % _PSC.stat_str(mode)
                 try:
-                    from .scoreweights import SCOREW as _SWQ
-                    _d = _d + "|sw=%s" % _SWQ.stat_str()
+                    _d = _d + "|sw=%s" % _WB.stat_weights(mode)
                     _ftnow = int(getattr(self, "_fast_trims", 0) or 0)
                     _ftprev = int(getattr(self, "_ft_prev_diag", 0) or 0)
                     _d = _d + "|ft=%d/%d" % (max(0, _ftnow - _ftprev), len(getattr(self.cleaner, "_fast_track", {}) or {}))

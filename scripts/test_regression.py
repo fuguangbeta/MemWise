@@ -7295,6 +7295,16 @@ for _k180 in range(10): _a180.update("full", 10.0, 45.0 if _k180%2 else 47.0)
 _m1=_a180.margin_for("full", 0.0)
 check("6.0.180 trigger_margin 用噪声：无数据→base(2.0)；有波动→1.5σ in (0,3]", _m0==2.0 and 0.0<_m1<=3.0)
 
+# 6.0.181 D 行 sw= 必须读当前 bandit 臂权重（kw/ws/reg/cost），不再打印旧 SCOREW
+from core.weightbandit import WeightBandit as _WBT181
+_w181 = _WBT181()
+_w181._cur["full"] = "wfreed"
+_sw181 = _w181.stat_weights("full")
+_src181 = open("core/engine.py", encoding="utf-8").read()
+_swok181 = (_sw181 == "0.40/0.20/0.20/-0.15" and _w181.weights("full") == (0.40, 0.20, 0.20, -0.15)
+            and "SCOREW" not in _src181 and '|sw=%s" % _WB.stat_weights(mode)' in _src181)
+check("6.0.181 D 行 sw= 读当前 bandit 臂四元组权重(kw/ws/reg/cost)，engine 不再引用旧 SCOREW", _swok181, "%r" % (_sw181,))
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:

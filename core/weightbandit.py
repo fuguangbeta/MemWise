@@ -84,5 +84,9 @@ class WeightBandit:
             ab = self._st[mode][cur]
             return "%s:%d/%d" % (cur, int(ab[0]), int(ab[1]))
 
+    def stat_weights(self, mode):
+        """6.0.181：D 行 sw= 唯一来源——当前臂实际用于排序的四元组 (kw, ws, reg, cost)。"""
+        return "%.2f/%.2f/%.2f/%.2f" % tuple(self.weights(mode))
+
 
 WB = WeightBandit()
