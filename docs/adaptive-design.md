@@ -258,3 +258,8 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 - 新建 core/weightbandit.py：ARMS base/wsize/wcost/wchurn（固定权重）；每窗 Thompson 采一个 arm → _composite_score_v2 用 WB.weights(mode)；窗末 engine WB.observe(mode, freed_MB−PF_MB)（reward=U）；reward>最近20窗中位→α+1，否则 β+1；前8窗只记录；60窗后成功率≥.75且≥10次试→锁定。
 - D 行新增 arm=arm:α/β。旧 SCOREW 连续学习不再被 composite 读取（保留给旧测试）。
 - 回归 1255（+1）。
+
+### 6.0.178 + 6.0.179（观察/相位/小批量）
+- 6.0.178：D 行 iv=（本窗 trim 间隔中位）、cq=（挑战剩余窗/累计挑战次数）；AdaptiveController.update 检测 |Δpct|≥3 → best=当前 pct（重置水位）、gstreak=0、hold=3、cq_left=0（不再用旧负载水位压新负载）。旧 AD-2 测试改为「大跳变→上界45」。回归 1256。
+- 6.0.179：sweep 的 cpu_gate 8.0 绝对 → 本机快照 cpu P90（下限 4.0）；sweep 容量上限 2GB → 可用内存//8（夹 256MB..2GB），并去掉 64 个上限；engine shell_interval_s × ADAPT.cooldown_mul(mode)。回归 1256。
+- **EFIS 审计标记（待验证/待删）**：154 条 L 行里 deepen_theta / anchor_margin / cpu_gate / io_gate 从未变（1 个值）；pid_kp→0.45(下限)、learning_rate→0.10(下限)。标为「待验证」而非直接删（删需用户裁决）。

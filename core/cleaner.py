@@ -1340,7 +1340,11 @@ class PareCleaner:
             game_pids = getattr(self.judger, "_game_pid_set", set()) if self.game_mode else set()
             fg_set = getattr(self.judger, "_fg_protect_pids", set()) or set()
             done = set(pipeline_ctx.get("layer2_trimmed") or ()) | set(getattr(self, "_last_l3_pids", set()) or ())
-            cpu_gate = 8.0  # sweep 专用固定门：不再用 EFIS 调低的 3.0；仍严格低于默认 8 的普通门限语义
+            try:  # 6.0.179：本机分位门（P90，下限 4.0）替代绝对 8%
+                _cvs = sorted(float(getattr(x, "cpu", 0.0) or 0.0) for x in snaps)
+                cpu_gate = max(4.0, _cvs[int(len(_cvs) * 0.9)]) if _cvs else 8.0
+            except Exception:
+                cpu_gate = 8.0
             _d = {"done": 0, "game": 0, "fg": 0, "core": 0, "cap": 0, "small": 0, "cpu": 0, "io": 0, "act": 0, "frozen": 0}
             cands = []
             for sn in snaps:
@@ -1384,10 +1388,13 @@ class PareCleaner:
             except Exception:
                 cands.sort(key=lambda x: x.ws, reverse=True)
             picked = []; acc = 0
+            try:  # 6.0.179：容量随可用内存（avail/8，夹 256MB..2GB）而非固定 2GB
+                _av = int((winapi.get_memory_status() or {}).get("avail", 0) or 0)
+                _capt = max(256 << 20, min(2048 << 20, _av // 8)) if _av else (2048 << 20)
+            except Exception:
+                _capt = 2048 << 20
             for sn in cands:
-                if len(picked) >= 64:
-                    break
-                if picked and acc + int(sn.ws) > (2048 << 20):
+                if picked and acc + int(sn.ws) > _capt:
                     break
                 picked.append(sn); acc += int(sn.ws)
             self._stats_inc("full_sweep_cand", len(cands))

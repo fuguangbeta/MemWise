@@ -2117,7 +2117,13 @@ class MemWiseEngine:
                 return False
             shell_due = False
             if mode in ('deep', 'full'):  # D4-L1.3：full 也走保护前台的壳层（间隔 2s）
-                shell_due = (time.time() - float(getattr(self, '_last_shell_end', 0.0) or 0.0)) >= max(1.0, policy.shell_interval_s)
+                _sival = float(policy.shell_interval_s)
+                try:
+                    from .adaptive import ADAPT as _AD7
+                    _sival = _sival * float(_AD7.cooldown_mul(mode))
+                except Exception:
+                    pass
+                shell_due = (time.time() - float(getattr(self, '_last_shell_end', 0.0) or 0.0)) >= max(1.0, _sival)
             fn = lambda: system_ops.memory_target(self.cleaner, mode, ops, game=False, shell_due=shell_due)
         def _job():
             with self.cleaner._exec_lock:
