@@ -1,7 +1,7 @@
 {
   "version": "6.0.181",
-  "main_head": "16a76de7742184bf3b0fcaa8586ea6e45b747bac",
-  "asset_commit": "16a76de7742184bf3b0fcaa8586ea6e45b747bac",
+  "main_head": "a939881a58aecf977bb58045ff2408c1b9f82aef",
+  "asset_commit": "a939881a58aecf977bb58045ff2408c1b9f82aef",
   "exe_size": 10506771,
   "sha256": "3741D078307E08D6B5C52297617196C290A5175106FC91DE60351F4497C9B059",
   "body_length": 0,
@@ -11,7 +11,7 @@
   "tag": "v6.0.181",
   "tag_status": "local beta build; not released; no GitHub tag/release",
   "built_at": "2026-12-21T21:38:14+08:00",
-  "main_head_at_release": "16a76de7742184bf3b0fcaa8586ea6e45b747bac",
+  "main_head_at_release": "a939881a58aecf977bb58045ff2408c1b9f82aef",
   "head_note": "6.0.181：仅修 D 行 sw= 观测——改读当前 bandit 臂权重四元组 kw/ws/reg/cost；不改策略/参数；本地构建未发布",
   "build_tool": "PyInstaller 6.21.0",
   "url": null,
