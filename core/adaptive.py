@@ -65,6 +65,16 @@ class AdaptiveController:
         with self._lock:
             s = self._st[mode]
             s["n"] += 1
+            try:
+                _lp = s.get("last_pct")
+                if _lp is not None and pct is not None and abs(float(pct) - float(_lp)) >= 3.0:
+                    s["best"] = float(pct)
+                    s["gstreak"] = 0
+                    s["hold"] = 3
+                    s["cq_left"] = 0
+                s["last_pct"] = float(pct) if pct is not None else _lp
+            except Exception:
+                pass
             if ui > pol["bad_ms"]:
                 nbad = int(s.get("bad_streak", 0)) + 1
                 s["bad_streak"] = nbad

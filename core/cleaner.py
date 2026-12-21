@@ -91,6 +91,7 @@ class PareCleaner:
         self._fc_fail_streak = 0
         self._fc_backoff_until = 0.0
         self._fast_track = {}  # {pid: create} 高回填率进程，gap-fill 期间快速重清（create 供身份复检）
+        self._iv_hist = []     # 6.0.178：本窗 _trim_interval 观测（D 行 iv= 中位）
         self._game_tree_mem = {}  # {pid: (create, miss)} 游戏树两轮记忆（2026-11-08）
         self._lock = threading.Lock()
         self._exec_lock = threading.RLock()  # 整轮优化互斥锁：手动优化与守护周期串行执行（防 _manual_run 标志污染/双份 trim）
@@ -404,6 +405,10 @@ class PareCleaner:
             passes = min(2, max_p); total_wait = 0.4
 
         interval = self._trim_interval(learner, name, getattr(self.judger, "_last_mem_pct", 50))
+        try:
+            self._iv_hist.append(float(interval))
+        except Exception:
+            pass
         t_wait = interval * 0.5
         _st, _a, _b = self._trim_execute(pid, name, learner, ws_before, passes, t_wait, total_wait,
                                           create=getattr(snap, "create", None))

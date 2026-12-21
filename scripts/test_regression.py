@@ -7211,8 +7211,8 @@ for _ in range(3): _ac3.update('full', 10.0, 32.0)
 _t1=_ac3.target_for('full', 30.0)
 _ac3.update('full', 10.0, 60.0)
 _t2=_ac3.target_for('full', 30.0)
-check("AD-2 动态目标：无 best→base；best+0.5 夹 [base, base×1.5]（32→32.5，不会因高窗抬升）",
-      _t0==30.0 and abs(_t1-32.5)<1e-6 and abs(_t2-32.5)<1e-6)
+check("AD-2 动态目标：无 best→base；best+0.5 夹 [base, base×1.5]；6.0.178 大跳变 32→60 重置 best → 上界 45",
+      _t0==30.0 and abs(_t1-32.5)<1e-6 and abs(_t2-45.0)<1e-6)
 _ac4=_AC3(); _ac4.update('full', 10.0, 60.0); _t3=_ac4.target_for('full', 30.0)
 _ac5=_AC3(); _ac5.update('full', 10.0, 20.0); _t4=_ac5.target_for('full', 30.0)
 check("AD-2 上界 30×1.5=45、下界=base(30)；best 40.6→41.1", _t3==45.0 and _t4==30.0)
@@ -7273,6 +7273,15 @@ _wb0=_wb.weights("full")
 _wb._st["full"]["wsize"]=[5000.0,1.0]
 _wbp=set(_wb.pick("full") for _ in range(20))
 check("6.0.177 bandit：初始 arm=base（旧基线），高后验 arm 被采样选中", _wb0==_WBA["base"] and _wbp=={"wsize"})
+
+# 6.0.178 相位跳变重置 best + 观测字段
+from core.adaptive import AdaptiveController as _AC178
+_a178=_AC178()
+for _k178 in range(3): _a178.update("full", 10.0, 45.0)
+_b1=_a178._st["full"]["best"]
+_a178.update("full", 10.0, 49.0)
+_b2=_a178._st["full"]["best"]
+check("6.0.178 相位跳变（|Δpct|≥3）→ best 重置为当前 pct（不再用旧负载水位压新负载）", _b1==45.0 and _b2==49.0)
 
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")

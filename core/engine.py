@@ -2530,6 +2530,15 @@ class MemWiseEngine:
                     _d = _d + "|arm=%s" % _WB.stat(mode)
                 except Exception:
                     pass
+                try:
+                    _ivh = getattr(self.cleaner, "_iv_hist", None)
+                    if _ivh:
+                        _d = _d + "|iv=%.2f" % float(sorted(_ivh)[len(_ivh)//2])
+                        _ivh.clear()
+                    _ad5 = getattr(_ADP, "_st", {}).get(mode) or {}
+                    _d = _d + "|cq=%d/%d" % (int(_ad5.get("cq_left", 0) or 0), int(_ad5.get("cq_tries", 0) or 0))
+                except Exception:
+                    pass
                 from .procscore import PROCSCORE as _PSC
                 _d = _d + "|ps=%s" % _PSC.stat_str(mode)
                 try:
