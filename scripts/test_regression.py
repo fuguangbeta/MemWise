@@ -693,7 +693,7 @@ import core.winapi as _wa
 check("旧受保护 sweep 已移除（控制器接管全局）", not hasattr(PareCleaner, "_sweep_all_unprotected"))
 check("旧 extreme 全局入口已移除", not hasattr(PareCleaner, "_extreme_global_ws"))
 # ── fast_track 梯度：deep 350KB/s 档（normal 500 不进 / deep 400 进）──
-def _run_ft(mode, refill_kb):
+def _run_ft(mode, refill_kb, gain_kb=0):
     lr_f = PareLearner()
     j_f2 = PareJudger(lr_f, {"kp":0.6,"ki":0.15,"kd":0.1,"target_usage":60,"never":[],"efis_params":{}})
     j_f2._mode_guard = mode
@@ -706,7 +706,7 @@ def _run_ft(mode, refill_kb):
     _wa.set_eco_qos = lambda *a, **k: True; _wa.set_memory_priority = lambda *a, **k: True
     sf = Snap(); sf.name="ft.exe"; sf.ws=200<<20; sf.path="d:\\app\\ft.exe"; sf.pid=9701
     sf.pf=0; sf.priv=0; sf.fg=False; sf.cpu=0.0; sf.parent=0; sf.create=time.time(); sf.has_visible=False
-    p = lr_f.get("ft.exe"); p.refill_ewma = refill_kb << 10
+    p = lr_f.get("ft.exe"); p.refill_ewma = refill_kb << 10; p.gain_ewma = gain_kb << 10
     try:
         c_f._layer2_process([sf], lr_f)
     finally:
@@ -714,8 +714,8 @@ def _run_ft(mode, refill_kb):
         c_f._trim_process = _orig_trim
         _wa.set_eco_qos = _orig_eco; _wa.set_memory_priority = _orig_mp
     return 9701 in c_f._fast_track
-check("fast_track deep 400KB/s 进池", _run_ft("deep", 400) is True)
-check("fast_track normal 400KB/s 不进池", _run_ft("normal", 400) is False)
+check("fast_track 半衰期<30s 进池（mode 无关）", _run_ft("deep", 400, 12000) is True)
+check("fast_track 半衰期>30s 不进池", _run_ft("normal", 400, 40000) is False)
 
 print("\n[22] 2026-08-15 全量审查修复回归")
 # ── efis_params 类型清洗：畸形配置不崩溃（回退空 dict），坏值键删除 ──
@@ -7282,6 +7282,18 @@ _b1=_a178._st["full"]["best"]
 _a178.update("full", 10.0, 49.0)
 _b2=_a178._st["full"]["best"]
 check("6.0.178 相位跳变（|Δpct|≥3）→ best 重置为当前 pct（不再用旧负载水位压新负载）", _b1==45.0 and _b2==49.0)
+
+# 6.0.180 6-arm bandit + margin
+from core.weightbandit import WeightBandit as _WBT180, ARMS as _WBA180
+_w180=_WBT180()
+_w180ok = len(_WBA180)==6 and len(_WBA180["base"])==4 and _w180.weights("full")==_WBA180["base"]
+check("6.0.180 六臂 bandit：kw 也进 arm（wfreed .40 / wtheta .20）；权重四元组", _w180ok)
+from core.adaptive import AdaptiveController as _AC180
+_a180=_AC180()
+_m0=_a180.margin_for("full", 2.0)
+for _k180 in range(10): _a180.update("full", 10.0, 45.0 if _k180%2 else 47.0)
+_m1=_a180.margin_for("full", 0.0)
+check("6.0.180 trigger_margin 用噪声：无数据→base(2.0)；有波动→1.5σ in (0,3]", _m0==2.0 and 0.0<_m1<=3.0)
 
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")

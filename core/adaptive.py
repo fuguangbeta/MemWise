@@ -6,6 +6,7 @@
 因此 bad 只认 >150ms；25–150ms 为中性观察。"""
 import threading
 import time
+from collections import deque
 
 from core.modes import ADAPTIVE_POLICIES
 
@@ -18,6 +19,7 @@ class AdaptiveController:
                     for m in ("normal", "deep", "full", "extreme")}
         self._ctx = {m: "" for m in self._st}
         self._lock = threading.Lock()
+        self._pcth = {m: deque(maxlen=20) for m in ("normal", "deep", "full", "extreme")}
 
     def intensity(self, mode):
         return float(self._st.get(mode, self._st["normal"])["i"])
@@ -62,6 +64,11 @@ class AdaptiveController:
             return
         pol = ADAPTIVE_POLICIES.get(mode, ADAPTIVE_POLICIES["normal"])
         now = time.time()
+        try:
+            if pct is not None:
+                self._pcth[mode].append(float(pct))
+        except Exception:
+            pass
         with self._lock:
             s = self._st[mode]
             s["n"] += 1
@@ -170,6 +177,18 @@ class AdaptiveController:
 
     def target_paused(self, mode):
         return self._paused(mode, "target_pause_until")
+
+    def margin_for(self, mode, base):
+        """6.0.180：触发边距 = clamp(1.5σ(最近20窗pct), 下限 base, 上限3.0)。"""
+        try:
+            h = self._pcth.get(mode)
+            if h and len(h) >= 5:
+                import statistics as _st
+                sd = _st.pstdev(list(h))
+                return max(float(base), min(3.0, 1.5 * float(sd)))
+        except Exception:
+            pass
+        return float(base)
 
     def stat_str(self, mode):
         s = self._st.get(mode) or self._st["normal"]

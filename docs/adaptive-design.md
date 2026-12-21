@@ -263,3 +263,10 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 - 6.0.178：D 行 iv=（本窗 trim 间隔中位）、cq=（挑战剩余窗/累计挑战次数）；AdaptiveController.update 检测 |Δpct|≥3 → best=当前 pct（重置水位）、gstreak=0、hold=3、cq_left=0（不再用旧负载水位压新负载）。旧 AD-2 测试改为「大跳变→上界45」。回归 1256。
 - 6.0.179：sweep 的 cpu_gate 8.0 绝对 → 本机快照 cpu P90（下限 4.0）；sweep 容量上限 2GB → 可用内存//8（夹 256MB..2GB），并去掉 64 个上限；engine shell_interval_s × ADAPT.cooldown_mul(mode)。回归 1256。
 - **EFIS 审计标记（待验证/待删）**：154 条 L 行里 deepen_theta / anchor_margin / cpu_gate / io_gate 从未变（1 个值）；pid_kp→0.45(下限)、learning_rate→0.10(下限)。标为「待验证」而非直接删（删需用户裁决）。
+
+### 6.0.180 天花板三项落实
+- 6-arm bandit：ARMS 变 4 元 (kw, ws, reg, cost)；wfreed kw=.40 / wtheta .20；_composite_score_v2 的 kw 改从 arm 取（旧 EFIS composite_kalman_w 对 full 永不调 → 由 bandit 补上）。
+- fast-track：绝对 500/350/200KB/s + 300MB → 无因次 t_half=gain_ewma/(2·refill_ewma)<30s（mode 无关）；旧两项 fast_track 测试改写为 half-life 断言。
+- trigger_margin：固定 0/2 → ADAPT.margin_for(mode,base)=max(base, min(3.0, 1.5σ(最近20窗 pct)))；pressure.tick 与 engine._target_priority_now 同源；D 行 mg=。
+- D3 memory_scale：本轮只记设计（按实测底），未改数值（50+ 阈值，无证据）。
+- 回归 1258（+2 六臂/kw 断言、margin 断言）。

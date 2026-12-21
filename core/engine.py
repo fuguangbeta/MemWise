@@ -2035,7 +2035,13 @@ class MemWiseEngine:
             tgt = self._target_controller._target_for(mode) if self._target_controller else _et(mode)
         except Exception:
             tgt = _et(mode)
-        trigger = max(0.0, tgt - policy.trigger_margin)
+        _mg = policy.trigger_margin
+        try:
+            from core.adaptive import ADAPT as _ADMD
+            _mg = _ADMD.margin_for(mode, _mg)
+        except Exception:
+            pass
+        trigger = max(0.0, tgt - _mg)
         if pct <= trigger:
             return False
         if self.cleaner.game_mode or self.cleaner._manual_run:
@@ -2531,6 +2537,11 @@ class MemWiseEngine:
             try:
                 from .adaptive import ADAPT as _ADP
                 _d = _d + "|ai=%s" % _ADP.stat_str(mode)
+                try:
+                    from core.modes import get_policy as _gpz
+                    _d = _d + "|mg=%.1f" % _ADP.margin_for(mode, _gpz(mode).trigger_margin)
+                except Exception:
+                    pass
                 try:
                     from .weightbandit import WB as _WB
                     _d = _d + "|arm=%s" % _WB.stat(mode)

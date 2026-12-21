@@ -13,10 +13,12 @@ import threading
 from collections import deque
 
 ARMS = {
-    "base": (0.20, 0.20, -0.15),
-    "wsize": (0.30, 0.20, -0.15),
-    "wcost": (0.20, 0.20, -0.225),
-    "wchurn": (0.20, 0.30, -0.15),
+    "base": (0.30, 0.20, 0.20, -0.15),
+    "wsize": (0.30, 0.30, 0.20, -0.15),
+    "wcost": (0.30, 0.20, 0.20, -0.225),
+    "wchurn": (0.30, 0.20, 0.30, -0.15),
+    "wfreed": (0.40, 0.20, 0.20, -0.15),
+    "wtheta": (0.20, 0.20, 0.20, -0.15),
 }
 MODES = ("normal", "deep", "full", "extreme")
 

@@ -705,7 +705,8 @@ class PareCleaner:
         w_ws, w_reg, w_cost = (0.20, 0.20, -0.15)
         try:
             from .weightbandit import WB
-            w_ws, w_reg, w_cost = WB.weights(getattr(self, "_mode_actual", "normal"))
+            _kwb, w_ws, w_reg, w_cost = WB.weights(getattr(self, "_mode_actual", "normal"))
+            kw = float(_kwb); tw = 0.6 - kw
         except Exception:
             pass
         bonus = 0.0
@@ -1109,13 +1110,18 @@ class PareCleaner:
         # full >200KB/s 或大 WS≥300MB——极限模式高频重清回填进程，抑制"压缩后回弹"
         self._fast_track = {}   # {pid: create}（2026-09-11 审查 F12：记录创建时间供重清前身份复检）
         _ft_g = getattr(self.judger, "_mode_guard", "normal")
-        _ft_thr = (350 << 10) if _ft_g == "deep" else ((200 << 10) if _ft_g == "full" else (500 << 10))
+        _FT_HALF_S = 30.0   # 6.0.180：回填半衰期阈值（秒）；t_half = gain_ewma/(2*refill_ewma)
         for s in candidates:
             p = learner.get_profile(s.name)
-            if p and (getattr(p, 'refill_ewma', 0) > _ft_thr or
-                      (_ft_g == "full" and s.ws >= (300 << 20))):
-                # 记录创建时间（2026-09-11 审查 F12）：重清前用它做身份复检，防 PID 复用误清
-                self._fast_track[s.pid] = getattr(s, "create", None)
+            if not p:
+                continue
+            try:
+                _gn = float(getattr(p, "gain_ewma", 0) or 0)
+                _rf = float(getattr(p, "refill_ewma", 0) or 0)
+                if _gn > 0 and _rf > 0 and (_gn / (2.0 * _rf)) < _FT_HALF_S:
+                    self._fast_track[s.pid] = getattr(s, "create", None)
+            except Exception:
+                pass
         candidates.sort(key=lambda s: -self._composite_score_v2(s, learner) - getattr(s, '_growth_bonus', 0))
         try:
             from .procscore import PROCSCORE

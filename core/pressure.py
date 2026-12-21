@@ -166,7 +166,13 @@ class TargetController:
         mode = mode if mode in ('normal', 'deep', 'full', 'extreme') else str(self.cfg.get('clean_mode', 'normal'))
         policy = get_policy(mode)
         target = effective_target(mode, efis_target) if efis_target is not None else self._target_for(mode)
-        trigger = max(0.0, target - policy.trigger_margin)
+        _mg = policy.trigger_margin
+        try:
+            from core.adaptive import ADAPT
+            _mg = ADAPT.margin_for(mode, _mg)
+        except Exception:
+            pass
+        trigger = max(0.0, target - _mg)
         game = bool(self.cleaner.game_mode) if game is None else bool(game)
         dragging = bool(winapi.is_mouse_dragging()) if dragging is None else bool(dragging)
         manual = bool(getattr(self.cleaner, '_manual_run', False)) if manual is None else bool(manual)
