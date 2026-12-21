@@ -307,3 +307,12 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 - 证据（6.0.187 前35窗新 ly= 诊断）：ly 实测 3.0–16.0MB、中位7.5，1.0×EWMA 随小释放/0值塌到3MB；同期 low均2.71、cd均11.37s（6.0.181同35窗 low1.37/cd6.31）。低产线过低下低产判定/退避增多。
 - 改动：low_yield_bytes 下限 max(base×0.5, min(base, 1.0×gain_ewma))；full 8–16MB、其它模式32–64MB；样本<5/ewma0仍回原base。这是唯一参数改动，不改冷却倍率/上限/over规则。
 - 验收：6.0.188真机 ly 应永不<8（full），low/cd应较6.0.187回落且B/pct不劣；若无效则回退到AD-4 v1/v2并记账。回归1257。
+### 2026-12-22 full 终局分析（只读提案，未动代码）
+- 产出：docs/full-freeze-plan.md（全链路、A=6.0.181 77窗 / B=6.0.188 34窗证据表、去赘肉候选、冻结参数表、变更门槛、回退）。
+- **有用**：主轮 L2、每轮 L3（A77/77、B34/34 窗）、full sweep（A命中20.7/释放250MB，B28.1/431MB）、回弹二轮（A27窗/B14窗）、target（A811次/B236次）、shell、fast-retrim（B ft 607/782/591）、PROCSCORE（B psx1451/998/21）、pfcost、固定SortWeights、ADAPT/iv联动、动态target、mg 2.0–2.5。
+- **多余/最优先删**：WS-FREEZE全残留（policy全None；111窗 frz0/fzrel-/fzskip=modeoff；cleaner约150行+judger判据+D三字段+旧测试）；ADAPTIVE_POLICIES.decay 死键无消费。AD-8 sweep容量 avail//8 与时间预算在A/B全窗从未截断（pick==cand、try==pick/hit）→可简化回固定2GB/.75s候选，但需批准+同相位AB。
+- **存疑/冻结不扩**：AD-4 6.0.188 ly8–16（中位8.1）但B low2.41/cd10.85仍高于A1.77/6.52；AD-2b B前34/41窗 i最高.84 cq全0（6.0.187 w33起3窗曾触发）；AD-6半衰期活跃但净收益未证；AD-7 sweep CPU/act门111窗0命中、IO门B仅3次；分层刹车111窗无ui>150未触发（安全阀保留）。
+- **EFIS full（L A83行/B21行）**：pid_kp .45/.55→当前.45下限；pid_kd .25/.30；cooloff 120/150/180；learning_rate 全.10下限；anchor_margin 全.05下限；cpu_gate全3下限；io_gate全1下限；deepen_theta全.6默认且full无消费；layer3_agg_gate full无消费。建议full冻结值 kp.45/kd.30/cooloff150/lr.10/anchor.05/cpu3/io1并停止full自动调参（需用户批准）；不删消费代码，不改normal/deep/extreme。
+- **代码/文档冲突（只报告）**：现行 modes.py 与回归都 full.target_b_first=True（低产只看释放，over不计；旧spec说仅extreme—以代码+测试为准，请裁决改文档/代码）；can_trim full跳过CPU/IO/活动但_trim_precheck→execution_allowed仍检查；旧spec与handoff/workstate有6.0.084/187旧值。
+- **门槛**：新证据需同相位（自适应判相B均|Δ|<3）至少30+30窗（或≥60并分相）、B三列/pct/ui>150=0/闭合不降、回归1257全绿、version_audit strict、重建后full≥30窗只确认能力不降。基线旧exe 6.0.188/3eae683，不迁移学习状态；不改安全门/裁决；不push/发布。
+
