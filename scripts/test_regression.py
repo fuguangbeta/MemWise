@@ -7260,6 +7260,12 @@ _a174.update("full", 500.0, 46.0)
 _t174b=_a174.target_for("full", 30)
 check("AD-2b 探索档：i=max+好窗连击→cq_left>0 且 target=best+0.5−1=44.5；坏窗即取消回 45.5→被上限夹到 45.0", _ok174 and abs(_t174b-45.0)<1e-6, "%r %r" % (_t174,_t174b))
 
+# 6.0.176 实现标记硬闸
+from core.scoreweights import ScoreWeights as _SWG
+_g1 = (_SWG.WARMUP == 8 and _SWG.BUDGET == 0.40 and _SWG.DEADBAND == 0.05 and _SWG.ETA == 0.01 and _SWG.ANCHOR == 0.002)
+_g2 = ("* 1.0" in open("core/pressure.py", encoding="utf-8").read())
+_g3 = ("checked_replace" in open("scripts/patch_guard.py", encoding="utf-8").read())
+check("6.0.176 实现标记硬闸：AD-3 v2 常量、AD-4 1.0×、patch_guard 必须真在源码里", _g1 and _g2 and _g3)
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:
