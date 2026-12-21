@@ -75,12 +75,13 @@ class TargetController:
         return effective_target(mode)
 
     def low_yield_bytes(self, mode):
-        """AD-4：低产线 = 该模式近期 target 释放 EWMA 的一半（夹 1MB..原固定值）。
+        """AD-4（6.0.188）：低产线 = clamp(1.0×gain EWMA, 0.5×原固定值, 原固定值)。
+        6.0.187 真机 ly 诊断实测下限塌到 3MB，低产窗/冷却明显抬升；下限改为 base 的一半。
         样本 <5 或 ewma=0 → 原固定值（旧行为）。"""
         base = LOW_YIELD_BYTES_FULL if mode == "full" else LOW_YIELD_BYTES
         try:
             if int(self._gain_n.get(mode, 0)) >= 5 and float(self._gain_ewma.get(mode, 0.0)) > 0:
-                return max(1 << 20, min(float(base), float(self._gain_ewma[mode]) * 1.0))
+                return max(float(base) * 0.5, min(float(base), float(self._gain_ewma[mode]) * 1.0))
         except Exception:
             pass
         return base

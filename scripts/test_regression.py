@@ -7226,6 +7226,11 @@ for _j4 in range(6): _p4.note_target_result("full", 20<<20, now=6000.0+_j4)
 _t4b = _p4.low_yield_bytes("full")
 _ew4 = _p4._gain_ewma["full"]
 check("AD-4 v2 低产线：<5 样本→原 16MB；6 次 20MB 后→min(16MB, 1.0×EWMA)", _t4a == _LY4 and _t4b == _LY4 and abs(_t4b - min(_LY4, _ew4)) < 1)
+# 6.0.188：6.0.187 真机 ly=3..16 揭示下限 1MB 过低（low 2.71 / cd 11.37）；下限改 base*0.5
+_p4c = _mk63("full", 30)[2]
+for _j4 in range(40): _p4c.note_target_result("full", 2 << 20, now=7000.0 + _j4)
+_ly4c = _p4c.low_yield_bytes("full")
+check("6.0.188 AD-4 下限=base×0.5：极小 EWMA 不再把 full 低产线压到 1MB（16→8MB 底）", _ly4c == (8 << 20), str(_ly4c))
 
 # 6.0.171 AD-5 自适应 trim 间隔上下限
 from core.adaptive import ADAPT as _AD5
