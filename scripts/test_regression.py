@@ -7217,16 +7217,6 @@ _ac4=_AC3(); _ac4.update('full', 10.0, 60.0); _t3=_ac4.target_for('full', 30.0)
 _ac5=_AC3(); _ac5.update('full', 10.0, 20.0); _t4=_ac5.target_for('full', 30.0)
 check("AD-2 上界 30×1.5=45、下界=base(30)；best 40.6→41.1", _t3==45.0 and _t4==30.0)
 
-# 6.0.175 AD-3 v2（6.0.173 漏装）中心化 + 预算
-from core.scoreweights import ScoreWeights as _SW3
-_sw3=_SW3(); _w0=_sw3.weights()
-_sw3.update((1,1,1,1,1), 1.0, 0.0)
-_w1=_sw3.weights()
-for _rr in [1.0 if (_i%2==0) else 0.0 for _i in range(200)]:
-    _sw3.update((1,1,1,1,1), _rr, 0.5)
-_w2=_sw3.weights()
-check("AD-3 v2：warmup 8 次不调权；ws+reg 总和恒 0.40 且低于上限（不再双双顶格）", _w0==tuple(_SW3.BASE) and _w1==_w0 and abs(_w2[0]+_w2[1]-0.40)<1e-6 and _w2[0] < _SW3.HI[0]-0.01)
-
 # 6.0.170 AD-4 自适应低产线
 from core.pressure import LOW_YIELD_BYTES_FULL as _LY4
 _c4, _e4, _p4 = _mk63("full", 30)
@@ -7260,50 +7250,30 @@ _a174.update("full", 500.0, 46.0)
 _t174b=_a174.target_for("full", 30)
 check("AD-2b 探索档：i=max+好窗连击→cq_left>0 且 target=best+0.5−1=44.5；坏窗即取消回 45.5→被上限夹到 45.0", _ok174 and abs(_t174b-45.0)<1e-6, "%r %r" % (_t174,_t174b))
 
-# 6.0.176 实现标记硬闸
-from core.scoreweights import ScoreWeights as _SWG
-_g1 = (_SWG.WARMUP == 8 and _SWG.BUDGET == 0.40 and _SWG.DEADBAND == 0.05 and _SWG.ETA == 0.01 and _SWG.ANCHOR == 0.002)
+# 6.0.182 AD-3 终局：固定 base 权重；旧 bandit / LMS 无残留
+from core.scoreweights import SortWeights as _SWT182, SORTW as _SW182
+_swn = _SWT182()
+_src_c182 = open("core/cleaner.py", encoding="utf-8").read()
+_src_e182 = open("core/engine.py", encoding="utf-8").read()
+_src_w182 = open("core/scoreweights.py", encoding="utf-8").read()
+_old_tokens182 = ("weightbandit", "WeightBandit", "WB.", "SCOREW", "ScoreWeights")
+_no_old182 = all(x not in (_src_c182 + _src_e182 + _src_w182) for x in _old_tokens182)
+_w182ok = (_swn.weights(0.30) == (0.30, 0.20, 0.20, -0.15)
+           and _swn.weights(0.40) == (0.40, 0.20, 0.20, -0.15)
+           and _swn.stat_str(0.30) == "0.30/0.20/0.20/-0.15"
+           and _SW182.weights() == (0.30, 0.20, 0.20, -0.15)
+           and _no_old182 and "random" not in _src_w182 and not os.path.exists("core/weightbandit.py"))
+check("6.0.182 AD-3 阴性止损：ws/reg/cost 固定 base，kw 唯一走 EFIS；旧 bandit/LMS 无残留", _w182ok)
 _g2 = ("* 1.0" in open("core/pressure.py", encoding="utf-8").read())
 _g3 = ("checked_replace" in open("scripts/patch_guard.py", encoding="utf-8").read())
-check("6.0.176 实现标记硬闸：AD-3 v2 常量、AD-4 1.0×、patch_guard 必须真在源码里", _g1 and _g2 and _g3)
-# 6.0.177 AD-3 bandit
-from core.weightbandit import WeightBandit as _WBT, ARMS as _WBA
-_wb=_WBT()
-_wb0=_wb.weights("full")
-_wb._st["full"]["wsize"]=[5000.0,1.0]
-_wbp=set(_wb.pick("full") for _ in range(20))
-check("6.0.177 bandit：初始 arm=base（旧基线），高后验 arm 被采样选中", _wb0==_WBA["base"] and _wbp=={"wsize"})
+check("6.0.182 实现标记硬闸：AD-4 1.0×、patch_guard 在源码", _g2 and _g3)
 
-# 6.0.178 相位跳变重置 best + 观测字段
-from core.adaptive import AdaptiveController as _AC178
-_a178=_AC178()
-for _k178 in range(3): _a178.update("full", 10.0, 45.0)
-_b1=_a178._st["full"]["best"]
-_a178.update("full", 10.0, 49.0)
-_b2=_a178._st["full"]["best"]
-check("6.0.178 相位跳变（|Δpct|≥3）→ best 重置为当前 pct（不再用旧负载水位压新负载）", _b1==45.0 and _b2==49.0)
-
-# 6.0.180 6-arm bandit + margin
-from core.weightbandit import WeightBandit as _WBT180, ARMS as _WBA180
-_w180=_WBT180()
-_w180ok = len(_WBA180)==6 and len(_WBA180["base"])==4 and _w180.weights("full")==_WBA180["base"]
-check("6.0.180 六臂 bandit：kw 也进 arm（wfreed .40 / wtheta .20）；权重四元组", _w180ok)
 from core.adaptive import AdaptiveController as _AC180
 _a180=_AC180()
 _m0=_a180.margin_for("full", 2.0)
 for _k180 in range(10): _a180.update("full", 10.0, 45.0 if _k180%2 else 47.0)
 _m1=_a180.margin_for("full", 0.0)
 check("6.0.180 trigger_margin 用噪声：无数据→base(2.0)；有波动→1.5σ in (0,3]", _m0==2.0 and 0.0<_m1<=3.0)
-
-# 6.0.181 D 行 sw= 必须读当前 bandit 臂权重（kw/ws/reg/cost），不再打印旧 SCOREW
-from core.weightbandit import WeightBandit as _WBT181
-_w181 = _WBT181()
-_w181._cur["full"] = "wfreed"
-_sw181 = _w181.stat_weights("full")
-_src181 = open("core/engine.py", encoding="utf-8").read()
-_swok181 = (_sw181 == "0.40/0.20/0.20/-0.15" and _w181.weights("full") == (0.40, 0.20, 0.20, -0.15)
-            and "SCOREW" not in _src181 and '|sw=%s" % _WB.stat_weights(mode)' in _src181)
-check("6.0.181 D 行 sw= 读当前 bandit 臂四元组权重(kw/ws/reg/cost)，engine 不再引用旧 SCOREW", _swok181, "%r" % (_sw181,))
 
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")

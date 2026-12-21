@@ -1,77 +1,31 @@
 # -*- coding: utf-8 -*-
-"""6.0.169 AD-3：候选排序权重的在线学习（设计见 docs/adaptive-design.md §5）。
+"""6.0.182 AD-3 终局：候选排序权重唯一定义（固定 base，无状态、无在线学习）。
 
-_composite_score_v2 的 5 个手工权重中，theta 与 x_freed 已由 EFIS 的 composite_kalman_w 调；
-另有 3 个从未验证的常数：WS 0.2、regrowth 0.2、cost −0.15。
-本模块只让这 3 个权重由「预测 vs 实际释放」的在线最小二乘（LMS）调整：
-  err = reward − pred；w_i += ETA · err · φ_i
-  reward = min(1, freed / COMPOSITE_FREED_SCALE)
-  clamp 到基线的 ±50%（保守）。初始值 = 旧公式逐位一致 → 没有数据时行为不变。
+6.0.177–6.181 的臂式在线试验经预注册 60 窗裁决为阴性（77 窗复核无 arm 达标），
+永久回到固定 base：ws=0.20、regrowth=0.20、cost=-0.15。
+kw/tw 仍由 EFIS 的 composite_kalman_w 统一决定（kw=w, tw=0.6-w）；
+默认 kw=0.30 时即完整 base 四元组 (0.30, 0.20, 0.20, -0.15)。
 """
-import threading
+BASE_WS = 0.20
+BASE_REG = 0.20
+BASE_COST = -0.15
+DEFAULT_KW = 0.30
 
 
-class ScoreWeights:
-    BASE = (0.20, 0.20, -0.15)     # ws, regrowth, cost
-    LO = (0.10, 0.10, -0.225)
-    HI = (0.30, 0.30, -0.075)
-    ETA = 0.01
-    WARMUP = 8
-    MEAN_ALPHA = 0.10
-    ANCHOR = 0.002
-    BUDGET = 0.40
-    DEADBAND = 0.05
+class SortWeights:
+    """只读静态权重。weights(kw) 返回实际消费的四元组 (kw, ws, reg, cost)。"""
+    BASE = (BASE_WS, BASE_REG, BASE_COST)
+    KW_DEFAULT = DEFAULT_KW
 
-    def __init__(self):
-        self._w = list(self.BASE)
-        self._lock = threading.Lock()
-        self._n = 0
-        self._rm = None
-        self._pm = None
-
-    def weights(self):
-        with self._lock:
-            return tuple(self._w)
-
-    def update(self, feats, reward, pred):
-        """feats = 归一后的 5 元 (theta, freed, ws, regrowth, cost)；只更新后 3 个权重。"""
+    def weights(self, kw=None):
         try:
-            phi = (float(feats[2] or 0.0), float(feats[3] or 0.0), float(feats[4] or 0.0))
-            r = float(reward)
-            p = float(pred)
+            v = float(DEFAULT_KW if kw is None else kw)
         except Exception:
-            return
-        r = max(0.0, min(1.0, r))
-        with self._lock:
-            if self._rm is None:
-                self._rm, self._pm = r, p
-            else:
-                self._rm += self.MEAN_ALPHA * (r - self._rm)
-                self._pm += self.MEAN_ALPHA * (p - self._pm)
-            self._n += 1
-            if self._n < self.WARMUP:
-                return
-            err = (r - self._rm) - (p - self._pm)
-            if abs(err) < self.DEADBAND:
-                return
-            w = self._w
-            for i in range(3):
-                v = w[i] + self.ETA * err * phi[i] + self.ANCHOR * (self.BASE[i] - w[i])
-                v = max(self.LO[i], min(self.HI[i], v))
-                w[i] = v
-            _s = w[0] + w[1]
-            if _s > 1e-9:
-                _f = self.BUDGET / _s
-                w[0] = max(self.LO[0], min(self.HI[0], w[0] * _f))
-                w[1] = max(self.LO[1], min(self.HI[1], w[1] * _f))
+            v = DEFAULT_KW
+        return (v, BASE_WS, BASE_REG, BASE_COST)
 
-    def stat_str(self):
-        with self._lock:
-            return "%.2f/%.2f/%.2f" % tuple(self._w)
-
-    def n(self):
-        return self._n
+    def stat_str(self, kw=None):
+        return "%.2f/%.2f/%.2f/%.2f" % self.weights(kw)
 
 
-SCOREW = ScoreWeights()
-
+SORTW = SortWeights()

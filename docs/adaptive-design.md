@@ -2,7 +2,7 @@
 
 > 2026-12-21 建立。记录「哪些写死的值该改成自适应、按什么证据设计、怎么落地、怎么验收」。
 > 用法：**一次只设计并实施一项（一个杠杆）** → 完成后把状态改为「已实施 + 版本」。未列证据的项保持「待证据」，不靠感觉动。
-> 当前进度：**AD-1..5（6.0.167–171；AD-3 v2 于 6.0.175 补装；AD-4 v2=1.0× 于 6.0.175 补装）、AD-6 仪表（6.0.172 → 6.0.180 半衰期）、AD-2b 探索档（6.0.174）；AD-3 改为臂式 bandit（6.0.177 四臂 → 6.0.180 六臂）；AD-7/8/10 部分落地（6.0.179）；AD-9 噪声边距（6.0.180）；6.0.181 仅修 D 行 `sw=` 观测**；其余见下表。
+> 当前进度：**AD-1..5（6.0.167–171；AD-3 v2 于 6.0.175 补装；AD-4 v2=1.0× 于 6.0.175 补装）、AD-6 仪表（6.0.172 → 6.0.180 半衰期）、AD-2b 探索档（6.0.174）；AD-3 改为臂式 bandit（6.0.177 四臂 → 6.0.180 六臂）；AD-7/8/10 部分落地（6.0.179）；AD-9 噪声边距（6.0.180）；6.0.181 修 D 行 `sw=` 观测；**6.0.182 AD-3 经预注册裁决阴性，已彻底停用 bandit/LMS，永久固定 base**；其余见下表。
 
 ## 0. 原则
 
@@ -36,7 +36,7 @@
 |---|---|---|---|---|---|
 | AD-1 | `judger.check_feedback` 的 allowed_pf；`procscore.PF_BASE` | 120、50·dt、40·passes、10/MB；PF_BASE 40 | 6.0.165 `ps` 末 27/18/15；两处各自假设 40 | 统一到 `profile.cost_ewma`，一个 `core/pfcost.py` | **已实施 6.0.167** |
 | AD-2 | `modes.effective_target` / `MODE_POLICIES.target` | 50/40/30/20 硬常数 | 30% 不可达（6.0.159：已用 7.65G vs 30%=5.07G；6.0.165 最佳无感 40.6）；over 恒 100% | 动态目标 = 好窗 best + 0.5，夹 [base, 1.5×base]（`TARGET_DYNAMIC`） | **已实施 6.0.168** |
-| AD-3 | `cleaner._composite_score_v2` 的手拼权重 | ws .20 / regrowth .20 / cost −.15（θ/xfreed 由 EFIS kw 调）；6.0.180 起 kw 也由臂给 | 手拼无验证；6.0.165 sweep 27.8 候选中试 20.8（时间预算耗尽 → 排序决定谁被清）；LMS 连续失败（6.0.169 顶格 / 6.0.173 未装） | 6.0.177 起 Thompson bandit（窗末 reward=U）；6.0.180 六臂含 kw；6.0.181 仅修 `sw=` 观测 | **已实施 6.0.169 → 6.0.177 bandit → 6.0.180 六臂；6.0.181 修观测** |
+| AD-3 | `cleaner._composite_score_v2` 的手拼权重 | ws .20 / regrowth .20 / cost −.15；kw/tw 由 EFIS `composite_kalman_w` 给 | 手拼无验证；LMS 连续失败（6.0.169/173）；bandit 60 窗预注册无 arm 达标、77 窗复核更差（wfreed mean .55→.458） | 固定 base；删 `weightbandit.py`/旧 LMS/`arm=`；`sw=` 只读实际权重 | **已终止（阴性）6.0.182；永久 base** |
 | AD-4 | `pressure.LOW_YIELD_*` 低产线 | 64MB / FULL 16MB（硬） | 6.0.165 tx 5.9→64MB/window ≈10.8MB/事务；low 4.9/窗、cd 12.6 → 多被判低产 | 按该模式近期 target 释放量的 **1.0×EWMA**（不是一半；≥5 样本；夹 1MB..原固定值） | **已实施 6.0.170；v2 1.0× 于 6.0.175 真装上** |
 | AD-5 | `cleaner._trim_interval` 上下限 | 0.3s / 2.0s 硬限 | 公式已用 refill_ewma/x_freed，仅边界未自适应 | 上下限 × ADAPT.cooldown_mul(mode)（i=.5→×1 原值；i=1→×0.6） | **已实施 6.0.171** |
 | AD-6 | fast-track 门槛 | 500/350/200 KB/s、300MB → 6.0.180 半衰期 | 无直接验证；6.0.171 之前 D 行无 ft 字段 → 6.0.172 加 ft= 本窗快清成功/当窗 fast_track 数 | 先采集；6.0.180 改无因次 t_half=gain_ewma/(2·refill_ewma)<30s | **仪表 6.0.172；门槛改半衰期 6.0.180，真机数据待采** |
@@ -281,3 +281,9 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 - **A 先修观测**：`sw=` 必须读 `WB.weights(mode)`（四元组一起打）或删掉旧输出，并加断言。→ 本轮实施。
 - **B 30 窗只验仪表/安全/是否退化，不做 bandit 裁决**。预注册判据：60 窗（LOCK_AFTER）后才裁；每臂 Beta(α,β) mean=α/(α+β)、trials=α+β−2；「显著好于 base」= mean_arm−mean_base ≥ 0.10 且 trials_arm ≥ 15；60 窗仍无 → 停 bandit、永久回 base、记阴性结果；若 |Δpct|≥3 相位变化 → 该段数据对 bandit 不作数（只比同相位）。不得把「数据不够」当结论。
 - **C 6.0.180 一版叠三项（六臂 bandit + fast-track 半衰期 + trigger_margin 噪声）**：违反「一次一个杠杆」；本轮接受整批验收，靠 `arm/mg/ft/cq/target` 旁证，若异常需隔离再单变量复验；以后不许再打包。`mg/ft/cq` 判读先看字段是否存在，再按公式核值；`mg` 样本<5 或 σ 小时停在 base 是正常，0 不等于仪表坏。
+
+### 6.0.182 AD-3 阴性裁决落地：删除 bandit/LMS，永久固定 base
+- 预注册裁决（60 窗）：base 3/3 mean .500 trials4；wsize4/6 mean.400 tr8；wcost2/4 .333 tr4；wchurn6/6 .500 tr10；wfreed11/9 .550 tr18（唯一 trials≥15，但差 +0.050<0.10）；wtheta4/6 .400 tr8。**无 arm 达标 → 停 bandit、永久 base、记阴性**。
+- 77 窗复核：base 5/5 tr8；wsize5/6 tr9；wcost3/5 tr6；wchurn8/8 tr14；wfreed11/13 .458 tr22；wtheta4/8 tr10；仍无达标（wfreed 已低于 base）。`WB` 从未锁定。
+- 实施：删除 `core/weightbandit.py`、`WB.observe` 与 D 行 `arm=`；`core/scoreweights.py` 改为无状态 `SortWeights`：ws=.20/reg=.20/cost=−.15 固定，kw 仍唯一取 EFIS `composite_kalman_w`（tw=.6−kw，默认 .30 → 完整 base 四元组）；`cleaner._composite_weights()` 是评分与 D 行 `sw=` 的共同来源；`_trim_record` 不再驱动旧 LMS。旧 `SCOREW`/`ScoreWeights`/bandit 代码及测试断言全部删除，无残留。
+- 回归 1255 全绿（删旧断言、留新实现守卫）；`version_audit --strict` OK。改动不改目标/AIMD/margin/fast-track/安全门/PF 尺。

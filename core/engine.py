@@ -2543,11 +2543,6 @@ class MemWiseEngine:
                 except Exception:
                     pass
                 try:
-                    from .weightbandit import WB as _WB
-                    _d = _d + "|arm=%s" % _WB.stat(mode)
-                except Exception:
-                    pass
-                try:
                     _ivh = getattr(self.cleaner, "_iv_hist", None)
                     if _ivh:
                         _d = _d + "|iv=%.2f" % float(sorted(_ivh)[len(_ivh)//2])
@@ -2559,7 +2554,8 @@ class MemWiseEngine:
                 from .procscore import PROCSCORE as _PSC
                 _d = _d + "|ps=%s" % _PSC.stat_str(mode)
                 try:
-                    _d = _d + "|sw=%s" % _WB.stat_weights(mode)
+                    from .scoreweights import SORTW as _SORTW
+                    _d = _d + "|sw=%s" % _SORTW.stat_str(self.cleaner._composite_kw())
                     _ftnow = int(getattr(self, "_fast_trims", 0) or 0)
                     _ftprev = int(getattr(self, "_ft_prev_diag", 0) or 0)
                     _d = _d + "|ft=%d/%d" % (max(0, _ftnow - _ftprev), len(getattr(self.cleaner, "_fast_track", {}) or {}))
@@ -2706,8 +2702,6 @@ class MemWiseEngine:
             _uim = float(_uis.split("/")[0]) if _uis else -1.0
             _avgp = float((tgt or {}).get("avg", 0) or 0)
             ADAPT.update(mode, _uim, _avgp, freed_mb, float(getattr(self, "_cycle_pf", 0) or 0))
-            from .weightbandit import WB
-            WB.observe(mode, float(freed_mb) - float(getattr(self, "_cycle_pf", 0) or 0) * 4096.0 / (1 << 20))
         except Exception:
             pass
         try:

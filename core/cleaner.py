@@ -520,13 +520,6 @@ class PareCleaner:
             pid, pf_after, ws_before, ws_after, passes, name=name
         )
         try:
-            from .scoreweights import SCOREW
-            _swf = self._composite_features(snap, learner)
-            _swp = self._composite_score_v2(snap, learner)
-            SCOREW.update(_swf, min(1.0, float(freed or 0) / float(COMPOSITE_FREED_SCALE)), _swp)
-        except Exception:
-            pass
-        try:
             from .procscore import PROCSCORE
             from .pfcost import expected_cost as _pf_expected
             _rb = 0.0
@@ -681,7 +674,7 @@ class PareCleaner:
         return max(0.3 * _sc, min(base * pressure, 2.0 * _sc))
 
     def _composite_features(self, s, learner):
-        """AD-3：归一后的 5 特征（theta, 预期释放, WS, 回填, 预期 PF 代价），[0..1]。"""
+        """归一后的 5 特征（theta, 预期释放, WS, 回填, 预期 PF 代价），供固定 base 复合评分使用，[0..1]。"""
         name = s.name.lower()
         theta = learner.thompson_score(name)
         p = learner.get_profile(name)
@@ -696,19 +689,24 @@ class PareCleaner:
                 min(regrowth, 2.0),
                 min(x_cost / 500.0, 1.0))
 
+    def _composite_kw(self):
+        """EFIS composite_kalman_w 的唯一读取口；缺失/异常回落默认 0.30。"""
+        try:
+            return float(self.judger.cfg.get("efis_params", {}).get("composite_kalman_w", 0.30))
+        except Exception:
+            return 0.30
+
+    def _composite_weights(self):
+        """6.0.182 AD-3 终局：排序四元组单一来源（kw 取 EFIS，其余固定 base）。"""
+        from .scoreweights import SORTW
+        return SORTW.weights(self._composite_kw())
+
     def _composite_score_v2(self, s, learner):
-        """多维复合评分（θ/预期释放/WS/回弹/预期PF代价）——AD-3：后 3 权重由 scoreweights 在线学。"""
+        """多维复合评分（θ/预期释放/WS/回弹/预期PF代价）——6.0.182：固定 base，不再在线学权重。"""
         name = s.name.lower()
         f0, f1, f2, f3, f4 = self._composite_features(s, learner)
-        kw = self.judger.cfg.get("efis_params", {}).get("composite_kalman_w", 0.3)
+        kw, w_ws, w_reg, w_cost = self._composite_weights()
         tw = 0.6 - kw
-        w_ws, w_reg, w_cost = (0.20, 0.20, -0.15)
-        try:
-            from .weightbandit import WB
-            _kwb, w_ws, w_reg, w_cost = WB.weights(getattr(self, "_mode_actual", "normal"))
-            kw = float(_kwb); tw = 0.6 - kw
-        except Exception:
-            pass
         bonus = 0.0
         if int(s.ws or 0) > COMPOSITE_WS_SCALE:
             bonus += 0.15
