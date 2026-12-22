@@ -2559,9 +2559,13 @@ class MemWiseEngine:
                 _d = _d + "|ps=%s" % _PSC.stat_str(mode)
                 try:
                     _psxf = _PSC.flow(mode)
-                    _psxp = getattr(self, "_psx_prev_diag", (0, 0, 0))
+                    _psxmap = getattr(self, "_psx_prev_diag", None)
+                    if not isinstance(_psxmap, dict):
+                        _psxmap = {}
+                    _psxp = _psxmap.get(mode, (0, 0, 0))
                     _d = _d + "|psx=%d/%d/%d" % tuple(int(_psxf[i]) - int(_psxp[i]) for i in range(3))
-                    self._psx_prev_diag = _psxf
+                    _psxmap[mode] = _psxf
+                    self._psx_prev_diag = _psxmap
                 except Exception:
                     pass
                 try:

@@ -7264,6 +7264,7 @@ _m1=_a180.margin_for("full", 0.0)
 check("6.0.180 trigger_margin 用噪声：无数据→base(2.0)；有波动→1.5σ in (0,3]", _m0==2.0 and 0.0<_m1<=3.0)
 
 # 6.0.186 仪表真实性：fast-track/低产线/ps流量
+_se191 = open("core/engine.py", encoding="utf-8").read()
 from core.procscore import ProcScoreBoard as _PSB186
 _pb186 = _PSB186()
 _before186 = _pb186.flow("full")
@@ -7274,8 +7275,14 @@ _se186 = open("core/engine.py", encoding="utf-8").read()
 _sc186 = open("core/cleaner.py", encoding="utf-8").read()
 _sp186 = open("core/procscore.py", encoding="utf-8").read()
 check("6.0.186 D 行诊断：ft=成功/尝试/新增、psx=流量、ly=低产线；计数源在实现里",
-      "|ft=%d/%d/%d" in _se186 and "|psx=%d/%d/%d" in _se186 and "|ly=%.1f" in _se186
-      and "_ft_added_n" in _sc186 and "_fast_track_tries" in _se186 and "def flow(" in _sp186)
+      "|ft=%d/%d/%d" in _se191 and "|psx=%d/%d/%d" in _se191 and "|ly=%.1f" in _se191
+      and "_ft_added_n" in _sc186 and "_fast_track_tries" in _se191 and "def flow(" in _sp186)
+check("6.0.191 psx prev 按模式隔离：_psx_prev_diag 为 dict 并 get(mode)，不把上一模式累计当基线",
+      "_psxmap = getattr(self, \"_psx_prev_diag\", None)" in _se191
+      and "if not isinstance(_psxmap, dict)" in _se191
+      and "_psxp = _psxmap.get(mode, (0, 0, 0))" in _se191
+      and "_psxmap[mode] = _psxf" in _se191
+      and "self._psx_prev_diag = _psxmap" in _se191)
 
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
