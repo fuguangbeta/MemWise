@@ -85,5 +85,5 @@
 ## 6. 2026-12-23 状态：C1+C2 已获用户批准并打包进 6.0.192（尚未验收）
 - C1：`core/adaptive.py update()` 相位分支对 extreme 改为 `best=None`（中性/坏窗不立刻重学；仅好窗会再设best），normal/deep/full 原 `best=当前pct` 不变。
 - C2：`modes.TARGET_DYNAMIC_EXTREME_MAX_MUL=1.25`；`target_for()` 仅 `mode=="extreme"` 用 base×1.25（cap20→25），其他仍 base×1.5（full 30→45不动）。
-- 回归1257→1260（新增C1 extreme/full语义、C2 extreme/full cap断言）；version_audit strict；新exe 6.0.192待构建后回填。整包验收，尚不得以“改了代码”宣称效果。
+- 回归1257→1260（新增C1 extreme/full语义、C2 extreme/full cap断言）；version_audit strict；新exe 10,495,832 B / 5E6AA49A…4A0D89E1，build 32c52e2；尚待验收。整包验收，尚不得以“改了代码”宣称效果。
 - 预注册门槛保持：同相位≥60+60窗、baseline≥5次向上重置、各≥10个cap绑定窗（不足延期）；看target分布/>25占比/均值、tx/freed、B三列/pct、ui>150/>25、low；ui或low爆→整包回退；改前备份=6.0.191 commit3386edb/exe SHA FE5266…CE30AA66。
