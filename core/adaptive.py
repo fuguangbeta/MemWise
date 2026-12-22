@@ -29,7 +29,7 @@ class AdaptiveController:
     def target_for(self, mode, base):
         """AD-2 动态目标：好窗 best + 余量，夹 [base, base×max_mul]；无 best → base。"""
         try:
-            from core.modes import TARGET_DYNAMIC
+            from core.modes import TARGET_DYNAMIC, TARGET_DYNAMIC_EXTREME_MAX_MUL
             s = self._st.get(mode)
             b = s.get("best") if s else None
             if b is None:
@@ -37,7 +37,10 @@ class AdaptiveController:
             val = float(b) + float(TARGET_DYNAMIC.get("headroom_pt", 0.5))
             if int(s.get("cq_left", 0) or 0) > 0:
                 val -= 1.0
-            hi = float(base) * float(TARGET_DYNAMIC.get("max_mul", 1.5))
+            _mm = float(TARGET_DYNAMIC.get("max_mul", 1.5))
+            if mode == "extreme":
+                _mm = float(TARGET_DYNAMIC_EXTREME_MAX_MUL)
+            hi = float(base) * _mm
             return max(float(base), min(hi, val))
         except Exception:
             return float(base)
@@ -77,7 +80,8 @@ class AdaptiveController:
             try:
                 _lp = s.get("last_pct")
                 if _lp is not None and pct is not None and abs(float(pct) - float(_lp)) >= 3.0:
-                    s["best"] = float(pct)
+                    # 6.0.192 C1：extreme 相位跳变只作废旧 best，不把当前（可能高的）pct 写成 best；好窗再重学
+                    s["best"] = None if mode == "extreme" else float(pct)
                     s["gstreak"] = 0
                     s["hold"] = 3
                     s["cq_left"] = 0

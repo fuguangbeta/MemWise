@@ -38,6 +38,7 @@ def get_policy(mode):
 # 2026-12-21 6.0.168 AD-2：动态目标（设计见 docs/adaptive-design.md §4）。
 # 目标 = 好窗实测最低水位 best + 0.5 抖动余量，夹在 [base, base×1.5]；无 best → base（原常数）。
 TARGET_DYNAMIC = {"headroom_pt": 0.5, "max_mul": 1.5}
+TARGET_DYNAMIC_EXTREME_MAX_MUL = 1.25   # 6.0.192 C2：只收紧 extreme 的 AD-2 上限（20→25）；其他模式仍用1.5
 
 
 def effective_target(mode, efis_target=None):

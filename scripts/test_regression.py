@@ -7262,6 +7262,18 @@ _m0=_a180.margin_for("full", 2.0)
 for _k180 in range(10): _a180.update("full", 10.0, 45.0 if _k180%2 else 47.0)
 _m1=_a180.margin_for("full", 0.0)
 check("6.0.180 trigger_margin 用噪声：无数据→base(2.0)；有波动→1.5σ in (0,3]", _m0==2.0 and 0.0<_m1<=3.0)
+# 6.0.192 extreme target 边界（C1 相位重置不抬best + C2 max_mul1.25），full 不变
+from core.modes import TARGET_DYNAMIC_EXTREME_MAX_MUL as _MX192
+_ac192=_AC180()
+for _k192 in range(3): _ac192.update('extreme',10.0,20.0)
+_ac192.update('extreme',100.0,24.0)  # 相位跳变 +4 且为中性UI(>25,<300，不算好窗)：应当 best=None
+check("6.0.192 C1 extreme 相位重置置 best=None（不把24写进best），target回base20；full原语义仍写当前pct",
+      _ac192._st['extreme'].get('best') is None and _ac192.target_for('extreme',20.0)==20.0)
+_ac192b=_AC180(); _ac192b.update('full',10.0,32.0); _ac192b.update('full',10.0,60.0)
+check("6.0.192 C1 full 不受影响：大跳变仍重置best为当前60→上界45", _ac192b.target_for('full',30.0)==45.0)
+_ac192c=_AC180(); _ac192c._st['extreme']['best']=30.0; _ac192c._st['full']['best']=50.0
+check("6.0.192 C2 extreme max_mul=1.25→cap25，其他模式仍1.5→full cap45",
+      _MX192==1.25 and _ac192c.target_for('extreme',20.0)==25.0 and _ac192c.target_for('full',30.0)==45.0)
 
 # 6.0.186 仪表真实性：fast-track/低产线/ps流量
 _se191 = open("core/engine.py", encoding="utf-8").read()

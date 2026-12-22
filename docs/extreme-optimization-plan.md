@@ -1,4 +1,4 @@
-# extreme 优化提案（只读分析 · 6.0.191 基线）
+# extreme 优化提案（6.0.191 基线；6.0.192 已实施 C1+C2）
 
 > 2026-12-23 · 先提案，不动代码/参数/版本。依据：docs/extreme-freeze-plan.md 的重判、6.0.190 extreme 201窗 + 6.0.191 extreme 90窗（原审计时189+90；日志后续多出12窗，合计约291窗）、6.0.191 full 已正式冻结。
 > 原则：只提有机制/有数据线索的单杠杆候选；不删“休眠/没触发”的自适应；不翻D4-L1.3（不保前台）、ignore_operations、global、B-first；不把去代码说成效果提升。
@@ -81,3 +81,9 @@
 ## 5. 红线/回退
 - 只读阶段不改代码/参数/版本；经用户点名单项批准后才动工；checked_replace命中≠1 SystemExit、看git diff --stat；不push/tag/Release；不动安全门；禁止分包多项。
 - 备份：当前6.0.191 exe dist\MemWise.exe.prev48=6.0.190；本次未修改任何代码；任何候选单版本feature commit+build后失败用旧exe/commit（正向补丁，不git reset/revert）。
+
+## 6. 2026-12-23 状态：C1+C2 已获用户批准并打包进 6.0.192（尚未验收）
+- C1：`core/adaptive.py update()` 相位分支对 extreme 改为 `best=None`（中性/坏窗不立刻重学；仅好窗会再设best），normal/deep/full 原 `best=当前pct` 不变。
+- C2：`modes.TARGET_DYNAMIC_EXTREME_MAX_MUL=1.25`；`target_for()` 仅 `mode=="extreme"` 用 base×1.25（cap20→25），其他仍 base×1.5（full 30→45不动）。
+- 回归1257→1260（新增C1 extreme/full语义、C2 extreme/full cap断言）；version_audit strict；新exe 6.0.192待构建后回填。整包验收，尚不得以“改了代码”宣称效果。
+- 预注册门槛保持：同相位≥60+60窗、baseline≥5次向上重置、各≥10个cap绑定窗（不足延期）；看target分布/>25占比/均值、tx/freed、B三列/pct、ui>150/>25、low；ui或low爆→整包回退；改前备份=6.0.191 commit3386edb/exe SHA FE5266…CE30AA66。

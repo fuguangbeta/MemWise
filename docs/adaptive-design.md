@@ -360,3 +360,9 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 - 重算 6.0.190 extreme 201窗+6.0.191 90窗（291）：AD-2 target>25 22窗(7.6%)、max29；相位重置19次（8次抬高旧best、9次降低、2次从无到高）；mg3.0 64窗(22%)；i=.20 旧段83%；ly64恒。
 - 首选 P1 C1：extreme相位重置不把best写成当前高pct（建议best=None，仅extreme）；次选 P1 C2：extreme-only max_mul 1.25（cap25）；两项互斥分版本。P2：AD-4去上限先算显示EWMA远超64、近似重放会约半数tx变低产→高风险暂不试；AD-2b休眠保留；margin方向是更早触发非松油门、无证据不改；EFIS2参有用但收益未证；i地板只影响cooldown_mul1.165、agg强制.8所以继续调i无益。UI/裁决不改。
 - 数据门槛：30窗只初筛；C1/C2需≥60+60同相位且事件覆盖（C1基线≥5次向上重置；C2各≥10个cap绑定窗）否则延期；预注册B/pct/UX/tx指标与回退。只写文档未动代码/参数/版本。
+
+
+### 2026-12-23 6.0.192 extreme target 两边界打包（用户裁决 C1+C2，整包）
+- C1：`AdaptiveController.update` 相位跳变（|Δpct|≥3，实际pct用B均）对 extreme `best=None`，不再把当前可能高pct写best；下个好窗重学。normal/deep/full 仍 `best=当前pct`（full冻结不动）。
+- C2：`TARGET_DYNAMIC_EXTREME_MAX_MUL=1.25`，`target_for`仅extreme `hi=base×1.25`（cap20→25）；其他模式仍1.5（full30→45）。AD-2结构/AD-2b/margin/AD-4/EFIS/i_min/base20/裁决设置全部未动。
+- 回归1260（新增C1 extreme best=None target回20、C1 full仍45、C2 extreme cap25/full45）；version_audit OK。**效果未评：旧数据只作基线；本轮未宣称收益。** 预注册：同相位≥60+60窗、baseline≥5次向上重置、cap绑定各≥10窗；target分布/均值、tx/freed、B/pct、ui、low；若ui或low恶化整包回退。前版备份6.0.191 commit3386edb/exe FE5266…；6.0.192 build待回填。
