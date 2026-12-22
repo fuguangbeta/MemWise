@@ -126,3 +126,9 @@
 - **full target_b_first=True**：core/modes.py 当前把 full 的 target_b_first 设为 True，回归也断言 get_policy("full").target_b_first 为真；但 optimization-specs/design-invariants 旧文说只有 extreme。后果：pressure.note_target_result 的 over and not _b_first 对 full 不生效——full 低产只看释放量，不看完成后占用超目标+1。冻结方案以现行代码+测试行为为准，不改；请用户裁决是否纠正文档或代码。
 - **full 主轮/执行前复检的门**：can_trim 对 full 跳过 CPU/IO/活动/锚点/回弹（D block.cpu/act=0 是 sweep 门，不等于主轮无门）；但 _trim_precheck→execution_allowed 会检查 CPU/IO/活动（D无分阶段明细），L3也走该门。因此文档“恢复门”与can_trim注释“跳过”分层并存，不是简单死门；建议冻结现状。
 - **旧文档数字/交接过期**：optimization-specs/learning-engine-specs仍以6.0.084为主；handoff/workstate含旧exe/commit值；以release_identity/git/代码为准。
+
+
+## 5. 6.0.190 冻结后能力复验（2026-12-22，只读）
+- 6.0.190 第二段 full 218 窗（15:09:34–18:47:33，全部 closed/pending-、无异常、字段无旧 frz）：B 40.08/39.67/40.68、pct40.29、freed261.8MB/窗、ui中位18ms/均值45.5/p90 76/p95 175；>25ms 56/218=25.7%、>150ms 12窗（175..950ms）。
+- L行109条 full 参数全部固定为冻结值；sw唯一0.30/0.20/0.20/-0.15；ft/psx/ly正常；无旧frz。
+- **结论：内存水位/pct数值不高于旧相位，结构/字段/闭合通过；但 UI 门未过（>150ms需0却12窗，>25占比25.7%高于历史约12–13%）。按“能力不降”门槛，不能正式标冻结生效/签能力不降；冻结代码保留观察，需用户在更稳定负载复验或裁决。去赘肉不写成效果提升。**
