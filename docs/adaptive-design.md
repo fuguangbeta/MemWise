@@ -366,3 +366,7 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 - C1：`AdaptiveController.update` 相位跳变（|Δpct|≥3，实际pct用B均）对 extreme `best=None`，不再把当前可能高pct写best；下个好窗重学。normal/deep/full 仍 `best=当前pct`（full冻结不动）。
 - C2：`TARGET_DYNAMIC_EXTREME_MAX_MUL=1.25`，`target_for`仅extreme `hi=base×1.25`（cap20→25）；其他模式仍1.5（full30→45）。AD-2结构/AD-2b/margin/AD-4/EFIS/i_min/base20/裁决设置全部未动。
 - 回归1260（新增C1 extreme best=None target回20、C1 full仍45、C2 extreme cap25/full45）；version_audit OK。**效果未评：旧数据只作基线；本轮未宣称收益。** 预注册：同相位≥60+60窗、baseline≥5次向上重置、cap绑定各≥10窗；target分布/均值、tx/freed、B/pct、ui、low；若ui或low恶化整包回退。前版备份6.0.191 commit3386edb/exe FE5266…；6.0.192 build 32c52e2 / exe10,495,832 B / 5E6AA49A…4A0D89E1 已构建。
+
+
+### 2026-12-23 01:49 6.0.192 extreme 睡前参照（45窗，无结论）
+- 45窗全部闭合无异常；target均值22.49/max25/>25=0；B23.43/20.98/27.22、pct25.58、tx8.44、freed2863.0、low合计2、ui中位24/mean130/max3059/>150 5/45=11.1%/>25 19/45=42.2%。与6.0.191 90窗基线相比B/pct更高、tx更低（与预测相反）；但候选仅45<60，且baseline严格向上重置2<5、cap绑定2<10，预注册门槛未满足；仅参照，不判失败/成功、不签效果、不擅自回退。待明天补数据/用户决定是否补基线或修订门槛。
