@@ -2168,6 +2168,11 @@ class MemWiseGUI:
         self._presenting = True
         self._ux_present_t0 = time.perf_counter()
         _ux_mark("present_begin")
+        _ut = self._ux_present_t0
+        def _uxlap(_nm):
+            nonlocal _ut
+            _ux_rec(_nm, _ut)
+            _ut = time.perf_counter()
         self._chart_present_lock = True
         self._taskbar_alpha_hidden = False
         self._cancel_taskbar_guard()
@@ -2187,6 +2192,7 @@ class MemWiseGUI:
                 self.root.withdraw()
             except Exception:
                 pass
+            _uxlap("pp_flags_withdraw_ms")
             self._startup_anim_active = False
             # 历史日志一次性呈现（不逐字），避免映射后再注入造成重排/闪烁；新日志仍逐字
             self._suppress_typewriter = True
@@ -2194,12 +2200,15 @@ class MemWiseGUI:
                 self._flush_startup_logs()
             finally:
                 self._suppress_typewriter = False
+            _uxlap("pp_flush_logs_ms")
             try:
                 self._prepare_log_for_present()
             except Exception:
                 pass
+            _uxlap("pp_prepare_log_ms")
             self._refresh_mem(animate=False)
             self._upd_stats(animate=False)
+            _uxlap("pp_refresh_state_ms")
             self._minimized_to_tray = False
             # 恢复时重新播放整组图表入场（柱错峰 + 折线笔尖）——内核诉求，不能只重绘成静态图
             self._chart_intro_pending = True
@@ -2212,26 +2221,33 @@ class MemWiseGUI:
                 pass
             self.root.deiconify()
             self.root.update_idletasks()
+            _uxlap("pp_deiconify_idle_ms")
             # 映射后（alpha 0、屏外）再刷内存条：_apply_mem_bar 只在可见时绘制
             try:
                 self._refresh_mem(animate=False)
             except Exception:
                 pass
+            _uxlap("pp_post_refresh_ms")
             payload = None
             try:
                 payload = self._draw_chart(force=True, prepare_only=True)
             except Exception:
                 payload = None
+            _uxlap("pp_chart_prepare_ms")
             self.root.update_idletasks()   # 屏外完成新内容绘制
+            _uxlap("pp_paint_offscreen_ms")
             # ② 移到屏幕中央（仍 alpha 0）后再绘制一次：首个 alpha>0 帧必为最终位置/尺寸
             _center_geometry(self.root, MAIN_W, MAIN_H, fit=True)
             self.root.update_idletasks()
+            _uxlap("pp_center_idle_ms")
             # 18.9：先强制一帧真实绘制（expose/paint），再启动淡入；否则合成器仍显示隐藏前旧 surface。
             try:
                 self.root.update()
             except Exception:
                 pass
+            _uxlap("pp_force_update_ms")
             self.root.after(16, lambda: self._present_start(payload))
+            _uxlap("pp_schedule_ms")
         except Exception as e:
             self._presenting = False
             self._chart_present_lock = False

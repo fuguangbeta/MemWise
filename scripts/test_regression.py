@@ -7335,6 +7335,14 @@ check("6.0.195 托盘入队时间戳：动作与ts同队列同长；出队取ts�
       and '_ux_rec("tray_queue_wait_ms", _ux_enq_t)' in _gs194
       and "self._ux_wake_t0 = _ux_enq_t" in _gs194)
 
+_gs198=open("memwise_gui.py",encoding="utf-8").read()
+check("6.0.198 present_prepare子段只读计时：11 lap均在 _present_window 内，不改调度/动作",
+      "def _uxlap(_nm):" in _gs198 and "nonlocal _ut" in _gs198
+      and all(_k in _gs198 for _k in ("pp_flags_withdraw_ms","pp_flush_logs_ms","pp_prepare_log_ms",
+          "pp_refresh_state_ms","pp_deiconify_idle_ms","pp_post_refresh_ms","pp_chart_prepare_ms",
+          "pp_paint_offscreen_ms","pp_center_idle_ms","pp_force_update_ms","pp_schedule_ms"))
+      and "self.root.after(16, lambda: self._present_start(payload))" in _gs198)
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:
