@@ -1145,7 +1145,14 @@ _orig_wndproc = None
 # 改为有界队列：wndproc 只 append（零 Tk 调用），由 Tk 轮询器逐个消费。
 import collections as _collections
 _tray_queue = _collections.deque(maxlen=16)
+_tray_queue_ts = _collections.deque(maxlen=16)   # 6.0.195：与队列同步的 monotonic 入队时刻（只读测量）
 _last_tray_right = 0.0   # 右键事件去抖（部分 Shell 会连发 0x205 与 0x7B，见 wndproc 注释）
+
+
+def _tray_enqueue(action):
+    # 6.0.195 只读：同一行追加动作+时刻，不改变队列语义/线程；时刻用于量化轮询等待
+    _tray_queue.append(action)
+    _tray_queue_ts.append(time.perf_counter())
 
 WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_void_p, w.HANDLE, w.UINT, ctypes.c_void_p, ctypes.c_void_p)
 
@@ -1218,7 +1225,7 @@ def _wnd_proc(hwnd, msg, wp, lp):
                 pass
             return winapi.CallWindowProcW(_orig_wndproc, hwnd, msg, wp, lp)
         if msg == _TASKBAR_CREATED and _gui_ref is not None:
-            _tray_queue.append('readd')   # 资源管理器重启 → 由 Tk 轮询器安全重挂托盘图标
+            _tray_enqueue('readd')   # 资源管理器重启 → 由 Tk 轮询器安全重挂托盘图标
             return 0
         if msg == 0x02E0 and _gui_ref is not None:   # WM_DPICHANGED（2026-12-10 DPI 适配）
             # 不能在窗口过程里销毁/重建控件（消息派发中）⇒ 取走新 DPI 与建议矩形后异步处理
@@ -1241,7 +1248,7 @@ def _wnd_proc(hwnd, msg, wp, lp):
             ev = lp & 0xFFFF
             # 只认抬起（WM_LBUTTONUP/NIN_SELECT）与双击：按下事件也映射会概率性产生两次恢复
             if ev in (0x202, 0x203):
-                _tray_queue.append('left')
+                _tray_enqueue('left')
             elif ev in (0x205, 0x007B):
                 # 2026-12-06 修复：部分 Shell 对一次右键会先后投递 WM_RBUTTONUP(0x205) 与
                 # WM_CONTEXTMENU(0x7B) ⇒ 队列里两条 'right'。第一条打开菜单、点「退出」后
@@ -1250,13 +1257,13 @@ def _wnd_proc(hwnd, msg, wp, lp):
                 _now = time.time()
                 if _now - _last_tray_right >= 0.4:
                     _last_tray_right = _now
-                    _tray_queue.append('right')
+                    _tray_enqueue('right')
             return 0
         if msg == WM_HOTKEY and wp == HOTKEY_ID and _gui_ref is not None:
-            _tray_queue.append('hotkey')
+            _tray_enqueue('hotkey')
             return 0
         if msg == WM_HOTKEY and wp == GAME_HOTKEY_ID and _gui_ref is not None:
-            _tray_queue.append('game')
+            _tray_enqueue('game')
             return 0
     except Exception:
         pass
@@ -5420,10 +5427,15 @@ class MemWiseGUI:
         # ── 托盘事件 — 从 wndproc 标志安全分发（零 Tkinter 调用于 wndproc）──
         try:
             action = _tray_queue.popleft() if _tray_queue else None
+            _ux_enq_t = _tray_queue_ts.popleft() if action is not None and _tray_queue_ts else None
             if action is not None and not getattr(self, "_exiting", False):
                 _ux_wake_action = action in ('left', 'hotkey')
                 if _ux_wake_action:
-                    self._ux_wake_t0 = time.perf_counter()
+                    if _ux_enq_t is not None:
+                        _ux_rec("tray_queue_wait_ms", _ux_enq_t)
+                        self._ux_wake_t0 = _ux_enq_t
+                    else:
+                        self._ux_wake_t0 = time.perf_counter()
                 try:
                     if action == 'left':
                         self._on_tray_left_click()
