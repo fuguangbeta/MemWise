@@ -401,3 +401,8 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 ### 2026-12-24 UX P1 · 启动/唤起测量与H1失败回退（清理参数未动）
 - P1-a：10次6.0.194启动中位 ui_built727.5→present_done1245ms（p952039/max2039）；startup present_prepare中位156.5/max180、present_total407/429；10次唤醒wake_to_start中位236.7/p95249.8（从出队起，不含轮询）→其实值≈present_prepare，P0b H1“188.8≈250轮询”推断撤回。
 - 6.0.195只读加队列入队ts与tray_queue_wait_ms：旧250ms轮询下n10 mean69.9ms/max102.3ms。6.0.196试用 _tray_enqueue 内 root.after(0,_poll_msg_queue)（唯一行为改，保留250ms后备），同条件触发托盘消息后于01:04:27出现WER BEX64 ucrtbase 0xc0000409崩溃，watchdog --restored重拉。安全不可接受→6.0.197只删after0（保留队列时间戳探针和250ms轮询），代码回6.0.195功能面；回归1261/vstrict；启动PID19268正常首窗。未做idle CPU/after数字/H2-P1c。
+
+
+### 2026-12-24 UX P1-c present_prepare细分（只读，6.0.198）
+- `_present_window`内加11个只读lap。6.0.198 n10（启动1+外部恢复9）：present_prepare mean207.5/max262.5；**pp_force_update_ms(root.update强制真实首帧) mean127.8/max159，占61.6%最大**；deiconify_idle27.7、flags_withdraw15.6、center5.4、日志准备5.6、refresh状态1.5、chart_prepare≈0、schedule0，未计after16等23.4。
+- 最大子段是18.9首帧真实paint保护（回归5469/design invariants §三）；候选root.update→update_idletasks因触不变量未构建/未改，工作区回6.0.198原始语义。**无after数字，不宣称收益**。报告docs/ux-audit-p1c.md。
