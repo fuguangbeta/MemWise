@@ -2511,9 +2511,12 @@ class MemWiseEngine:
                 _allw = sum(int(getattr(x, "ws", 0) or 0) for x in _sns) / (1 << 20)
             except Exception:
                 _fgw = _allw = 0.0
+            _ui25 = 0
+            _ui150 = 0
+            _uiw = "-"
             try:
                 from . import latency as _lat
-                _ui_s = _lat.take_str()
+                _ui_s, _ui25, _ui150, _uiw = _lat.take_fields()
             except Exception:
                 _ui_s = "-"
             _d = "D|mode=%s|closed=%d|pending=%s|pct=%.1f|avail=%.2f|agg=%.2f|dur=%.0f|"                  "b=%.1f/%.1f/%.1f|over=%d/%d|target=%.0f|freed=%.0f|net=%.0f|src=%s|"                  "l2=%d|fail=%d|probe=%d/%d|rounds=%d|l3=%d|deepen=%d|rb=%d/%d|"                  "sweep=%d/%d/%d/%d/%.0f|block=%s|skip=%s|"                  "ops=%d,%d,%d,%d,%d|sys=%d/%d/%d|low=%d|cd=%.0f|theta=%.2f/%.2f|pf=%.0f|prio=%d/%d/%d|tx=%d/%.0f|priof=%s|tb=%s" % (
@@ -2537,7 +2540,7 @@ class MemWiseEngine:
                 int(getattr(self.cleaner, "_prio_set_n", 0) or 0), int(getattr(self.cleaner, "_prio_restored_n", 0) or 0),
                 int(getattr(self.cleaner, "_prio_fail_n", 0) or 0),
                 int(getattr(self, "_tx_win_n", 0) or 0), float(getattr(self, "_tx_win_gain", 0) or 0) / (1 << 20), _pf_s, _tb_s)
-            _d = _d + "|ws=%.0f/%.0f|ui=%s" % (_fgw, _allw, _ui_s)
+            _d = _d + "|ws=%.0f/%.0f|ui=%s|ui25=%d|ui150=%d|uiw=%s" % (_fgw, _allw, _ui_s, _ui25, _ui150, _uiw)
             try:
                 from .adaptive import ADAPT as _ADP
                 _d = _d + "|ai=%s" % _ADP.stat_str(mode)
@@ -2592,6 +2595,12 @@ class MemWiseEngine:
             except Exception:
                 pass
             _log_write("诊断", _d, raw=True)
+            try:
+                from . import uxprobe as _uxp
+                if _uxp.mark_once("first_window"):
+                    _diag_log("UX|first_window|at=%.0fms" % _uxp.elapsed_ms())
+            except Exception:
+                pass
         except Exception:
             pass
 

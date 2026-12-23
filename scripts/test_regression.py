@@ -7283,6 +7283,50 @@ check("6.0.191 psx prev 按模式隔离：_psx_prev_diag 为 dict 并 get(mode)�
       and "_psxmap[mode] = _psxf" in _se191
       and "self._psx_prev_diag = _psxmap" in _se191)
 
+# 6.0.194 UX 只读探针：latency 新字段、uxprobe 聚合、接线/静默
+from core import latency as _uxlat194
+from core import uxprobe as _uxp194
+_uxlsave=(_uxlat194._last,_uxlat194._max_ms,_uxlat194._n,_uxlat194._huge,_uxlat194._last_taken,_uxlat194._over25,_uxlat194._over150,_uxlat194._max_wall)
+_opc194,_ot194=time.perf_counter,time.time
+_ts194=[0.10,0.26,0.47,0.60]
+try:
+    _uxlat194._last=0.0; _uxlat194._max_ms=0.0; _uxlat194._n=0; _uxlat194._huge=0; _uxlat194._over25=0; _uxlat194._over150=0; _uxlat194._max_wall=0.0
+    time.perf_counter=lambda: _ts194.pop(0) if _ts194 else 0.60
+    time.time=lambda: 1700000000.0
+    for _j194 in range(4): _uxlat194.heartbeat()
+    _uf194=_uxlat194.take_fields()
+    check("6.0.194 latency: 旧ui=max/samples不变，新增>25/>150 tick数与最坏时刻，取走即清",
+          _uf194==('160/4',4,1,'1700000000.000') and _uxlat194.peek()['n']==0
+          and _uxlat194.peek()['over25']==0 and _uxlat194.peek()['over150']==0,
+          repr(_uf194))
+finally:
+    time.perf_counter,time.time=_opc194,_ot194
+    (_uxlat194._last,_uxlat194._max_ms,_uxlat194._n,_uxlat194._huge,_uxlat194._last_taken,_uxlat194._over25,_uxlat194._over150,_uxlat194._max_wall)=_uxlsave
+_uxpsave=(_uxp194._START,_uxp194._MARKS,_uxp194._EVENTS)
+try:
+    _uxp194.set_entry(time.perf_counter())
+    _uxp194.record_since("demo_ms", time.perf_counter()-0.012)
+    _ue194=_uxp194.drain_events_text()
+    _mk1=_uxp194.mark_once("demo_done"); _mk2=_uxp194.mark_once("demo_done")
+    check("6.0.194 uxprobe: record_since聚合 n/last/max/sum，drain后空；mark_once只记一次",
+          "demo_ms=n1," in _ue194 and "max=" in _ue194 and _uxp194.drain_events_text()==""
+          and _mk1 is True and _mk2 is False and "entry=0ms" in _uxp194.marks_text(),
+          repr(_ue194))
+finally:
+    _uxp194._START,_uxp194._MARKS,_uxp194._EVENTS=_uxpsave
+_gs194=open("memwise_gui.py",encoding="utf-8").read()
+_es194=open("core/engine.py",encoding="utf-8").read()
+check("6.0.194 探针接线：启动里程碑/呈现/唤醒/点击/设置/语言/图表/刷新与D新字段均在，UX汇总限报告窗",
+      "_UX_MODULE_T0" in _gs194 and '_ux_mark("present_done")' in _gs194
+      and '"UX|start|" + _uxp.marks_text()' in _gs194
+      and '_ux_rec("present_prepare_ms"' in _gs194 and '_ux_rec("wake_to_start_ms"' in _gs194
+      and '_ux_rec("click_optimize_ms"' in _gs194 and '_ux_rec("click_daemon_ms"' in _gs194
+      and '_ux_rec("settings_open_ms"' in _gs194 and '_ux_rec("language_switch_ms"' in _gs194
+      and '_ux_rec("chart_draw_ms"' in _gs194 and '_ux_rec("refresh_mem_ms"' in _gs194
+      and '_ux_rec("upd_stats_ms"' in _gs194 and '_ux_flush_events()' in _gs194
+      and "|ui=%s|ui25=%d|ui150=%d|uiw=%s" in _es194
+      and 'UX|first_window|at=%.0fms' in _es194)
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:

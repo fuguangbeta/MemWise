@@ -3,7 +3,9 @@ MemWise GUI —— 图形界面
 系统托盘 + 全局热键 + 颜色状态 + 排除列表编辑 + 设置面板
 """
 
-import math, os, random, re, sys, time, shutil, subprocess, threading, tempfile, tkinter as tk, queue, unicodedata
+import time
+_UX_MODULE_T0 = time.perf_counter()  # 6.0.194 UX probe: 最早可记的模块入口（stdlib导入后、core导入前）
+import math, os, random, re, sys, shutil, subprocess, threading, tempfile, tkinter as tk, queue, unicodedata
 from collections import deque
 from tkinter import ttk, font as tkfont
 import ctypes
@@ -21,6 +23,34 @@ from core.engine import (
 
 from core import winapi
 from core import motion as _motion
+from core import uxprobe as _uxp
+_uxp.set_entry(_UX_MODULE_T0)
+
+
+def _ux_mark(name):
+    """6.0.194 只读探针：首次里程碑；任何异常静默退化，不影响行为。"""
+    try:
+        return _uxp.mark_once(name)
+    except Exception:
+        return False
+
+
+def _ux_rec(name, t0):
+    try:
+        _uxp.record_since(name, t0)
+    except Exception:
+        pass
+
+
+def _ux_flush_events():
+    """6.0.194：每报告窗至多一行 UX 事件汇总（不刷屏）；异常静默。"""
+    try:
+        _s = _uxp.drain_events_text()
+        if _s:
+            _diag_log("UX|ev|" + _s)
+    except Exception:
+        pass
+
 
 # 全局动效开关（init_runtime 后按配置/系统设置初始化；Tooltip 等模块级代码也会读）
 ANIM_ENABLED = True
@@ -1421,10 +1451,12 @@ def _activate_existing_instance():
 
 class MemWiseGUI:
     def __init__(self):
+        _ux_mark("init_start")
         # 进程级初始化（DPI 感知 + 数据/配置目录预建，2026-09-11 审查 F38：
         # 不再由 `import core.engine` 触发副作用，改为入口显式调用）
         # 返回值 = 数据/配置目录可写性哨兵结果（2026-10-15 P4）：只读安装目录下必须提示用户
         self._writable = init_runtime()
+        _ux_mark("runtime_ready")
         self._state_file = state_file()   # 迁移/回退后的实际状态路径（路径规则单一来源）
         # 常驻崩溃现场（2026-08-30）：独立于「记录运行日志到文件」开关——默认关日志的
         # 分发用户崩溃后仍有 data/memwise_crash.log 可反馈（看门狗子进程不安装）
@@ -1520,6 +1552,7 @@ class MemWiseGUI:
             pass
         self.root.withdraw()  # 先隐藏：居中定位后再统一显示，消除"默认位置闪现"
         self.root.title(_APP_TITLE)
+        _ux_mark("tk_ready")
         # --minimized 参数（仅开机自启携带）：保持隐藏；手动启动不最小化到托盘
         if "--minimized" in sys.argv:
             self._minimized_to_tray = True
@@ -1571,6 +1604,7 @@ class MemWiseGUI:
         # ── 无 UI 引擎（守护循环/ERIS/轮次数据/事件队列全部移入 engine.py）──
         self.engine = MemWiseEngine(self.learner, self.judger, self.cleaner, self.efis,
                                     self.sniffer, self._state_file)
+        _ux_mark("engine_ready")
         self.daemon_thread = None  # 仅保留兼容引用（引擎线程在 engine 内）
         self._tray_icon_handle = None
         # 注意：_minimized_to_tray 已在上方初始化（--minimized/auto_start_minimize 分支），此处不得重复赋值覆盖
@@ -1612,12 +1646,14 @@ class MemWiseGUI:
         except Exception:
             self._dpi_cur = 96
         self._build_ui()
+        _ux_mark("ui_built")
         _hook_button_hover(self.root)  # 2026-12-19 修复：按按钮独立样式悬停变色（不污染 TButton 基样式）
         _hook_combobox_ux(self.root)  # 下拉框选中后清除蓝底选区
         self._extreme_startup_checked = False
         self._refresh_mem()
         self._start_mem_bar()   # 内存条独立 300ms 实时刷新（2026-11-20）
         self._setup_hotkey_and_tray()
+        _ux_mark("tray_ready")
         # 任务栏最小化→恢复：Tk 原生恢复不经过 _present_window；首次 Map 跳过，之后在空闲时补一次重绘。
         self._root_map_count = 0
         self._restore_repaint_id = None
@@ -1696,6 +1732,7 @@ class MemWiseGUI:
                 self._on_daemon()  # 自启动：立即守护，不等待
             else:
                 self.root.after(300, self._on_daemon)
+        _ux_mark("init_done")
 
     def _set_main_window_icon(self):
         """设置主窗口图标到顶层 wrapper（标题栏），client 双设兜底。
@@ -1998,6 +2035,7 @@ class MemWiseGUI:
             return
         self._last_present_ts = now
         self._taskbar_alpha_hidden = False
+        self._ux_wake_t0 = time.perf_counter()
         self._present_window()
 
     def _repaint_after_restore(self):
@@ -2121,6 +2159,8 @@ class MemWiseGUI:
         """统一呈现管线：隐藏态完成全部内容 → 单次映射（alpha 0）→ 同一回调启动淡入与图表入场。
         关键：内容绘制后必须再做一次 update_idletasks，保证首个 alpha>0 帧不是旧 surface。"""
         self._presenting = True
+        self._ux_present_t0 = time.perf_counter()
+        _ux_mark("present_begin")
         self._chart_present_lock = True
         self._taskbar_alpha_hidden = False
         self._cancel_taskbar_guard()
@@ -2196,6 +2236,9 @@ class MemWiseGUI:
 
     def _present_start(self, payload):
         self._chart_present_lock = False
+        _ux_rec("present_prepare_ms", getattr(self, "_ux_present_t0", None))
+        _ux_rec("wake_to_start_ms", getattr(self, "_ux_wake_t0", None))
+        _ux_mark("present_start")
         try:
             try:
                 self.root.attributes("-alpha", 0.0)
@@ -2334,6 +2377,14 @@ class MemWiseGUI:
 
     def _present_done(self):
         self._finish_present()
+        _ux_rec("present_total_ms", getattr(self, "_ux_present_t0", None))
+        _ux_rec("wake_to_done_ms", getattr(self, "_ux_wake_t0", None))
+        self._ux_wake_t0 = None
+        if _ux_mark("present_done"):
+            try:
+                _diag_log("UX|start|" + _uxp.marks_text())
+            except Exception:
+                pass
         # 启动确认必须晚于主界面淡入；只检查一次，恢复窗口/设置重建不重复弹。
         if not getattr(self, "_extreme_startup_checked", False):
             try:
@@ -2749,6 +2800,7 @@ class MemWiseGUI:
     def _open_settings(self):
         if self._focus_dialog("settings"):
             return
+        _uxt0 = time.perf_counter()
         win = self._host_win()
         self._dlgs["settings"] = win
         win.withdraw()  # 先隐藏，构建完成居中后一次显示
@@ -3284,6 +3336,7 @@ class MemWiseGUI:
         win.protocol("WM_DELETE_WINDOW", _close_settings_win)
         win.bind("<Escape>", lambda e: _close_settings_win())  # Esc 直接关闭（下拉展开时由 popdown 先消费收起）
         win.deiconify()  # 全部控件就绪，居中后一次显示
+        _ux_rec("settings_open_ms", _uxt0)
 
     def _open_log_file(self):
         """排障入口：打开当前运行日志；未开启记录/尚未生成时给出可操作提示（不弹窗）。"""
@@ -3404,6 +3457,7 @@ class MemWiseGUI:
         try:
             if lang == get_language():
                 return
+            _uxt0 = time.perf_counter()
             CFG["language"] = lang
             _save_cfg()
             set_language(lang)
@@ -3421,6 +3475,7 @@ class MemWiseGUI:
                 self._pre_switch_log_lines = 0
                 self._pre_switch_panel_count = 0
             self._hard_rebuild_ui()
+            _ux_rec("language_switch_ms", _uxt0)
             self._log_op("语言已切换")
         except Exception as e:
             import sys; print(f"[MemWise] 语言切换异常: {e}", file=_ERR)
@@ -5366,16 +5421,23 @@ class MemWiseGUI:
         try:
             action = _tray_queue.popleft() if _tray_queue else None
             if action is not None and not getattr(self, "_exiting", False):
-                if action == 'left':
-                    self._on_tray_left_click()
-                elif action == 'right':
-                    self._show_tray_menu()
-                elif action == 'hotkey':
-                    self._on_hotkey()
-                elif action == 'game':
-                    self._on_toggle_game()
-                elif action == 'readd':
-                    self._readd_tray()   # 资源管理器重启：重挂托盘图标（2026-09-11 审查 F7）
+                _ux_wake_action = action in ('left', 'hotkey')
+                if _ux_wake_action:
+                    self._ux_wake_t0 = time.perf_counter()
+                try:
+                    if action == 'left':
+                        self._on_tray_left_click()
+                    elif action == 'right':
+                        self._show_tray_menu()
+                    elif action == 'hotkey':
+                        self._on_hotkey()
+                    elif action == 'game':
+                        self._on_toggle_game()
+                    elif action == 'readd':
+                        self._readd_tray()   # 资源管理器重启：重挂托盘图标（2026-09-11 审查 F7）
+                finally:
+                    if _ux_wake_action and not getattr(self, "_presenting", False):
+                        self._ux_wake_t0 = None
         except Exception:
             pass
         # ── 消息队列 ──
@@ -5398,6 +5460,7 @@ class MemWiseGUI:
                         self.root.after_cancel(self._chart_redraw_id)
                         self._chart_redraw_id = None
                     self._draw_chart()
+                    _ux_flush_events()
                 elif action == 'upd_ui':
                     if getattr(self, "_presenting", False):
                         self._pending_stats = args
@@ -5710,6 +5773,7 @@ class MemWiseGUI:
         self._mem_bar_id = None
 
     def _refresh_mem(self, animate=True):
+        _uxt0 = time.perf_counter()
         try:
             m = winapi.get_memory_status()
             if m:
@@ -5732,6 +5796,7 @@ class MemWiseGUI:
             except Exception:
                 pass
             self._refresh_mem_id = self.root.after(5000, self._refresh_mem)
+            _ux_rec("refresh_mem_ms", _uxt0)
 
     @staticmethod
     def _sys_ops_count(s):
@@ -5758,11 +5823,13 @@ class MemWiseGUI:
         self.__dict__["_num_" + key] = target
 
     def _upd_stats(self, animate=True):
+        _uxt0 = time.perf_counter()
         s = self.cleaner.summary()
         self._num_tween("sb", self.lbl_sb, tr("系统杂项: "), self._sys_ops_count(s), animate=animate)
         self._num_tween("tr", self.lbl_tr, tr("进程: "), s['ws_trim'], animate=animate)
         self._num_tween("fr", self.lbl_fr, tr("释放: "), s['freed_mb'], unit="mb", animate=animate)
         self._upd_learned()
+        _ux_rec("upd_stats_ms", _uxt0)
 
     # ---- 柱图 ----
 
@@ -6037,6 +6104,7 @@ class MemWiseGUI:
             return  # 嵌套事件循环触发二次进入，跳过避免重入踩踏
         c = self.chart_canvas
         self._drawing_chart = True
+        _uxt0 = time.perf_counter()
         try:
             return self._do_draw_chart(prepare_only=prepare_only)
         except Exception as e:
@@ -6048,6 +6116,7 @@ class MemWiseGUI:
             except Exception:
                 pass
         finally:
+            _ux_rec("chart_draw_ms", _uxt0)
             self._drawing_chart = False
 
     def _do_draw_chart(self, prepare_only=False):
@@ -6409,22 +6478,26 @@ class MemWiseGUI:
     # ---- 优化 ----
 
     def _on_optimize(self):
+        _uxt0 = time.perf_counter()
         if self._optimizing or getattr(self, '_once_optimizing', False):
             return
         if self.engine.daemon_running:
             # 守护运行中：按当前选择的清理模式执行一次即时优化（与守护周期经 exec_lock 串行）
             if self.cleaner.game_mode:
                 self._log("游戏进行中，跳过手动清理以保障流畅")
+                _ux_rec("click_optimize_ms", _uxt0)
                 return
             self._once_optimizing = True  # 防连点排队多轮即时优化（_opt_done 统一复位）
             # 即时反馈（2026-08-30）：守护分支原点击后零提示，完成前数秒界面无响应痕迹
             self._log_op(f"即时优化（{CFG.get('clean_mode', 'normal')}）已启动")
+            _ux_rec("click_optimize_ms", _uxt0)
             self.engine.optimize_manual_once(CFG.get("clean_mode", "normal"),
                                              CFG.get("clean_operations"))
             return
         self._optimizing = True
         self.btn_opt.configure(state="disabled")
         self._log_op(f"开始优化（{CFG.get('clean_mode', 'normal')}·三轮）…")
+        _ux_rec("click_optimize_ms", _uxt0)
         self.engine.optimize_manual_async(CFG.get("clean_mode", "normal"),
                                           CFG.get("clean_operations"))
 
@@ -6456,18 +6529,22 @@ class MemWiseGUI:
     # ---- 守护 ----
 
     def _on_daemon(self, log_msg=None):
+        _uxt0 = time.perf_counter()
         if self.engine.daemon_running: return
         if self._optimizing:
             self._log_op("手动优化进行中，请等待完成后再启动守护")
+            _ux_rec("click_daemon_ms", _uxt0)
             return
         if not self.engine.start_daemon():  # 含防双守护/CLI 互斥与周期基线/图表/ERIS 状态重置
             if getattr(self.engine, '_daemon_busy_cli', False):
                 self._log_op("命令行守护模式运行中，无法开启界面守护")
             else:
                 self._log_op("上一守护线程仍在收尾，请稍候再试")
+            _ux_rec("click_daemon_ms", _uxt0)
             return
         self.btn_dae.configure(state="disabled"); self.btn_stop.configure(state="normal")
         self._log_op(log_msg or "守护模式启动")  # 崩溃恢复路径传恢复文案（单条不重复；均为中文原文）
+        _ux_rec("click_daemon_ms", _uxt0)
         _update_watchdog_daemon(True)  # 崩溃恢复时据此续守护
 
     def _upd_dae_ui(self, s, m, txt="🟢 守护中"):
@@ -6691,6 +6768,7 @@ class MemWiseGUI:
                 on_done()
 
     def run(self):
+        _ux_mark("run_start")
         # 全部启动路径先设图标（wrapper 未创建时幂等，映射前仅 client）
         self._set_main_window_icon()
         self._hosts = []
@@ -6701,6 +6779,7 @@ class MemWiseGUI:
                 self._hosts.append(_HostToplevel(self.root))
         except Exception:
             pass
+        _ux_mark("hosts_ready")
         if not self._minimized_to_tray:
             self._present_window()   # 启动与恢复共用同一呈现管线（先构建、后显示）
         else:
