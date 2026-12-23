@@ -7309,7 +7309,7 @@ try:
     _ue194=_uxp194.drain_events_text()
     _mk1=_uxp194.mark_once("demo_done"); _mk2=_uxp194.mark_once("demo_done")
     check("6.0.194 uxprobe: record_since聚合 n/last/max/sum，drain后空；mark_once只记一次",
-          "demo_ms=n1," in _ue194 and "max=" in _ue194 and _uxp194.drain_events_text()==""
+          "demo_ms=n1," in _ue194 and "max=" in _ue194 and "med=" in _ue194 and "p95=" in _ue194 and _uxp194.drain_events_text()==""
           and _mk1 is True and _mk2 is False and "entry=0ms" in _uxp194.marks_text(),
           repr(_ue194))
 finally:
@@ -7342,6 +7342,15 @@ check("6.0.198 present_prepare子段只读计时：11 lap均在 _present_window 
           "pp_refresh_state_ms","pp_deiconify_idle_ms","pp_post_refresh_ms","pp_chart_prepare_ms",
           "pp_paint_offscreen_ms","pp_center_idle_ms","pp_force_update_ms","pp_schedule_ms"))
       and "self.root.after(16, lambda: self._present_start(payload))" in _gs198)
+
+_gs199=open("memwise_gui.py",encoding="utf-8").read()
+check("6.0.199 P1-d只读细分：未归lap=pp_delay_start_ms，deiconify/center的call与idle可拆且原桶保留",
+      '_ux_rec("pp_delay_start_ms", getattr(self, "_ux_present_sched_t", None))' in _gs199
+      and "self._ux_present_sched_t = _ut" in _gs199
+      and '_ux_rec("pp_deiconify_call_ms", _ut)' in _gs199
+      and '_uxlap("pp_deiconify_idle_ms")' in _gs199
+      and '_ux_rec("pp_center_call_ms", _ut)' in _gs199
+      and '_uxlap("pp_center_idle_ms")' in _gs199)
 
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")

@@ -2220,6 +2220,7 @@ class MemWiseGUI:
             except Exception:
                 pass
             self.root.deiconify()
+            _ux_rec("pp_deiconify_call_ms", _ut)
             self.root.update_idletasks()
             _uxlap("pp_deiconify_idle_ms")
             # 映射后（alpha 0、屏外）再刷内存条：_apply_mem_bar 只在可见时绘制
@@ -2238,6 +2239,7 @@ class MemWiseGUI:
             _uxlap("pp_paint_offscreen_ms")
             # ② 移到屏幕中央（仍 alpha 0）后再绘制一次：首个 alpha>0 帧必为最终位置/尺寸
             _center_geometry(self.root, MAIN_W, MAIN_H, fit=True)
+            _ux_rec("pp_center_call_ms", _ut)
             self.root.update_idletasks()
             _uxlap("pp_center_idle_ms")
             # 18.9：先强制一帧真实绘制（expose/paint），再启动淡入；否则合成器仍显示隐藏前旧 surface。
@@ -2248,6 +2250,7 @@ class MemWiseGUI:
             _uxlap("pp_force_update_ms")
             self.root.after(16, lambda: self._present_start(payload))
             _uxlap("pp_schedule_ms")
+            self._ux_present_sched_t = _ut
         except Exception as e:
             self._presenting = False
             self._chart_present_lock = False
@@ -2260,6 +2263,7 @@ class MemWiseGUI:
     def _present_start(self, payload):
         self._chart_present_lock = False
         _ux_rec("present_prepare_ms", getattr(self, "_ux_present_t0", None))
+        _ux_rec("pp_delay_start_ms", getattr(self, "_ux_present_sched_t", None))
         _ux_rec("wake_to_start_ms", getattr(self, "_ux_wake_t0", None))
         _ux_mark("present_start")
         try:
