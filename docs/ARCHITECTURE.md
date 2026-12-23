@@ -1,6 +1,6 @@
 # MemWise 架构说明
 
-> 适用版本：**6.0.200**（6.0 系列累计 200 条；当前本地构建 6.0.200.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.201**（6.0 系列累计 201 条；当前本地构建 6.0.201.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 > 6.0.190：full 已退出 EFIS 自动调参并冻结为 pid_kp .45 / pid_kd .30 / cooloff_base 150 / learning_rate .10 / anchor_margin .05 / cpu_gate 3.0 / io_gate 1.0（full 白名单=[]）；下文旧版本描述中 full 参与自动调参的内容为历史。
 

@@ -7352,15 +7352,6 @@ check("6.0.199 P1-d只读细分：未归lap=pp_delay_start_ms，deiconify/center
       and '_ux_rec("pp_center_call_ms", _ut)' in _gs199
       and '_uxlap("pp_center_idle_ms")' in _gs199)
 
-_gs200=open("memwise_gui.py",encoding="utf-8").read()
-check("6.0.200 P1-d：已withdrawn/iconic时不重复alpha+withdraw；可见仍隐藏，后续alpha0→deiconify→居中→首帧update原样",
-      'if self.root.state() not in ("withdrawn", "iconic"):' in _gs200
-      and "self.root.attributes(\"-alpha\", 0.0)\n                    self.root.withdraw()" in _gs200
-      and _gs200.count("self.root.attributes(\"-alpha\", 0.0)") >= 2
-      and "self.root.geometry(f\"{MAIN_W}x{MAIN_H}+4000+4000\")" in _gs200
-      and "_center_geometry(self.root, MAIN_W, MAIN_H, fit=True)" in _gs200
-      and "self.root.update()\n            except Exception:" in _gs200)
-
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:

@@ -25,12 +25,12 @@ class ExportBlocked(Exception):
 
 
 PACKAGE_VERSION = 2   # v2：manifest 增加 partial（仅配置/不含学习数据的包）；旧版读 v2 会拒绝导入（安全方向）
-APP_VERSION = "6.0.200"  # 当前开发版本（README/CHANGELOG/manifest/发布断言以此为唯一源）；6.0 系列累计 200 条，上一正式版 5.10.154 记录在 release_identity.json / 记忆库
+APP_VERSION = "6.0.201"  # 当前开发版本（README/CHANGELOG/manifest/发布断言以此为唯一源）；6.0 系列累计 201 条，上一正式版 5.10.154 记录在 release_identity.json / 记忆库
 # 本地临时构建标识（2026-11-11 用户规则）：未正式发布前，本地构建显示号加 ".beta"
-# （如 "6.0.200.beta"）；正式发布时把本行置空。6.0 系列第三位按累计条目数（200）补齐，下一维护从 6.0.201 起。
+# （如 "6.0.201.beta"）；正式发布时把本行置空。6.0 系列第三位按累计条目数（201）补齐，下一维护从 6.0.202 起。
 # ⚠ 只有**运行时显示**（窗口标题/启动日志/单实例提示）用 display_version()；
 #   仓库文档与发布断言继续用 APP_VERSION —— beta 因此不会污染发布检查。
-BUILD_VERSION = "6.0.200.beta"   # 6.0.200 本地构建（2026-12-24，UX P1-d：已隐藏/最小化跳过重复alpha+withdraw；其余呈现步骤不变）；发布时置空
+BUILD_VERSION = "6.0.201.beta"   # 6.0.201 本地构建（2026-12-24，回退无改善的6.0.200重复隐藏跳过，保留P1-d只读细分）；发布时置空
 
 
 def display_version():

@@ -2188,10 +2188,8 @@ class MemWiseGUI:
                         pass
                     setattr(self, _id_name, None)
             try:
-                # 6.0.200 P1-d：已隐藏/最小化时不再重复 withdraw；后续仍统一alpha0→屏外geometr→deiconify→居中首帧
-                if self.root.state() not in ("withdrawn", "iconic"):
-                    self.root.attributes("-alpha", 0.0)
-                    self.root.withdraw()
+                self.root.attributes("-alpha", 0.0)
+                self.root.withdraw()
             except Exception:
                 pass
             _uxlap("pp_flags_withdraw_ms")
