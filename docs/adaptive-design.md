@@ -390,3 +390,9 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 - 6.0.193本地构建/换dist/重启；CHANGELOG 192条标已回退、193新增「回退了 extreme 目标边界调整」。此后不再对extreme动参数；full冻结不动。
 
 - 6.0.193构建：feat f0a3b66→build e329f69；exe10,496,294B/8A5E5EF9D8E0F866AC9945102E9CD633B177C446A444977644082C07CB2EB1B1；prev50=6.0.192；23:38:13 PID24832 v6.0.193.beta启动，首窗closed=1/pending-/target20/ui1812/949，无异常。
+
+
+### 2026-12-24 6.0.194 UX P0b 只读探针（不改清理/调度/动画）
+- 新增 core/uxprobe.py（单调里程碑/事件n,last,max,sum；无线程）、scripts/ux_probe.ps1（外部只读采样）；GUI加启动/呈现/唤醒/点击/设置/语言/图表/刷新打点，D尾部加ui25/ui150/uiw，旧ui义不变。仅观测；回归1260、vstrict。
+- 6.0.194启动首测：entry→ui_built927ms→present_done1562ms→first_window61837ms；首4窗D ui 632,88,158,16（median123/mean223.5），ui25合计9/ui150合计3，全闭合无异常。物理解释只记观测，不宣称提速。
+- 事件：首present_prepare180.3/present_total422.2ms；一次tray唤醒wake_to_start188.8/wake_to_done440.8ms；chart_draw首窗max41.9后继1.8–4.8ms；refresh_mem max24.7首窗后继≤12.8ms；settings/language/click_optimize尚无样本。外部20s visible-extreme：CPU4.116%单核均/max16.878、WS均11.0/private32.06MB/threads23/handles362；与P0点测同量级、非idle非A/B。详见docs/ux-audit-p0b.md。
