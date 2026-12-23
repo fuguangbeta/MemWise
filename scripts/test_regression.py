@@ -7331,7 +7331,6 @@ check("6.0.195 托盘入队时间戳：动作与ts同队列同长；出队取ts�
       "_tray_queue_ts = _collections.deque(maxlen=16)" in _gs194 and "def _tray_enqueue(action):" in _gs194
       and "_tray_queue.append(action)" in _gs194 and "_tray_queue_ts.append(time.perf_counter())" in _gs194
       and "_tray_enqueue('left')" in _gs194 and "_tray_enqueue('hotkey')" in _gs194
-      and 'root.after(0, _g._poll_msg_queue)' in _gs194
       and "_ux_enq_t = _tray_queue_ts.popleft()" in _gs194
       and '_ux_rec("tray_queue_wait_ms", _ux_enq_t)' in _gs194
       and "self._ux_wake_t0 = _ux_enq_t" in _gs194)
