@@ -406,3 +406,9 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 ### 2026-12-24 UX P1-c present_prepare细分（只读，6.0.198）
 - `_present_window`内加11个只读lap。6.0.198 n10（启动1+外部恢复9）：present_prepare mean207.5/max262.5；**pp_force_update_ms(root.update强制真实首帧) mean127.8/max159，占61.6%最大**；deiconify_idle27.7、flags_withdraw15.6、center5.4、日志准备5.6、refresh状态1.5、chart_prepare≈0、schedule0，未计after16等23.4。
 - 最大子段是18.9首帧真实paint保护（回归5469/design invariants §三）；候选root.update→update_idletasks因触不变量未构建/未改，工作区回6.0.198原始语义。**无after数字，不宣称收益**。报告docs/ux-audit-p1c.md。
+
+
+### 2026-12-24 UX P1-d 未归lap+次级段细量（6.0.199；6.0.200候选无改善回退6.0.201）
+- 6.0.199只读：uxprobe事件加逐样本med/p95；`_present_window`加pp_delay_start_ms(deiconify/center overlap call子段)。n10：present_prepare mean211.1/med211.2/p95242.4；pp_delay_start mean21.0/med18.8/p9529.2，原未归23.4≈16ms等待+抖动，lap总和+delay≈总。
+- 次级：pp_force_update不可动 mean134.4/med138.8/p95181.8；pp_deiconify_idle总27.2(med24.9,p9549.5)，拆call16.1/idle余11.1；flags_withdraw15.6/med17.6/p9520.6；center4.3；flush4.4(启动一次)；preparelog2.0；其余≤1.1。最大deiconify总桶涉首帧布局必需；未动。
+- 候选6.0.200仅`_present_window`对state in(withdrawn,iconic)跳过重复alpha+withdraw；n10 after flags15.2 vs15.6、present_prepare216.1 vs211.1（无改善），回归1263无崩溃→按规则回退6.0.201，无行为改动；exe3771521C…35A7010。未动root.update/动画/清理；未做idle。详见docs/ux-audit-p1d.md。

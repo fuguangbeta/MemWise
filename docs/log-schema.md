@@ -108,3 +108,5 @@ K/C 的 reasons 均使用上述短码（C 最多 8 项，T1 最多 5 项）。
 - **6.0.194（只读 UX 探针）**：`ui=最大迟到ms/采样数` 旧义不变；其后新增 `ui25=本窗心跳迟到>25ms的tick数|ui150=本窗>150ms的tick数|uiw=本窗最坏迟到tick的墙钟epoch秒(3位小数；无采样-)`；不改变判定/调度/动画。另一次性 `[诊断] UX|start|阶段=毫秒…`（模块入口→present_done）与 `UX|first_window|at=…ms`；每个报告窗至多一行 `[诊断] UX|ev|name=n次数,last=最后一次ms,max=最大ms,sum=合计ms...`（启动/托盘/点击/设置/语言/图表/刷新耗时；无事件不写）。
 
 - **6.0.198（P1-c 只读细分）**：`UX|ev` 增加 `pp_flags_withdraw_ms / pp_flush_logs_ms / pp_prepare_log_ms / pp_refresh_state_ms / pp_deiconify_idle_ms / pp_post_refresh_ms / pp_chart_prepare_ms / pp_paint_offscreen_ms / pp_center_idle_ms / pp_force_update_ms / pp_schedule_ms`，均为 `_present_window` 内单调lap的n/last/max/sum毫秒，不改字段义/动作。
+
+- **6.0.199（P1-d 只读细分）/6.0.201保持**：`UX|ev` 各项增加 `med=中位ms,p95=最近秩p95ms`；新增 `pp_delay_start_ms`（after16→present_start等待，解释未归lap）、`pp_deiconify_call_ms`/`pp_center_call_ms`（与原pp_deiconify_idle_ms/pp_center_idle_ms重叠的子段，统计总和不重复累加）。6.0.200候选已回退，字段口径保持6.0.199。
