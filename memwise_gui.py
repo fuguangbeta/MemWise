@@ -1153,6 +1153,14 @@ def _tray_enqueue(action):
     # 6.0.195 只读：同一行追加动作+时刻，不改变队列语义/线程；时刻用于量化轮询等待
     _tray_queue.append(action)
     _tray_queue_ts.append(time.perf_counter())
+    # 6.0.196 P1-b（H1）：wndproc 在主线程消息派发中；立即排一次 Tk after(0) 泵，
+    # 不等250ms周期。250ms后备链保留；与新回调幂等（泵空队列即返回）。无新线程。
+    try:
+        _g = _gui_ref
+        if _g is not None and getattr(_g, "root", None) is not None:
+            _g.root.after(0, _g._poll_msg_queue)
+    except Exception:
+        pass
 
 WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_void_p, w.HANDLE, w.UINT, ctypes.c_void_p, ctypes.c_void_p)
 
