@@ -396,3 +396,8 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 - 新增 core/uxprobe.py（单调里程碑/事件n,last,max,sum；无线程）、scripts/ux_probe.ps1（外部只读采样）；GUI加启动/呈现/唤醒/点击/设置/语言/图表/刷新打点，D尾部加ui25/ui150/uiw，旧ui义不变。仅观测；回归1260、vstrict。
 - 6.0.194启动首测：entry→ui_built927ms→present_done1562ms→first_window61837ms；首4窗D ui 632,88,158,16（median123/mean223.5），ui25合计9/ui150合计3，全闭合无异常。物理解释只记观测，不宣称提速。
 - 事件：首present_prepare180.3/present_total422.2ms；一次tray唤醒wake_to_start188.8/wake_to_done440.8ms；chart_draw首窗max41.9后继1.8–4.8ms；refresh_mem max24.7首窗后继≤12.8ms；settings/language/click_optimize尚无样本。外部20s visible-extreme：CPU4.116%单核均/max16.878、WS均11.0/private32.06MB/threads23/handles362；与P0点测同量级、非idle非A/B。详见docs/ux-audit-p0b.md。
+
+
+### 2026-12-24 UX P1 · 启动/唤起测量与H1失败回退（清理参数未动）
+- P1-a：10次6.0.194启动中位 ui_built727.5→present_done1245ms（p952039/max2039）；startup present_prepare中位156.5/max180、present_total407/429；10次唤醒wake_to_start中位236.7/p95249.8（从出队起，不含轮询）→其实值≈present_prepare，P0b H1“188.8≈250轮询”推断撤回。
+- 6.0.195只读加队列入队ts与tray_queue_wait_ms：旧250ms轮询下n10 mean69.9ms/max102.3ms。6.0.196试用 _tray_enqueue 内 root.after(0,_poll_msg_queue)（唯一行为改，保留250ms后备），同条件触发托盘消息后于01:04:27出现WER BEX64 ucrtbase 0xc0000409崩溃，watchdog --restored重拉。安全不可接受→6.0.197只删after0（保留队列时间戳探针和250ms轮询），代码回6.0.195功能面；回归1261/vstrict；启动PID19268正常首窗。未做idle CPU/after数字/H2-P1c。
