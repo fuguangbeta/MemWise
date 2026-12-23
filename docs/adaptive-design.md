@@ -388,3 +388,5 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 - 原因：C1+C2长段195窗主门无收益——B22.11 vs baseline22.05（+0.067）、pct23.82 vs23.84（−0.023，未达≥0.5pt），tx8.70↓、freed2262.8↓；target均值20.34↓/ >25=0%说明机制确实生效，但没有压缩收益。无收益的改动不留。**非UI原因**：6.0.19190窗ui中位21是深夜相位；同相位6.0.190201窗ui中位75、>15021.4%与6.0.192长段74/23.6%基本一致，不能说UI明显恶化/护栏破。预注册前提未满足→探索性负向，不写正式判失败。
 - 正向回退：core/adaptive.py update相位分支恢复所有模式 `best=float(pct)`；target_for恢复统一 TARGET_DYNAMIC.max_mul=1.5（extreme cap回30）；core/modes.py删除 TARGET_DYNAMIC_EXTREME_MAX_MUL；删除6.0.192新增3条C1/C2断言，回归回1257。其他（D4-L1.3/ignore_operations/global/B-first/base20/AD-2b/margin/AD-4/EFIS/i_min/full冻结）未动。
 - 6.0.193本地构建/换dist/重启；CHANGELOG 192条标已回退、193新增「回退了 extreme 目标边界调整」。此后不再对extreme动参数；full冻结不动。
+
+- 6.0.193构建：feat f0a3b66→build e329f69；exe10,496,294B/8A5E5EF9D8E0F866AC9945102E9CD633B177C446A444977644082C07CB2EB1B1；prev50=6.0.192；23:38:13 PID24832 v6.0.193.beta启动，首窗closed=1/pending-/target20/ui1812/949，无异常。
