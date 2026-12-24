@@ -112,3 +112,5 @@ K/C 的 reasons 均使用上述短码（C 最多 8 项，T1 最多 5 项）。
 - **6.0.199（P1-d 只读细分）/6.0.201保持**：`UX|ev` 各项增加 `med=中位ms,p95=最近秩p95ms`；新增 `pp_delay_start_ms`（after16→present_start等待，解释未归lap）、`pp_deiconify_call_ms`/`pp_center_call_ms`（与原pp_deiconify_idle_ms/pp_center_idle_ms重叠的子段，统计总和不重复累加）。6.0.200候选已回退，字段口径保持6.0.199。
 
 - **6.0.202–204（P1-e启动前半段只读细分）**：新增一次性 `UX|imports|stage=ms|…`（std_*逐显式import块增量）；`UX|start`追加 learner_loaded/efis_loaded/sniffer_ready/build_ui_begin/watchdog_spawned；`UX|ev`新增 bu_mem_ms/bu_buttons_ms/bu_mode_ms/bu_stats_ms/bu_logchart_ms 与 tip_add_ms（build_ui区块/_add_tip计时）。均只读；6.0.204最终未改行为。
+
+- **6.0.205（P1-f；6.0.207保持）**：`UX|ev`新增 `btn_{opt,dae,stop,excl,set,log,game,rank}_{create,pack}_ms`（每按钮单次）、`hover_style_init_ms`(n1)、`hover_btn_setup_ms`/`hover_btn_bind_ms`(8个按钮聚合)、`hover_hook_total_ms`；只读。6.0.206 GC候选已回退，当前无GC改动。
