@@ -7352,6 +7352,17 @@ check("6.0.199 P1-d只读细分：未归lap=pp_delay_start_ms，deiconify/center
       and '_ux_rec("pp_center_call_ms", _ut)' in _gs199
       and '_uxlap("pp_center_idle_ms")' in _gs199)
 
+_gs202=open("memwise_gui.py",encoding="utf-8").read()
+check("6.0.202 P1-e只读：imports各段耗时+UX|imports、learner/efis/sniffer/build_ui/watchdog里程碑",
+      "_UX_IMPORT_SEQ" in _gs202 and "def _uxim(_name):" in _gs202
+      and '_uxim("stdlib_tk")' in _gs202 and '_uxim("core_engine_cfg")' in _gs202
+      and '_uxim("core_update")' in _gs202 and '_uxim("core_config")' in _gs202
+      and 'def _ux_imports_text():' in _gs202
+      and '_diag_log("UX|imports|" + _ux_imports_text())' in _gs202
+      and '_ux_mark("learner_loaded")' in _gs202 and '_ux_mark("efis_loaded")' in _gs202
+      and '_ux_mark("sniffer_ready")' in _gs202 and '_ux_mark("build_ui_begin")' in _gs202
+      and '_ux_rec("spawn_watchdog_ms", _uxt0)' in _gs202 and '_ux_mark("watchdog_spawned")' in _gs202)
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:

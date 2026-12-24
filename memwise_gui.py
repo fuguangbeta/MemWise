@@ -5,11 +5,22 @@ MemWise GUI —— 图形界面
 
 import time
 _UX_MODULE_T0 = time.perf_counter()  # 6.0.194 UX probe: 最早可记的模块入口（stdlib导入后、core导入前）
+_UX_IMPORT_SEQ = []
+
+def _uxim(_name):
+    # 6.0.202 P1-e 只读：显式import块完成时的累计ms（仅内存，异常静默）
+    try:
+        _UX_IMPORT_SEQ.append((_name, (time.perf_counter() - _UX_MODULE_T0) * 1000.0))
+    except Exception:
+        pass
 import math, os, random, re, sys, shutil, subprocess, threading, tempfile, tkinter as tk, queue, unicodedata
+_uxim("stdlib_tk")
 from collections import deque
 from tkinter import ttk, font as tkfont
+_uxim("tkinter_extra")
 import ctypes
 import ctypes.wintypes as w
+_uxim("ctypes")
 
 # ── 无 UI 引擎（守护循环/ERIS/轮次数据/事件队列）+ 共享基础设施（路径/日志/配置单例/格式化）──
 from core.engine import (
@@ -20,11 +31,15 @@ from core.engine import (
     read_watchdog_daemon, remove_watchdog, _install_crash_sink, _event_log,
     init_runtime,
 )
+_uxim("core_engine_cfg")
 
 from core import winapi
+_uxim("winapi")
 from core import motion as _motion
+_uxim("motion")
 from core import uxprobe as _uxp
 _uxp.set_entry(_UX_MODULE_T0)
+_uxim("uxprobe_import")
 
 
 def _ux_mark(name):
@@ -55,21 +70,46 @@ def _ux_flush_events():
 # 全局动效开关（init_runtime 后按配置/系统设置初始化；Tooltip 等模块级代码也会读）
 ANIM_ENABLED = True
 from core import update as _update
+_uxim("core_update")
 from core.backup import APP_VERSION, display_version as _display_version
+_uxim("core_backup")
 from core.learner import PareLearner as Learner
+_uxim("core_learner")
 from core.learner import is_protected_system, _is_self_path  # 系统核心保护名单（进程排行终止保护等）/自身可执行路径（WS 硬上限守卫）
+_uxim("core_learner_more")
 from core.judger import PareJudger as Judger
+_uxim("core_judger")
 from core.cleaner import PareCleaner as Cleaner
+_uxim("core_cleaner")
 from core.efis import EfisController
+_uxim("core_efis")
 from core.sniffer import Sniffer
+_uxim("core_sniffer")
 from core.icon_flat import FLAT_48_PNG, decode_png  # 任务栏扁平图标（内嵌 PNG，冷启动 exe 兼容）
+_uxim("core_icon_flat")
 from core.icon_baked import png_for as _baked_png  # 预烘焙图标（2026-11-06：启动省 ~300ms）
+_uxim("core_icon_baked")
 from core.icon_spec import ICO_IDLE, ICO_LOW, ICO_MID, ICO_ORANGE, ICO_HIGH  # 托盘色唯一来源
+_uxim("core_icon_spec")
 from core.i18n import tr, tr_msg, tr_fmt, set_language, LANGUAGES, get_language  # 界面语言
+_uxim("core_i18n")
 from core import backup  # 配置包：导出/导入/自动备份/恢复出厂（任务3，2026-09-06）
+_uxim("core_backup_pkg")
 from core import config as _config_mod  # 配置读写组件可用性自检（2026-10-15）
+_uxim("core_config")
 
-# ── user32 图标/窗口句柄 API：必须声明 64 位位宽，否则 HICON 句柄被 c_int 截断 → WM_SETICON 静默失效（v3.4.19 图标失效根因）──
+def _ux_imports_text():
+    # 6.0.202 P1-e：每阶段增量ms（一次启动一行全序列；异常返回空）
+    try:
+        _out = []; _prev = 0.0
+        for _nm, _cum in _UX_IMPORT_SEQ:
+            _out.append("%s=%.1f" % (_nm, _cum - _prev)); _prev = _cum
+        return "|".join(_out)
+    except Exception:
+        return ""
+
+
+# ── user32 API：必须声明 64 位位宽，否则 HICON 句柄被 c_int 截断 → WM_SETICON 静默失效（v3.4.19 图标失效根因）──
 _Usr32 = ctypes.windll.user32
 _Usr32.SendMessageW.restype = ctypes.c_void_p
 _Usr32.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
@@ -1584,6 +1624,7 @@ class MemWiseGUI:
         self._once_optimizing = False  # 守护运行中即时优化防重入（2026-08-15 审查）
 
         self.learner = Learner.load(self._state_file)
+        _ux_mark("learner_loaded")
         jcfg = {"kp":CFG.get("kp",0.6),"ki":CFG.get("ki",0.15),"kd":CFG.get("kd",0.1),
                 "target_usage":60,"never":CFG.get("never",[]),
                 "game_processes":CFG.get("game_processes",[]),
@@ -1593,6 +1634,7 @@ class MemWiseGUI:
         self.judger = Judger(self.learner, jcfg)
         self.cleaner = Cleaner(self.judger)
         self.efis = EfisController(self._state_file)
+        _ux_mark("efis_loaded")
         # 启动按当前清理模式取参（2026-08-16 模式参数组：16 组中取 CFG 模式对应组，
         # 与守护周期末同步口径一致）
         self.efis.set_mode(CFG.get("clean_mode", "normal"))
@@ -1608,6 +1650,7 @@ class MemWiseGUI:
         for _p in self.learner.profiles.values():
             _p.kalman.r = _kr
         self.sniffer = Sniffer()
+        _ux_mark("sniffer_ready")
         # ── 无 UI 引擎（守护循环/ERIS/轮次数据/事件队列全部移入 engine.py）──
         self.engine = MemWiseEngine(self.learner, self.judger, self.cleaner, self.efis,
                                     self.sniffer, self._state_file)
@@ -1652,6 +1695,7 @@ class MemWiseGUI:
             self.root.tk.call("tk", "scaling", self._dpi_cur / 72.0)
         except Exception:
             self._dpi_cur = 96
+        _ux_mark("build_ui_begin")
         self._build_ui()
         _ux_mark("ui_built")
         _hook_button_hover(self.root)  # 2026-12-19 修复：按按钮独立样式悬停变色（不污染 TButton 基样式）
@@ -1697,7 +1741,10 @@ class MemWiseGUI:
         # 看门狗：spawn 子进程监控崩溃 + 存活自检（2026-11-06：旧实现只 spawn 一次，
         # 子进程死掉/拉起失败时“崩溃自动恢复”会静默失效；这里 5s 后自检一次，此后每 10 分钟一次）
         if not self._restored:
+            _uxt0 = time.perf_counter()
             _spawn_watchdog(self.engine.daemon_running)
+            _ux_rec("spawn_watchdog_ms", _uxt0)
+            _ux_mark("watchdog_spawned")
         else:
             # 崩溃恢复提示（2026-09-11 审查 F31）：补上"如何彻底退出"，避免用户用任务管理器
             # 结束进程后被自动恢复、误以为程序无法关闭
@@ -2410,6 +2457,7 @@ class MemWiseGUI:
         if _ux_mark("present_done"):
             try:
                 _diag_log("UX|start|" + _uxp.marks_text())
+                _diag_log("UX|imports|" + _ux_imports_text())
             except Exception:
                 pass
         # 启动确认必须晚于主界面淡入；只检查一次，恢复窗口/设置重建不重复弹。
