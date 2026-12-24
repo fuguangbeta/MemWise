@@ -2558,6 +2558,7 @@ class MemWiseGUI:
         return "+".join(p.capitalize() for p in str(spec).split("+"))
 
     def _build_ui(self):
+        _bu0 = time.perf_counter()
         # 内存状态 (Canvas 彩色条)
         f = ttk.LabelFrame(self.root, text=tr("内存状态"), padding=8)
         f.pack(fill="x", padx=12, pady=(12,4))
@@ -2580,6 +2581,7 @@ class MemWiseGUI:
         self.lbl_avail = ttk.Label(info, text=tr("可用: ") + "-- GB"); self.lbl_avail.pack(side="left", padx=(0,12))
         self.lbl_pct = ttk.Label(info, text="--%"); self.lbl_pct.pack(side="right")
 
+        _ux_rec("bu_mem_ms", _bu0); _bu0 = time.perf_counter()
         # 按钮
         bf = ttk.Frame(self.root); bf.pack(fill="x", padx=12, pady=6)
         self.btn_opt = ttk.Button(bf, text=tr("⚡ 优化"), command=self._on_optimize)
@@ -2648,6 +2650,7 @@ class MemWiseGUI:
             "  · 清理 — 累计被清理次数\n"
             "  · 试探成功 / 失败 — 试探性清理的成败次数")
 
+        _ux_rec("bu_buttons_ms", _bu0); _bu0 = time.perf_counter()
         # 模式选择
         mf = ttk.Frame(self.root); mf.pack(fill="x", padx=12, pady=(0,6))
         mode_lbl = ttk.Label(mf, text=tr("清理模式:")); mode_lbl.pack(side="left")
@@ -2720,6 +2723,7 @@ class MemWiseGUI:
             "4. 双击进程可终止（会先弹窗确认）")
         ttk.Label(mf, text="  ").pack(side="left")
 
+        _ux_rec("bu_mode_ms", _bu0); _bu0 = time.perf_counter()
         # 统计
         sf = ttk.LabelFrame(self.root, text=tr("统计"), padding=8)
         sf.pack(fill="x", padx=12, pady=4)
@@ -2757,6 +2761,7 @@ class MemWiseGUI:
             "⚠ 学习越久，后续的优化决策依据越充分\n"
             "⚠ 长期无活动且从未积累反馈的进程会被自动清除")
 
+        _ux_rec("bu_stats_ms", _bu0); _bu0 = time.perf_counter()
         # 日志 — 上半文本 + 下半实时柱图
         lf = ttk.LabelFrame(self.root, text=tr("日志"), padding=4)
         lf.pack(fill="both", expand=True, padx=12, pady=(4,12))
@@ -2782,6 +2787,7 @@ class MemWiseGUI:
         sc.pack(side="right", fill="y"); self.log.pack(fill="both", expand=True)
 
         self._upd_learned()
+        _ux_rec("bu_logchart_ms", _bu0)
 
     # ---- 设置对话框 ----
 

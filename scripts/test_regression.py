@@ -7363,6 +7363,12 @@ check("6.0.202 P1-e只读：imports各段耗时+UX|imports、learner/efis/sniffe
       and '_ux_mark("sniffer_ready")' in _gs202 and '_ux_mark("build_ui_begin")' in _gs202
       and '_ux_rec("spawn_watchdog_ms", _uxt0)' in _gs202 and '_ux_mark("watchdog_spawned")' in _gs202)
 
+_gs203=open("memwise_gui.py",encoding="utf-8").read()
+check("6.0.203 P1-e细读：build_ui五区块只读lap（mem/buttons/mode/stats/logchart）不改变构建动作",
+      "_bu0 = time.perf_counter()" in _gs203
+      and all(('_ux_rec("%s_ms", _bu0)' % _k) in _gs203 for _k in ("bu_mem","bu_buttons","bu_mode","bu_stats","bu_logchart"))
+      and "def _build_ui(self):" in _gs203)
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:
