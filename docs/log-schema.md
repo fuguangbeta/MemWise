@@ -110,3 +110,5 @@ K/C 的 reasons 均使用上述短码（C 最多 8 项，T1 最多 5 项）。
 - **6.0.198（P1-c 只读细分）**：`UX|ev` 增加 `pp_flags_withdraw_ms / pp_flush_logs_ms / pp_prepare_log_ms / pp_refresh_state_ms / pp_deiconify_idle_ms / pp_post_refresh_ms / pp_chart_prepare_ms / pp_paint_offscreen_ms / pp_center_idle_ms / pp_force_update_ms / pp_schedule_ms`，均为 `_present_window` 内单调lap的n/last/max/sum毫秒，不改字段义/动作。
 
 - **6.0.199（P1-d 只读细分）/6.0.201保持**：`UX|ev` 各项增加 `med=中位ms,p95=最近秩p95ms`；新增 `pp_delay_start_ms`（after16→present_start等待，解释未归lap）、`pp_deiconify_call_ms`/`pp_center_call_ms`（与原pp_deiconify_idle_ms/pp_center_idle_ms重叠的子段，统计总和不重复累加）。6.0.200候选已回退，字段口径保持6.0.199。
+
+- **6.0.202–204（P1-e启动前半段只读细分）**：新增一次性 `UX|imports|stage=ms|…`（std_*逐显式import块增量）；`UX|start`追加 learner_loaded/efis_loaded/sniffer_ready/build_ui_begin/watchdog_spawned；`UX|ev`新增 bu_mem_ms/bu_buttons_ms/bu_mode_ms/bu_stats_ms/bu_logchart_ms 与 tip_add_ms（build_ui区块/_add_tip计时）。均只读；6.0.204最终未改行为。

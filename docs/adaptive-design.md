@@ -412,3 +412,8 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 - 6.0.199只读：uxprobe事件加逐样本med/p95；`_present_window`加pp_delay_start_ms(deiconify/center overlap call子段)。n10：present_prepare mean211.1/med211.2/p95242.4；pp_delay_start mean21.0/med18.8/p9529.2，原未归23.4≈16ms等待+抖动，lap总和+delay≈总。
 - 次级：pp_force_update不可动 mean134.4/med138.8/p95181.8；pp_deiconify_idle总27.2(med24.9,p9549.5)，拆call16.1/idle余11.1；flags_withdraw15.6/med17.6/p9520.6；center4.3；flush4.4(启动一次)；preparelog2.0；其余≤1.1。最大deiconify总桶涉首帧布局必需；未动。
 - 候选6.0.200仅`_present_window`对state in(withdrawn,iconic)跳过重复alpha+withdraw；n10 after flags15.2 vs15.6、present_prepare216.1 vs211.1（无改善），回归1263无崩溃→按规则回退6.0.201，无行为改动；exe3771521C…35A7010。未动root.update/动画/清理；未做idle。详见docs/ux-audit-p1d.md。
+
+
+### 2026-12-24 UX P1-e 启动前半段细分（6.0.202–204 只读；无行为改动）
+- 6.0.202：显式import段计时+UX|imports；init状态里程碑。n10启动：entry→init121 median/p95482(max outlier)；runtime→tk75.5；tk→learner18；learner→efis1；efis→sniffer0.5；sniffer→engine1；**build_ui median518 p95705 max705**；ui_built→tray6.5；tray→watchdog7；watchdog→init_done67；run→hosts32；presentbegin→start188.5；start→done250.5。imports合计中位81：core_engine_cfg37.4、stdlib_tk36.5最重，其他≤1.2。
+- 6.0.203 build_ui n10区块：**buttons median423.8 p95492.2 max492.2 mean405.7（61.6%）最大**；logchart mean179.1（27.2%）；mem35.3；mode29.4；stats9.6。6.0.204 `_add_tip`细分n14合计0.0ms→ToolTip/tr非成本，bu_buttons为原生ttk按钮创建/pack。最大可动若改需延后/删首屏按钮或改布局→违功能/首屏不变量，故本轮无行为改动、无after；只增观测。最终6.0.204 exe10,507,448B/36367DC5…0BCE467；回归1266/vstrict；未做idle。

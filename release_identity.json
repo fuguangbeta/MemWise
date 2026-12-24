@@ -17,7 +17,7 @@
   "url": null,
   "asset_verified": "本地构建 sha256 36367DC5…0BCE467、大小10,507,448 B 与 dist\\MemWise.exe 一致；未上传、未发布",
   "old_assets": "旧资产核验：历史档案 39 行中 38 现存（v4.6.020 已撤）、24 个未登记（21 个有 exe、3 个无 exe），38+24=62 闭合；旧 64 个 release（含 v5.10.153、v5.10.154）与旧 tag 未动；6.0.204 本地构建未替换任何旧发布资产；旧 6.0.203 exe 备份 dist\\MemWise.exe.prev61（10,507,188 B / sha256 06FB655A…A196E60B）；更早 .prev* 与 %TEMP% 历史备份保留",
-  "smoke": "6.0.204待重启；回归1266/vstrict OK",
+  "smoke": "6.0.204已重启：21:14左右 PID22564 v6.0.204.beta启动、管理员✓/守护；首报告UX|ev含tip_add_ms n14 sum0等及build_ui laps，无异常；回归1266/vstrict OK",
   "entry_rule": "6.0系列累计204条（上一轮203+本轮1）；下一维护从6.0.205起累计",
   "series_rule": "6.0系列第三位=系列累计条目数204；非补丁大版本仍按累计",
   "prev_release": "v5.10.154（release 487549579 / exe 10,428,356 B / sha256 ECA21A9E…568DA86 / tag 7622ca5）",
