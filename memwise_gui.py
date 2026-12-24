@@ -13,7 +13,7 @@ def _uxim(_name):
         _UX_IMPORT_SEQ.append((_name, (time.perf_counter() - _UX_MODULE_T0) * 1000.0))
     except Exception:
         pass
-import math, os, random, re, sys, shutil, subprocess, threading, tempfile, tkinter as tk, queue, unicodedata, gc
+import math, os, random, re, sys, shutil, subprocess, threading, tempfile, tkinter as tk, queue, unicodedata
 _uxim("stdlib_tk")
 from collections import deque
 from tkinter import ttk, font as tkfont
@@ -1703,14 +1703,7 @@ class MemWiseGUI:
         except Exception:
             self._dpi_cur = 96
         _ux_mark("build_ui_begin")
-        _ux_gc_enabled = gc.isenabled()
-        if _ux_gc_enabled:
-            gc.disable()   # 6.0.206 P1-f试验：只把构建期自动GC推迟到构建后，不改UI/顺序
-        try:
-            self._build_ui()
-        finally:
-            if _ux_gc_enabled:
-                gc.enable()
+        self._build_ui()
         _ux_mark("ui_built")
         _hook_button_hover(self.root)  # 2026-12-19 修复：按按钮独立样式悬停变色（不污染 TButton 基样式）
         _hook_combobox_ux(self.root)  # 下拉框选中后清除蓝底选区

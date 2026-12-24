@@ -7385,13 +7385,6 @@ check("6.0.205 P1-f只读：8按钮create/pack与hover钩子style init/setup/bin
       and '_ux_rec("hover_hook_total_ms", _uht0)' in _gs205
       and "st = ttk.Style()" in _gs205)
 
-_gs206=open("memwise_gui.py",encoding="utf-8").read()
-check("6.0.206 P1-f候选：只在_build_ui期间gc.disable，finally恢复原开关；构建后UI/动画顺序未改",
-      "unicodedata, gc\n" in _gs206 and "_ux_gc_enabled = gc.isenabled()" in _gs206
-      and "if _ux_gc_enabled:\n            gc.disable()" in _gs206
-      and "finally:\n            if _ux_gc_enabled:\n                gc.enable()" in _gs206
-      and '_ux_mark("ui_built")\n        _hook_button_hover(self.root)' in _gs206)
-
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:
