@@ -2538,7 +2538,11 @@ class MemWiseGUI:
     # ---- UI 构建 ----
 
     def _add_tip(self, w, txt):
-        ToolTip(w, tr(txt))  # tooltip 统一翻译（原文即 key——未命中回退中文）
+        _uxt0 = time.perf_counter()
+        try:
+            ToolTip(w, tr(txt))  # tooltip 统一翻译（原文即 key——未命中回退中文）
+        finally:
+            _ux_rec("tip_add_ms", _uxt0)
 
     def _add_tip_row(self, row, txt):
         """整行提示：只挂标签/输入框，不挂下拉框（2026-11-20 用户要求：

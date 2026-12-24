@@ -7369,6 +7369,13 @@ check("6.0.203 P1-e细读：build_ui五区块只读lap（mem/buttons/mode/stats/
       and all(('_ux_rec("%s_ms", _bu0)' % _k) in _gs203 for _k in ("bu_mem","bu_buttons","bu_mode","bu_stats","bu_logchart"))
       and "def _build_ui(self):" in _gs203)
 
+_gs204=open("memwise_gui.py",encoding="utf-8").read()
+check("6.0.204 P1-e只读：_add_tip每笔耗时tip_add_ms，finally保留原异常/绑定语义",
+      'def _add_tip(self, w, txt):' in _gs204
+      and '_uxt0 = time.perf_counter()' in _gs204
+      and 'ToolTip(w, tr(txt))  # tooltip 统一翻译' in _gs204
+      and 'finally:\n            _ux_rec("tip_add_ms", _uxt0)' in _gs204)
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:
