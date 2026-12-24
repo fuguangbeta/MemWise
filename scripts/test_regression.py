@@ -7376,6 +7376,15 @@ check("6.0.204 P1-e只读：_add_tip每笔耗时tip_add_ms，finally保留原异
       and 'ToolTip(w, tr(txt))  # tooltip 统一翻译' in _gs204
       and 'finally:\n            _ux_rec("tip_add_ms", _uxt0)' in _gs204)
 
+_gs205=open("memwise_gui.py",encoding="utf-8").read()
+check("6.0.205 P1-f只读：8按钮create/pack与hover钩子style init/setup/bind/总计时均在；只读不改绑定",
+      all(('_ux_rec("btn_%s_create_ms", _ubt0)'%n) in _gs205 and ('_ux_rec("btn_%s_pack_ms", _ubt0)'%n) in _gs205 for n in ("opt","dae","stop","excl","set","log","game","rank"))
+      and '_ux_rec("hover_style_init_ms", _uht0)' in _gs205
+      and '_ux_rec("hover_btn_setup_ms", _ubt0)' in _gs205
+      and '_ux_rec("hover_btn_bind_ms", _ubt0)' in _gs205
+      and '_ux_rec("hover_hook_total_ms", _uht0)' in _gs205
+      and "st = ttk.Style()" in _gs205)
+
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")
 if errors:

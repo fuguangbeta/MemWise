@@ -760,9 +760,12 @@ def _hook_button_hover(win):
     只在该按钮上生效；离开后恢复原 style，不触碰 TButton 基样式。"""
     if not ANIM_ENABLED:
         return
+    _uht0 = time.perf_counter()
     st = ttk.Style()
+    _ux_rec("hover_style_init_ms", _uht0)
 
     def _hook(btn):
+        _ubt0 = time.perf_counter()
         if getattr(btn, "_mw_hover", False):
             return
         try:
@@ -780,6 +783,8 @@ def _hook_button_hover(win):
         except Exception:
             return
         btn._mw_hover = True
+        _ux_rec("hover_btn_setup_ms", _ubt0)
+        _ubt0 = time.perf_counter()
         cur = {"c": base, "id": None}
 
         def _to(target, restore=None):
@@ -831,6 +836,7 @@ def _hook_button_hover(win):
 
         btn.bind("<Enter>", _enter, add="+")
         btn.bind("<Leave>", _leave, add="+")
+        _ux_rec("hover_btn_bind_ms", _ubt0)
 
     def walk(w):
         try:
@@ -841,6 +847,7 @@ def _hook_button_hover(win):
         except Exception:
             pass
     walk(win)
+    _ux_rec("hover_hook_total_ms", _uht0)
 
 
 def _hook_combobox_ux(win):
@@ -2588,16 +2595,24 @@ class MemWiseGUI:
         _ux_rec("bu_mem_ms", _bu0); _bu0 = time.perf_counter()
         # 按钮
         bf = ttk.Frame(self.root); bf.pack(fill="x", padx=12, pady=6)
+        _ubt0 = time.perf_counter()
         self.btn_opt = ttk.Button(bf, text=tr("⚡ 优化"), command=self._on_optimize)
+        _ux_rec("btn_opt_create_ms", _ubt0)
+        _ubt0 = time.perf_counter()
         self.btn_opt.pack(side="left", padx=(0,6))
+        _ux_rec("btn_opt_pack_ms", _ubt0)
         self._add_tip(self.btn_opt,
             "「按当前选择的清理模式立即执行一次内存优化」\n"
             "1. 游戏模式下游戏进程受完全保护，其余进程将由进程决策优化\n"
             "2. 同时启动守护模式也会按当前的清理模式执行一次即时优化\n"
             f"⚠ 热键默认{self._hk_display('hotkey')}（可在设置 → 全局热键中更改）\n"
                       "⚠ 守护运行中检测到游戏时会跳过手动优化以保障流畅；未守护时手动优化仍执行，并按游戏态保护游戏进程")
+        _ubt0 = time.perf_counter()
         self.btn_dae = ttk.Button(bf, text=tr("⛨ 守护"), command=self._on_daemon)
+        _ux_rec("btn_dae_create_ms", _ubt0)
+        _ubt0 = time.perf_counter()
         self.btn_dae.pack(side="left", padx=(0,6))
+        _ux_rec("btn_dae_pack_ms", _ubt0)
         self._add_tip(self.btn_dae,
             "「开启内存循环优化」\n"
             "1. 开启后持续监测内存，按当前清理模式自动回收\n"
@@ -2607,13 +2622,21 @@ class MemWiseGUI:
             "5. 日志与图表按统计周期输出（默认 60 秒，可在设置中调整）\n"
             "⚠ 缓存类清理需要管理员权限，否则无法生效\n"
             "⚠ full 忙时强压缩会清理前台工作集；需要流畅请用 deep/normal")
+        _ubt0 = time.perf_counter()
         self.btn_stop = ttk.Button(bf, text=tr("▶ 停止"), command=self._stop_daemon, state="disabled")
+        _ux_rec("btn_stop_create_ms", _ubt0)
+        _ubt0 = time.perf_counter()
         self.btn_stop.pack(side="left", padx=(0,6))
+        _ux_rec("btn_stop_pack_ms", _ubt0)
         self._add_tip(self.btn_stop,
             "「停止守护模式」\n"
             "1. 停止后已学习的数据会自动保存，不会丢失")
+        _ubt0 = time.perf_counter()
         self.btn_excl = ttk.Button(bf, text=tr("⚙ 排除"), command=self._edit_exclusion_list)
+        _ux_rec("btn_excl_create_ms", _ubt0)
+        _ubt0 = time.perf_counter()
         self.btn_excl.pack(side="left", padx=(0,6))
+        _ux_rec("btn_excl_pack_ms", _ubt0)
         self._add_tip(self.btn_excl,
             "「管理不被任何形式清理的进程」\n"
             "1. 可输入进程名如 chrome.exe，不带.exe后缀会自动补全\n"
@@ -2622,8 +2645,12 @@ class MemWiseGUI:
             "⚠ 若不清楚目标程序的程序名，可在进程排行列表中查找\n"
             "⚠ 排除太多程序会明显降低释放效果\n"
             "⚠ 硬关键系统进程始终受自动保护；full/extreme 的全局回收除外")
+        _ubt0 = time.perf_counter()
         self.btn_set = ttk.Button(bf, text=tr("☰ 设置"), command=self._open_settings)
+        _ux_rec("btn_set_create_ms", _ubt0)
+        _ubt0 = time.perf_counter()
         self.btn_set.pack(side="left")
+        _ux_rec("btn_set_pack_ms", _ubt0)
         self._add_tip(self.btn_set,
             "「打开设置面板进行配置调整」\n"
             "1. 可配置的内容：\n"
@@ -2639,8 +2666,12 @@ class MemWiseGUI:
             "  · 全局热键 — 优化/游戏模式快捷键设置\n"
             "  · 重置 — 恢复默认设置与数据\n"
             "  · 配置传输 — 导出与导入配置包")
+        _ubt0 = time.perf_counter()
         self.btn_log = ttk.Button(bf, text=tr("📜 学习日志"), command=self._show_learn_log)
+        _ux_rec("btn_log_create_ms", _ubt0)
+        _ubt0 = time.perf_counter()
         self.btn_log.pack(side="left", padx=(6,0))
+        _ux_rec("btn_log_pack_ms", _ubt0)
         self._add_tip(self.btn_log,
             "「每个进程的详细学习数据」\n"
             "1. 各列含义：\n"
@@ -2705,8 +2736,12 @@ class MemWiseGUI:
                 pass
         self.mode_var.trace_add("write", _on_mode_change)
         self.mode_var.trace_add("write", lambda *a: self._sync_passes_widget())
+        _ubt0 = time.perf_counter()
         self.btn_game = ttk.Button(mf, text=tr("🎮 游戏模式"), command=self._on_toggle_game)
+        _ux_rec("btn_game_create_ms", _ubt0)
+        _ubt0 = time.perf_counter()
         self.btn_game.pack(side="left", padx=(6,0))
+        _ux_rec("btn_game_pack_ms", _ubt0)
         self._add_tip(self.btn_game,
             "「游戏模式开关」\n"
             "1. 游戏进程受完全保护，不被触碰\n"
@@ -2717,8 +2752,12 @@ class MemWiseGUI:
             "⚠ 程序默认不识别任何游戏——需先在设置 → 游戏模式中添加进程名\n"
             "⚠ 按程序名自动识别运行中的实例，同名程序的所有实例都会被保护\n"
             "⚠ 若不清楚目标程序的程序名，可在进程排行列表中查找")
+        _ubt0 = time.perf_counter()
         self.btn_rank = ttk.Button(mf, text=tr("📊 进程排行"), command=self._show_process_rank)
+        _ux_rec("btn_rank_create_ms", _ubt0)
+        _ubt0 = time.perf_counter()
         self.btn_rank.pack(side="left", padx=(6,0))
+        _ux_rec("btn_rank_pack_ms", _ubt0)
         self._add_tip(self.btn_rank,
             "「所有进程当前的排行」\n"
             "1. 按指定标度按一定顺序排列\n"
