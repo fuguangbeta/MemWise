@@ -1339,8 +1339,8 @@ check("F12 stable MIN_SAMPLES 不误伤", "MIN_SAMPLES = 5" in _src26("core", "s
 check("F4 最小化联动任务重建", _gui26_src.count("target, task_args = _admin_task_args()") == 2)
 check("F4 改名键生效", "开机自启动后最小化到托盘" in _i18n26_src and '"启动后最小化到托盘"' not in _i18n26_src)
 check("F4 引用文本联动", "配合「开机自启动后最小化到托盘」使用效果更佳" in _gui26_src)
-check("F5 T10 定稿文案", "「所有进程当前的排行」" in _gui26_src and "打开期间自动刷新" in _gui26_src
-      and "「所有进程当前的排行」" in _EN_A)
+check("F5 T10 定稿文案", "「实时进程排行」" in _gui26_src and "打开期间自动刷新数据，定时刷新" in _gui26_src
+      and "「实时进程排行」" in _EN_A)
 # ── 英文适配全量扫描补键（事件日志/终止确认尾段/tr_msg 对称）──
 # （对运行时 _EN 字典断言：键中 \n 经解释为真实换行，与源码字面转义形态无关）
 for _k in ("图表异常: ", "GUI 优化: ", "MB 释放, ", "优化完成: ",

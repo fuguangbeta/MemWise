@@ -2792,11 +2792,13 @@ class MemWiseGUI:
         self.btn_rank.pack(side="left", padx=(6,0))
         _ux_rec("btn_rank_pack_ms", _ubt0)
         self._add_tip(self.btn_rank,
-            "「所有进程当前的排行」\n"
-            "1. 按指定标度按一定顺序排列\n"
-            "2. 打开期间自动刷新\n"
-            "3. 点击列标题可切换排序方式\n"
-            "4. 双击进程可终止（会先弹窗确认）")
+            "「实时进程排行」\n"
+            "1. 按所选指标与顺序排列当前活跃进程\n"
+            "2. 打开期间自动刷新数据，定时刷新\n"
+            "3. 点击列标题即可切换排序方式\n"
+            "4. 双击进程可选择终止\n"
+            "5. 右键进程可设置工作集硬上限\n"
+            "⚠ 非专业谨慎使用设置工作集硬上限功能")
         ttk.Label(mf, text="  ").pack(side="left")
 
         _ux_rec("bu_mode_ms", _bu0); _bu0 = time.perf_counter()
