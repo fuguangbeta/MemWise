@@ -422,3 +422,7 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 ### 2026-12-24 UX P1-f 逐按钮归因（6.0.205观测；6.0.206 GC候选无改善回退6.0.207）
 - 6.0.205 n10：btn_opt_create mean145.0 med142.7 p95162.2；btn_log_create222.4 med220.1 p95247.2；其余6个create4.0–13.7ms。二者合计367.4ms≈bu_buttons mean394.1的93%。all pack≈0；tip_add14次/启动sum0；hover总0.3–0.4ms(style init/setup8/bind8≈0)；_build_ui无Style新实例/measure。**未发现重复贵调用**。
 - 假设自动GC：6.0.206仅_build_ui期间gc.disable/finally enable（不改UI/顺序）；after首启opt160.2、log226.9、bu_buttons413.9均未下降→无改善回退6.0.207；回归1267/vstrict，exe0D27D644…D7FB9DB3。未拆bu_logchart；未做idle。
+
+
+### 2026-12-25 UX P1-g btn_opt/btn_log异常构造差分（只测，无产品改）
+- 最小Tk每场景10新进程：原序opt97/log146.6；单独opt89.4/log230.7；纯文字两者3.2且全纯文字序列无尖峰。换序：log第一233 then opt第六2.8；opt最后3.6、log最后10.1；第1/约第6个带emoji标签接走慢点→不属按钮身份。configure plain→emoji 仍84.5/212.3ms。归因含emoji文本字形Tk字体fallback，非Style/measure/hover。无非视觉改法；不改源码、不bump、无after。P1收尾。
