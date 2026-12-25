@@ -2665,7 +2665,9 @@ class MemWiseGUI:
         _ux_rec("btn_stop_pack_ms", _ubt0)
         self._add_tip(self.btn_stop,
             "「停止守护模式」\n"
-            "1. 停止后已学习的数据会自动保存，不会丢失")
+            "1. 停止正在运行的自动内存优化功能\n"
+            "2. 停止后自动保存相应数据，以供持续自优化\n"
+            "⚠ 直接关闭程序后，守护模式也将自动停止")
         _ubt0 = time.perf_counter()
         self.btn_excl = ttk.Button(bf, text=tr("排除"), command=self._edit_exclusion_list)
         _ux_rec("btn_excl_create_ms", _ubt0)
