@@ -3120,7 +3120,7 @@ class MemWiseGUI:
         cbf.pack(fill="x", padx=12, pady=(10,4))
         ca_lbl = ttk.Label(cbf, text=tr("关闭按钮行为："))
         ca_lbl.pack(anchor="w")
-        self._add_tip(ca_lbl, "「点击窗口关闭按钮时的行为」\n1. 选择行为：\n  · 最小化到托盘 — 隐藏到托盘继续守护\n  · 直接退出程序 — 退出并自动保存状态\n  · 每次询问 — 弹窗选择（默认）")
+        self._add_tip(ca_lbl, "「点击关闭按钮时的行为」\n1. 三种响应方式：\n  · 最小化到托盘 — 隐藏到托盘继续守护\n  · 直接退出程序 — 退出并自动保存状态\n  · 每次询问 — 弹窗选择（默认）")
         self._close_var = tk.StringVar(value=CFG.get("close_action","ask"))
         def set_ca(v):
             global CFG
