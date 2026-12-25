@@ -268,7 +268,7 @@ _EN = {
     "界面语言:": "UI language:",
     "界面动效": "UI animations",
     "显示": "Display",
-    "「界面动效」\n1. 打开后：内存条/图表平滑过渡，日志逐字打印\n2. 关闭后：全部立即到位，可降低低配机器的占用\n⚠ 系统开启「减少动画」时会自动关闭": "\"UI animations\"\n1. On: memory-bar/chart transitions and log typing\n2. Off: everything applies instantly to reduce overhead\n⚠ Automatically disabled when Windows animations are off",
+    "「界面动效偏好」\n1. 打开后：内存条与图表平滑过渡，日志逐字打印\n2. 关闭后：全部立即到位，可降低低配机器的占用\n⚠ 系统开启「减少动画」时会自动关闭": "Interface Animation Preferences\n1. On: memory bar and charts transition smoothly, and log text types out character by character\n2. Off: everything applies instantly, reducing overhead on lower-spec machines\n⚠ Automatically turns off when Windows has \"Reduce animations\" enabled",
     "启动时自动开启守护": "Auto-start Guard on launch",
     "开机自启动后最小化到托盘": "Minimize to tray on auto-start",
     "关闭按钮行为：": "Close button action:",

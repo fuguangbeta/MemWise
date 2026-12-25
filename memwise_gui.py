@@ -3034,8 +3034,8 @@ class MemWiseGUI:
         _anim_cb = ttk.Checkbutton(dispf, text=tr("界面动效"), variable=anim_var, command=_toggle_anim)
         _anim_cb.pack(anchor="w")
         self._add_tip(_anim_cb,
-            "「界面动效」\n"
-            "1. 打开后：内存条/图表平滑过渡，日志逐字打印\n"
+            "「界面动效偏好」\n"
+            "1. 打开后：内存条与图表平滑过渡，日志逐字打印\n"
             "2. 关闭后：全部立即到位，可降低低配机器的占用\n"
             "⚠ 系统开启「减少动画」时会自动关闭")
 
