@@ -2621,14 +2621,8 @@ class MemWiseGUI:
         self._add_tip(self.mem_canvas,
             "「当前内存占用」\n"
             "1. 实时显示当前内存占用率\n"
-            "2. 色带越暖，内存占用越高\n"
-            "  · 深绿 → 绿 — 0~35%\n"
-            "  · 绿 → 浅绿 — 35~60%\n"
-            "  · 浅绿 → 黄 — 60~75%\n"
-            "  · 黄 → 橙 — 75~88%\n"
-            "  · 橙 → 红 — 88~100%\n"
-            "⚠ 长期处于高占用系程序当前能力达到边界\n"
-            "       建议优先切换清理模式或处理高占用程序")
+            "⚠ 守护模式下仍长期处于高占用系程序当前能力达到边界\n"
+            "       建议优先切换更深度的清理模式或手动处理高占用程序")
         info = ttk.Frame(f); info.pack(fill="x")
         self.lbl_total = ttk.Label(info, text=tr("总: ") + "-- GB"); self.lbl_total.pack(side="left", padx=(0,12))
         self.lbl_used = ttk.Label(info, text=tr("已用: ") + "-- GB"); self.lbl_used.pack(side="left", padx=(0,12))

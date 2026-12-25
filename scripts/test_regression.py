@@ -5785,8 +5785,8 @@ for _ln73, _t73 in _tips73:
         if not _re73.match(r"^\d+\. ", _s73):
             _nonum73.append((_ln73, _s73[:36]))
 check("tooltip 主条目均为编号行（警告/子项/续行除外）", _nonum73 == [], str(_nonum73[:3]))
-check("内存条色阶描述与实现同阶（连续渐变五段）",
-      all(x in _g72s for x in ("0~35%", "35~60%", "60~75%", "75~88%", "88~100%")))
+check("内存占用工具提示同步用户定稿",
+      all(x in _g72s for x in ("「当前内存占用」", "守护模式下仍长期处于高占用系程序当前能力达到边界", "建议优先切换更深度的清理模式或手动处理高占用程序")))
 check("更新说明聚合沿途各版本且不截断",
       "notes_all" in _g72s and "notes[:360]" not in _g72s
       and "def collect_release_notes" in _src47("core/update.py")
