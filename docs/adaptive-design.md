@@ -426,3 +426,8 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 
 ### 2026-12-25 UX P1-g btn_opt/btn_log异常构造差分（只测，无产品改）
 - 最小Tk每场景10新进程：原序opt97/log146.6；单独opt89.4/log230.7；纯文字两者3.2且全纯文字序列无尖峰。换序：log第一233 then opt第六2.8；opt最后3.6、log最后10.1；第1/约第6个带emoji标签接走慢点→不属按钮身份。configure plain→emoji 仍84.5/212.3ms。归因含emoji文本字形Tk字体fallback，非Style/measure/hover。无非视觉改法；不改源码、不bump、无after。P1收尾。
+
+
+### 2026-12-25 P2主事件循环只读审计（无代码改/无bump/no after）
+- D 773(full410/extreme363)：full ui中位18、>25窗129(31.5%)、max280；extreme中位93、>25 257(70.8%)、max2048。full高窗与full_sweep同秒但sweep每60s全窗都有→只是背景关联不能改清理。
+- 现有refresh_mem n3549 mean2.0 max282.2；UX窗236/776 max>25；与ui同周期相关但含startup/wake/render/tray未拆。tick_mem300隐藏已不采样但仅空检查；poll250/watchdog/typewriter未单独测。无证可安全降→零改、无after；下一步只读拆refresh/tick/poll。docs/ux-audit-p2.md。
