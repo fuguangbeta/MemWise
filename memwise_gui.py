@@ -2645,11 +2645,9 @@ class MemWiseGUI:
         self.btn_opt.pack(side="left", padx=(0,6))
         _ux_rec("btn_opt_pack_ms", _ubt0)
         self._add_tip(self.btn_opt,
-            "「按当前选择的清理模式立即执行一次内存优化」\n"
-            "1. 游戏模式下游戏进程受完全保护，其余进程将由进程决策优化\n"
-            "2. 同时启动守护模式也会按当前的清理模式执行一次即时优化\n"
-            f"⚠ 热键默认{self._hk_display('hotkey')}（可在设置 → 全局热键中更改）\n"
-                      "⚠ 守护运行中检测到游戏时会跳过手动优化以保障流畅；未守护时手动优化仍执行，并按游戏态保护游戏进程")
+            "「手动优化按钮」\n"
+            "1. 立即按当前清理模式优化内存\n"
+            f"⚠ 当前热键：{self._hk_display('hotkey')}")
         _ubt0 = time.perf_counter()
         self.btn_dae = ttk.Button(bf, text=tr("守护"), command=self._on_daemon)
         _ux_rec("btn_dae_create_ms", _ubt0)

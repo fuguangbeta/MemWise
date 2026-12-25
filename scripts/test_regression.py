@@ -585,9 +585,9 @@ set_language("en")
 for reason in ("刚切走", "CPU活跃", "IO活跃", "稳态抑制", "回弹后退", "价值不足", "系统核心进程"):
     check(f"理由覆盖:{reason}", _EN.get(reason) is not None)
 # tooltip 拼接场景（相邻字面量合并后的完整串——精确匹配必失败，走片段全替换）
-_tooltip = ("「按当前选择的清理模式立即执行一次内存优化」\n" "游戏模式下游戏进程受完全保护，其余进程将由进程决策优化")
+_tooltip = ("「手动优化按钮」\n" "1. 立即按当前清理模式优化内存")
 _tr_r = tr(_tooltip)
-check("tooltip拼接翻译", "optimization" in _tr_r and "protected" in _tr_r and "process decisions" in _tr_r, _tr_r[:60])
+check("tooltip拼接翻译", "Optimization" in _tr_r and "cleaning mode" in _tr_r, _tr_r[:80])
 # "维持" 与 agg 标签（高/中/低）分离——粘连防护
 check("维持高分离", tr_msg("维持高") == "staying high", tr_msg("维持高"))
 check("维持中分离", tr_msg("维持中") == "staying medium", tr_msg("维持中"))
