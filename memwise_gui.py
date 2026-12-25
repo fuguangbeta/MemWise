@@ -3085,7 +3085,7 @@ class MemWiseGUI:
         ttk.Checkbutton(sf, text=tr("启动时自动开启守护"), variable=asd_var,
                         command=on_auto_daemon).pack(anchor="w", pady=(2,0))
         self._add_tip(sf.winfo_children()[-1],
-            "「程序启动后立即自动进入守护模式」\n"
+            "「自启动即进入守护模式」\n"
             "1. 无需手动点击守护按钮，程序自启动后即在后台运行\n"
             "2. 配合「开机自启动后最小化到托盘」使用效果更佳")
 

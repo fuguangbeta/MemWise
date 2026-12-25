@@ -664,7 +664,7 @@ _EN = {
     "「以管理员权限开机自启动」": "“Auto-start at boot with admin rights”",
     "2. 以最高权限启动后，全部功能均可完整执行": "2. With the highest privileges, all features can run in full",
     "⚠ 首次启用前，请以管理员身份运行一次本程序": "⚠ Before enabling this option for the first time, run this app once as administrator",
-    "「程序启动后立即自动进入守护模式」": "Enter Guard mode immediately after launch",
+    "「自启动即进入守护模式」": "Enter Guard Mode automatically on startup",
     "1. 无需手动点击守护按钮，程序自启动后即在后台运行": "1. No need to click Guard — it runs in the background as soon as the app opens",
     "「开机自启动后自动最小化到系统托盘」": "Minimize to the system tray on auto-start",
     "1. 勾选后开机自启动时仅在托盘区域显示图标": "1. When enabled, only the tray icon shows on auto-start",
