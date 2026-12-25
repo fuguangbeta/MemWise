@@ -5142,7 +5142,7 @@ check("K7 _upd_log 读 log_to_file 并分流到崩溃通道",
       and '_name = "memwise.log" if _on else "memwise_crash.log"' in _gsrc62)
 
 # ── K8 空闲刷新链降到 5s（省电点）──
-check("K8 内存条/托盘刷新链 5s（原 2s）", "self.root.after(5000, self._refresh_mem)" in _gsrc62
+check("K8 内存条/托盘刷新链 5s（原 2s）", "self.root.after(5000, lambda: self._refresh_mem(_steady=True))" in _gsrc62
       and "after(2000, self._refresh_mem)" not in _gsrc62)
 
 print("\n[63] FW-2.0 TargetController（1s 闭环 / 无 idle / 请求式目标触发 / 冷却与低产退避）")
@@ -7384,6 +7384,19 @@ check("6.0.205 P1-f只读：8按钮create/pack与hover钩子style init/setup/bin
       and '_ux_rec("hover_btn_bind_ms", _ubt0)' in _gs205
       and '_ux_rec("hover_hook_total_ms", _uht0)' in _gs205
       and "st = ttk.Style()" in _gs205)
+
+_gs208=open("memwise_gui.py",encoding="utf-8").read()
+check("6.0.208 P2-b只读：refresh first/steady子段、tick/poll/typewriter计时接线，行为不变",
+      "def _refresh_mem(self, animate=True, _steady=False):" in _gs208
+      and '_uxr = "rmsteady_" if _steady else "rmfirst_"' in _gs208
+      and '_ux_rec(_uxr + "getmem_ms", _uxt0)' in _gs208
+      and '_ux_rec(_uxr + "tray_ms", _uxt1)' in _gs208
+      and '_ux_rec(_uxr + "render_ms", _uxt1)' in _gs208
+      and "lambda: self._refresh_mem(_steady=True)" in _gs208
+      and '_ux_rec("tick_mem_bar_ms", _uxt0)' in _gs208
+      and '_ux_rec("tick_mem_bar_hidden_ms", _uxt0)' in _gs208
+      and '_ux_rec("poll_queue_ms", _uxt0)' in _gs208
+      and '_ux_rec("typewriter_tick_ms", _uxtt)' in _gs208)
 
 cnt = _CHECK_N  # D10-L1.1：按实际执行计数
 print(f"\n{'='*40}")

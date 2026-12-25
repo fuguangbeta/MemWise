@@ -4907,10 +4907,16 @@ class MemWiseGUI:
                 self._start_type_next()
                 return
             try:
-                self.log.after(8, tick)
+                self.log.after(8, _ux_tick)
             except Exception:
                 self._type_busy = False
-        tick()
+        def _ux_tick():
+            _uxtt = time.perf_counter()
+            try:
+                tick()
+            finally:
+                _ux_rec("typewriter_tick_ms", _uxtt)
+        _ux_tick()
 
     def _typewriter(self, start, end, count=0):
         """新日志插入后立刻隐藏，再排队逐字显现（启动期也先隐藏，显示后补打字）。"""
@@ -5529,6 +5535,7 @@ class MemWiseGUI:
         return res["go"]
 
     def _poll_msg_queue(self):
+        _uxt0 = time.perf_counter()
         # P2/D8-L2.2：先续期再处理——原续期在 finally，处理器开模态（wait_window）时泵会停摆数秒。
         try:
             _poll_prev = getattr(self, "_poll_id", None)
@@ -5607,7 +5614,7 @@ class MemWiseGUI:
             import traceback; traceback.print_exc(file=_ERR)
         finally:
             # 续期已在函数入口完成（P2/D8-L2.2）；此处不再排下一次，避免双链。
-            pass
+            _ux_rec("poll_queue_ms", _uxt0)
 
     def _upd_learned(self):
         self.lbl_lr.config(text=tr("已学习: ") + str(len(self.learner.profiles)))
@@ -5862,10 +5869,12 @@ class MemWiseGUI:
 
     def _tick_mem_bar(self):
         """内存条高频链：另取一次状态、只画条/标签（托盘仍由 5s 链驱动）。"""
+        _uxt0 = time.perf_counter()
         try:
             # 隐藏到托盘/最小化/呈现管线期间不采样（2026-11-20）：托盘由 5s 链独立更新
             if not self.root.winfo_viewable() or getattr(self, "_presenting", False):
                 self._mem_bar_id = self.root.after(300, self._tick_mem_bar)
+                _ux_rec("tick_mem_bar_hidden_ms", _uxt0)
                 return
         except Exception:
             pass
@@ -5876,6 +5885,7 @@ class MemWiseGUI:
         except Exception:
             pass
         finally:
+            _ux_rec("tick_mem_bar_ms", _uxt0)
             try:
                 if getattr(self, "_mem_bar_id", None):
                     self.root.after_cancel(self._mem_bar_id)
@@ -5901,10 +5911,13 @@ class MemWiseGUI:
             pass
         self._mem_bar_id = None
 
-    def _refresh_mem(self, animate=True):
+    def _refresh_mem(self, animate=True, _steady=False):
+        _uxr = "rmsteady_" if _steady else "rmfirst_"
         _uxt0 = time.perf_counter()
         try:
             m = winapi.get_memory_status()
+            _ux_rec(_uxr + "getmem_ms", _uxt0)
+            _uxt1 = time.perf_counter()
             if m:
                 pct = m["pct"]
                 self._mem_pct = pct
@@ -5913,7 +5926,11 @@ class MemWiseGUI:
                 if now_ts - getattr(self, '_last_tray_update', 0) >= 5:
                     self._update_tray_status(pct)
                     self._last_tray_update = now_ts
+            _ux_rec(_uxr + "tray_ms", _uxt1)
+            _uxt1 = time.perf_counter()
+            if m:
                 self._render_mem_bar(m, animate=animate)
+            _ux_rec(_uxr + "render_ms", _uxt1)
         except Exception as e:
             import sys; print(f"[MemWise] _refresh_mem 异常: {e}", file=_ERR)
         finally:
@@ -5924,8 +5941,9 @@ class MemWiseGUI:
                     self.root.after_cancel(self._refresh_mem_id)
             except Exception:
                 pass
-            self._refresh_mem_id = self.root.after(5000, self._refresh_mem)
+            self._refresh_mem_id = self.root.after(5000, lambda: self._refresh_mem(_steady=True))
             _ux_rec("refresh_mem_ms", _uxt0)
+            _ux_rec(_uxr + "total_ms", _uxt0)
 
     @staticmethod
     def _sys_ops_count(s):
