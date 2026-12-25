@@ -2675,13 +2675,13 @@ class MemWiseGUI:
         self.btn_excl.pack(side="left", padx=(0,6))
         _ux_rec("btn_excl_pack_ms", _ubt0)
         self._add_tip(self.btn_excl,
-            "「管理不被任何形式清理的进程」\n"
-            "1. 可输入进程名如 chrome.exe，不带.exe后缀会自动补全\n"
-            "2. 可点击进程名后选择删除，回归可被优化的行列\n"
-            "3. 添加后该进程将被完全跳过\n"
-            "⚠ 若不清楚目标程序的程序名，可在进程排行列表中查找\n"
-            "⚠ 排除太多程序会明显降低释放效果\n"
-            "⚠ 硬关键系统进程始终受自动保护；full/extreme 的全局回收除外")
+            "「管理排除名单」\n"
+            "1. 输入进程名如“chrome.exe”，不带”.exe“后缀会自动补全\n"
+            "2. 添加后，该进程将全程免于清理，跳过所有清理操作\n"
+            "3. 点击进程名可选择移除，让该进程回到可优化的行列\n"
+            "⚠ 可在「进程排行」功能列表中找到目标程序的准确名称\n"
+            "⚠ 硬关键系统进程始终享有自动保护，不必手动添加\n"
+            "⚠ 保持精简的排除名单，有助于获得更理想的释放效果")
         _ubt0 = time.perf_counter()
         self.btn_set = ttk.Button(bf, text=tr("设置"), command=self._open_settings)
         _ux_rec("btn_set_create_ms", _ubt0)
