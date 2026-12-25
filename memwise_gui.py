@@ -2649,14 +2649,14 @@ class MemWiseGUI:
         self.btn_dae.pack(side="left", padx=(0,6))
         _ux_rec("btn_dae_pack_ms", _ubt0)
         self._add_tip(self.btn_dae,
-            "「开启内存循环优化」\n"
-            "1. 开启后持续监测内存，按当前清理模式自动回收\n"
+            "「自动内存优化」\n"
+            "1. 开启后按当前清理模式持续优化内存\n"
             "2. 根据内存压力与系统状态调整清理策略\n"
-            "3. 自动检测游戏，也可手动开启游戏模式\n"
-            "4. 内置崩溃监测，程序因意外崩溃后会自动尝试恢复\n"
-            "5. 日志与图表按统计周期输出（默认 60 秒，可在设置中调整）\n"
-            "⚠ 缓存类清理需要管理员权限，否则无法生效\n"
-            "⚠ full 忙时强压缩会清理前台工作集；需要流畅请用 deep/normal")
+            "3. 配套游戏模式，添加后防止游玩卡顿\n"
+            "4. 内置崩溃监测，意外崩溃后会自动尝试恢复\n"
+            "5. 日志与图表按统计周期输出数据以供参考\n"
+            "⚠ 部分优化能力需要在管理员权限下运行，否则无法生效\n"
+            "⚠ 清理模式会影响最终的优化能力，同时也须接受其产生的副作用")
         _ubt0 = time.perf_counter()
         self.btn_stop = ttk.Button(bf, text=tr("停止"), command=self._stop_daemon, state="disabled")
         _ux_rec("btn_stop_create_ms", _ubt0)
