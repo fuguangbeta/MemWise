@@ -1,36 +1,45 @@
-# MemWise UX 审计总收尾（P0 → P5，本地候选6.0.208）
+# MemWise UX 审计最终收尾（P0 → P1-h，本地候选6.0.210）
 
-> 2026-12-25 · 不发布、未push。结论：**P1–P4无可验收后性能收益，所有实测主要成本均是固有/受保护或收益不足；无产品行为改动**。最终仍6.0.208，回归1268，version_audit OK，CHANGELOG208。
+> 2026-12-25 · 未发布未push。本轮只读watchdog→init_done清点，无安全单点→不改；最终仍6.0.210。回归1268/vstrict/CHANGELOG210。
 
-## 1. 逐阶段结果
-|阶段|关键实测|结局|
-|---|---|---|
-| P1-a 基线 | 启动n10：ui_built med727.5ms、present_done1245ms(p952039)、startup present_prepare156.5/180；wake_to_done470.35；queue_wait mean69.9/max102.3 | 只测基线；更正wake口径 |
-| P1-b H1 | after(0)托盘唤醒6.0.196触发WER BEX64崩溃；无有效after；回退6.0.197 | 失败回退，不宣称收益 |
-| P1-c | present_prepare207.5：root.update首帧127.8=61.6%最大；deiconify idle27.7等 | 首帧不可动，未改 |
-| P1-d | 未归lap=pp_delay_start mean21；deiconify必需idle；flags withdraw候选无改善回退 | 无收益 |
-| P1-e | ui_built前build_ui518中位；buttons405.7/61.6%、logchart179.1/27.2%；tip_add≈0 | 最大来自ttk按钮 |
-| P1-f/g | btn_log222/btn_opt145只跟文本emoji字形/位置；GC候选无改善回退；纯文字无尖峰 | Tk字体回退固有不可动 |
-| P2 | 稳态GUI周期0.19%单核；tick71+poll14+typewriter9+refresh20 ms/分 | 改不了也不值得，没改 |
-| P3 | 隔离n10：settings47.87、语言重建68.15、hover Style.configure0.00155、Tooltip _show4.53ms | 最大语言重建受保护，无安全改 |
-| P4 | 可见/full idle线程：Tk0.845+engine0.768+memory0.154+emergency0.077+reclaim0.077≈1.921%单核（84%前两线程） | 降即改节奏/线程/清理→不动 |
-| P5 | 源码/测试静态一致性：未确认低风险缺陷 | 零改 |
+## 最终可验收收益：6.0.210字体度量缓存
+| 指标 | 6.0.209无缓存n10 med/p95/max | 6.0.210命中缓存n10 med/p95/max | 变化 |
+|---|---:|---:|---:|
+| build_ui |441/548/548 |**14/87/87** |−427ms(−96.8%) |
+| ui_built |689/932/932 |**247.5/610/610** |−441.5ms(−64.1%) |
+| present_done |1206/1472/1472 |**792/1189/1189** |**−414ms(−34.3%)** |
+- 空缓存首启n1：build_ui501/ui_built753/present_done1296（照旧慢，写缓存）；不能当失败或常态。
+- 命中后build_ui原始10次[87,13,13,14,14,14,22,13,16,14]，一离群87拉高p95。
+- 6.0.209去按钮emoji（用户授权）同6.0.208 n10：build_ui467→441(−26)、ui_built723→689(−34)、present_done1246→1206(−40)；逐按钮opt145→2.4/log222.4→4.7。6.0.210缓存把_LOG_ICON_PROBE首次font.measure回退回退约363ms从再次启动移除。
+- 6.208→6.210总−454ms，其中缓存步−414ms；**唯一主要验收收益按缓存步记**，不重复相加。
 
-## 2. 不可动成本清单
-1. 启动首帧`root.update()`强制真实paint：128–134ms，均值约62%present_prepare；18.9不变量+回归保护，不许替换update_idlets。
-2. deiconify必需`update_idletasks`及布局：约28ms级；Canvas真实宽度/首帧所需。
-3. emoji/中文混排文本首次Tk字体fallback：单按钮150–370ms级，随文本/位置走；去emoji/换字体即改视觉，预载只搬成本。
-4. engine daemon+3 worker：idle1.92%单核中约44%主线程、40%dae、16%workers；降低需改心跳/清理节奏/线程模型，红线禁止。
-5. 用户触发语言整树重建、settings同步构建：68/48ms，按功能必须完整执行，缓存/延迟会改行为或时点。
+## 6.0.210命中缓存启动段n10（ms，中位/p95/max）
+imports→init102/366/366；init→runtime46/48/48；runtime→tk62/77/77；tk→state21.5/29/29；learner→efis1/2/2；efis→sniffer0.5/1/1；sniffer→engine1/2/2；build_ui14/87/87；ui_built→tray6/12/12；tray→watchdog5.5/6/6；watchdog→init_done60/68/68；run→hosts57.5/72/72；present_begin→start173/217/217；start→done235/249/249。imports块中位66.9。
 
-## 3. 未采项（absent，不补）
-- 真正托盘withdraw隐藏、extreme模式idle、20s–5min footprint趋势/泄漏；各分组完整idle基线仅visible/full一个。
-- P3附加右键菜单/排行10s/模式切换/滚轮拖动、hover整个tween、bu_logchart二层。均为absent，不伪装为已量。
+## watchdog→init_done60ms本轮归因
+- 仅读清点源码约1791–1837：after排程(5000/2500/600000)、winapi.is_elevated→enable_reduct_privileges（安全权限）、CFG.auto_start_admin旧自启清理、CFG.update_check可选检查、_poll_msg_queue一次（启动日志/引擎事件）、WM_DELETE_WINDOW绑定、CFG.auto_start_daemon可选排程，随后_ux_mark(init_done)。
+- 全是安全/功能/协议必需或条件不触发项，无重复空转/可缓存/可删的一处。**本段未另加毫秒拆分探针**，不声称精确分摊；只读源码无安全候选→不改。
+- imports102（engine/config30.95+stdlib29）不能lazy；run→hosts57.5建12窗口既定布局；present173/235是已裁定首帧/必需idle/动画。
 
-## 4. 最终现场
-- 6.0.208；exe10,509,995B sha1B6C788E72C50805D30935522733B63ACA0908E409E5FEC8EEECB1847AB048E9；HEAD d52a237(docs P4) +本轮收尾docs。
-- 回归1268全绿，version_audit OK，CHANGELOG208，线上v5.10.154。无push/tag/Release，无清理参数/安全门/裁决/动画/首帧/线程改动。
+## UX轮总账（P1–P6）
+- P1：基线/口径更正；H1 after(0) BEX64崩溃回退；present子段表明root.update首帧/deiconify必需idle不可动；build_ui归因到按钮与emoji；GC候选无改善回退。
+- P2：稳态GUI周期0.19%单核；tick/poll/typewriter/refresh实测，无可安全降收益；目视full idle约1.92%=Tk0.845+daemon0.768+workers0.31，降即改节奏/线程/清理→不可动。
+- P3：隔离n10 settings47.87、语言重建68.15、hover Style.configure微秒、Tooltip show4.53ms；最大受保护，不改。P4只读线程归因；P5静态无确认缺陷。
+- **净交付只有6.0.209按钮纯文字和6.0.210字体度量缓存；后者使再次启动present_done中位−414ms。其他全为归因/不可动/失败回退，无别的验收后收益。**
 
+## 不可动成本清单
+- root.update首帧128–134ms、deiconify必需idle、动画时值流程。
+- 槽宽/字体布局不改（缓存实测20@100%DPI，本机约200%DPI为29）；emoji回退已由缓存规避。
+- engine daemon+workers idle约1.92%单核，其中Tk0.845、daemon0.768、三worker0.31；改需动心跳/清理/线程模型，禁止。
+- 用户触发语言整树重建68ms、settings同步构建约48ms；必须完整。
+- 未归因idle约1.6%属未采/未证，不当可改收益。
 
-## 追加（6.0.209，用户授权唯一视觉改动）
-- 已按用户裁决去掉主界面8个按钮文字emoji并同步i18n/2条测试。同条件n10：build_ui中位467→441ms(-26/-5.6%)，ui_built723→689(-34/-4.7%)，present_done1246→1206(-40/-3.2%)；**未掉200–370ms**。emoji回退只解释部分成本；其余固有成本不变。详见docs/ux-audit-p6-emoji.md。
+## 未采项（absent，不补）
+- 真tray withdraw idle、extreme idle、20s–5min footprint趋势、完整四组idle基线；右键菜单/排行10s/模式切换/滚轮拖动/完整hover tween/bu_logchart完整二层。
+P4只visible/full与OS最小化近似（非tray）。不伪装已测。
+
+## 此后若再动UX必须
+1. **用户明确批准**；2. **同条件n≥10 before/after**（同exe/环境/缓存状态；空缓存首启与命中分开、报p95/max、不藏离群、先预注册）；3. **不动红线**：首帧root.update、deiconify必需idle、动画/流程/布局/功能、清理参数/安全门/裁决、不新增线程；4. 无改善/有风险立即正向回退并记录；不push/tag/Release；同步六处记录并过回归+strict审计。
+
+## 状态
+- 6.0.210；HEAD e344f13 docs P1-h +本轮final docs；exe10,513,718B sha3B98B01F…D492780D81F；回归1268/vstrict；CHANGELOG210。本轮无代码改/no bump/no after。

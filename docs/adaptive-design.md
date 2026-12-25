@@ -484,3 +484,8 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 
 ### 2026-12-25 P1-h缓存命中后启动n10（只读）
 - 6.210有缓存：build_ui med14 p9587；imports→init102(engine+config30.95,stdlib29)；runtime46;tk62;state21.5;ui→tray6;tray→watchdog5.5;watchdog→initdone60;hosts57.5;presentbegin→start173;start→done235。空缓存首启另501/753/1296。无可证安全单点→无改/noafter。
+
+
+### 2026-12-25 UX轮最终收尾（6.210）
+- watchdog→init_done60只读清点：安全权限/自启清理/可选更新/poll_msg_queue/协议/可选守护排程皆必需，无安全单点→不改。docs/ux-audit-p1h.md。
+- 最终 docs/ux-audit-final.md：唯一主要验收收益6.210缓存步 present_done1206→792中位−414ms；6.209去emoji为−40ms（build_ui−26/ui−34），总6.208→210 −454ms不重复加。不可动：首帧/deiconify/动画/线程idle/语言设置重建；未采tray/extreme idle/5min/菜单排行等absent。此后UX须用户批准+n10同条件+不动红线。无代码改。
