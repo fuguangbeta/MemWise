@@ -3192,48 +3192,27 @@ class MemWiseGUI:
         cb_ews = ttk.Checkbutton(ops_frame, text=tr("释放内存工作集"), variable=ws_var,
                                   command=lambda: toggle_op("ws", ws_var))
         cb_ews.pack(anchor="w")
-        self._add_tip(cb_ews, "「释放内存工作集」\n"
-                      "1. normal：清理后台进程闲置页；不做全局回收\n"
-                      "2. deep：清理后台进程闲置页；按勾选可增清系统壳层（保护前台）；不做全局回收\n"
-                      "3. full/extreme：目标事务按 全局工作集→脏页写回→待机缓存 成对执行（全局/壳层需工作集与脏页写回同时勾选；extreme 强制全开）\n"
-                      "⚠ 忙时强压缩可能清理前台工作集，首次访问短暂变慢\n"
-                      "⚠ 系统会自动按需调回，程序可正常继续使用")
+        self._add_tip(cb_ews, "「释放内存工作集」\n1. 勾选后，清理后台进程的闲置内存页\n2. 目标事务按全局工作集→脏页写回→待机缓存成对执行\n3. 系统会按需调回内存，程序可正常继续使用\n⚠ 忙时压缩可能涉及前台工作集，首次访问时加载可能稍慢\n⚠ 全局与壳层回收需同时勾选「释放内存工作集」与「脏页写回」")
         cb_sb = ttk.Checkbutton(ops_frame, text=tr("待机缓存清理"), variable=sb_var,
                                 command=lambda: toggle_op("standby", sb_var))
         cb_sb.pack(anchor="w")
-        self._add_tip(cb_sb, "「清空系统已缓存但暂未使用的内存页」\n"
-                      "1. 是优化操作释放量的主要来源之一\n"
-                      "⚠ 需要管理员权限，否则无法正常生效\n"
-                      "⚠ 清理后首次打开大文件可能短暂变慢")
+        self._add_tip(cb_sb, "「待机缓存清理」\n1. 勾选后，清空系统已缓存但暂未使用的内存页\n    这也是释放量的主要来源之一\n⚠ 需要以管理员权限运行\n⚠ 清理后首次打开大文件可能稍慢")
         cb_mp = ttk.Checkbutton(ops_frame, text=tr("脏页写回"), variable=mp_var,
                                 command=lambda: toggle_op("modified", mp_var))
         cb_mp.pack(anchor="w")
-        self._add_tip(cb_mp, "「将已修改但未保存的缓存页写回磁盘后释放」\n"
-                      "1. 写回后页面变为干净页，系统可回收重用\n"
-                      "2. 参与配对事务：full/extreme 目标事务按 全局工作集→脏页写回→待机缓存 成对执行；normal/deep 由内存 lane 执行\n"
-                      "⚠ full 未勾选脏页写回时全局工作集回收也不会执行（避免只制造脏页不写回）；extreme 强制全开\n"
-                      "⚠ 少量磁盘写入，但对固态硬盘几乎无影响")
+        self._add_tip(cb_mp, "「脏页写回」\n1. 勾选后，将已修改但未保存的缓存页写回磁盘后释放\n2. 写回后页面转为干净页，系统可回收重用\n    并与工作集、待机缓存按全局工作集→脏页写回→待机缓存成对执行\n⚠ 想让全局工作集回收生效，需要同时勾选「脏页写回」\n⚠ 这项操作会带来少量磁盘写入，对固态硬盘的影响很小")
         cb_fc = ttk.Checkbutton(ops_frame, text=tr("系统文件缓存"), variable=fc_var,
                                 command=lambda: toggle_op("filecache", fc_var))
         cb_fc.pack(anchor="w")
-        self._add_tip(cb_fc, "「清空系统文件读取缓存」\n"
-                      "1. 在独立 IO 辅助 lane 中执行；不计入释放量，游戏模式下跳过\n"
-                      "⚠ 会降低文件操作速度直到缓存重建\n"
-                      "⚠ 文件缓存重建期间磁盘性能下降")
+        self._add_tip(cb_fc, "「系统文件缓存」\n1. 勾选后，清空系统文件读取缓存\n⚠ 操作由独立 IO 辅助 lane 执行，游戏模式会自动跳过，释放量单独计量\n⚠ 文件缓存重建期间，文件操作与磁盘性能可能短暂回落\n      缓存重建完成后，读写速度会逐步回升")
         cb_vc = ttk.Checkbutton(ops_frame, text=tr("卷缓存刷新"), variable=vl_var,
                                 command=lambda: toggle_op("volume", vl_var))
         cb_vc.pack(anchor="w")
-        self._add_tip(cb_vc, "「刷新各磁盘分区的写入缓存」\n"
-                      "1. 在独立 IO 辅助 lane 中执行；不计入释放量，游戏模式下跳过\n"
-                      "2. 刷新后相应内存可被系统回收重用\n"
-                      "⚠ 需要管理员权限，否则无法正常生效\n"
-                      "⚠ 每次刷新所有分区会短暂耗时但不丢失数据")
+        self._add_tip(cb_vc, "「卷缓存刷新」\n1. 勾选后，刷新各磁盘分区的写入缓存\n2. 刷新后，相应内存可被系统回收重用\n⚠ 需要以管理员权限运行\n⚠ 操作由独立 IO 辅助 lane 执行，游戏模式会自动跳过，释放量单独计量\n⚠ 每次刷新全部磁盘分区会短暂耗时，但数据完整保留")
         cb_rg = ttk.Checkbutton(ops_frame, text=tr("注册表缓存清理"), variable=rg_var,
                                 command=lambda: toggle_op("registry", rg_var))
         cb_rg.pack(anchor="w")
-        self._add_tip(cb_rg, "「清空系统注册表的读写缓存」\n"
-                      "1. 勾选后在每次窗口基础阶段执行（extreme 强制）\n"
-                      "⚠ 无磁盘读写操作，不中断正在运行的程序")
+        self._add_tip(cb_rg, "「注册表缓存清理」\n1. 勾选后，清空系统注册表的读写缓存\n2. 只涉及内存缓存，正在运行的程序不受影响")
         cb_cb = ttk.Checkbutton(ops_frame, text=tr("内存页合并"), variable=cb_var,
                                 command=toggle_combine)
         cb_cb.pack(anchor="w")

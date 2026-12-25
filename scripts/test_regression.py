@@ -1351,9 +1351,9 @@ check("report_event 双语包裹", "tr_msg(f\"GUI 优化: " in _gui26_src
       and _mw26_src.count("winapi.report_event(\"MemWise\", tr_msg(") == 3)
 # tr_msg 去尾 \n 变体（与 tr 对称）：无尾换行目标串命中带尾 \n 键
 set_language("en")
-_t25en = tr_msg("「清空系统文件读取缓存」\n1. 在独立 IO 辅助 lane 中执行；不计入释放量，游戏模式下跳过\n⚠ 会降低文件操作速度直到缓存重建\n⚠ 文件缓存重建期间磁盘性能下降")
+_t25en = tr_msg("「系统文件缓存」\n1. 勾选后，清空系统文件读取缓存\n⚠ 操作由独立 IO 辅助 lane 执行，游戏模式会自动跳过，释放量单独计量\n⚠ 文件缓存重建期间，文件操作与磁盘性能可能短暂回落\n      缓存重建完成后，读写速度会逐步回升")
 check("tr_msg 尾\\n 变体对称", "谨慎" not in _t25en and "rebuilds" in _t25en
-      and "Clear the system file read cache" in _t25en and "auxiliary lane" in _t25en, _t25en[-80:])
+      and "System file cache" in _t25en and "auxiliary lane" in _t25en, _t25en[-80:])
 set_language("zh_CN")
 
 print("\n[30] 图表标度与效率阈值适配（2026-09-06 用户定稿）")
