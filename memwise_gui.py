@@ -2778,14 +2778,13 @@ class MemWiseGUI:
         _ux_rec("btn_game_pack_ms", _ubt0)
         self._add_tip(self.btn_game,
             "「游戏模式开关」\n"
-            "1. 游戏进程受完全保护，不被触碰\n"
-            "2. 非游戏进程被持续清理，为游戏腾出内存\n"
-            "3. 跳过全系统缓存清理，避免拖慢磁盘\n"
-            f"4. 热键默认{self._hk_display('game_hotkey')}（可在设置 → 全局热键中更改）\n"
-            "⚠ Extreme 模式下游戏模式不可用，且不会自动启用\n"
-            "⚠ 程序默认不识别任何游戏——需先在设置 → 游戏模式中添加进程名\n"
-            "⚠ 按程序名自动识别运行中的实例，同名程序的所有实例都会被保护\n"
-            "⚠ 若不清楚目标程序的程序名，可在进程排行列表中查找")
+            "1. 开启或关闭游戏模式\n"
+            "2. 游戏进程享有完整保护，全程远离清理\n"
+            "3. 其他进程惯常优化，为游戏体验腾出空间\n"
+            "⚠ 游戏期间会保留系统缓存，让磁盘响应保持顺畅\n"
+            "⚠ 首先在「设置」→「游戏模式」中添加进程名\n"
+            "     可在「进程排行」功能列表中找到目标程序的准确名称\n"
+            f"⚠ 当前热键：{self._hk_display('game_hotkey')}")
         _ubt0 = time.perf_counter()
         self.btn_rank = ttk.Button(mf, text=tr("进程排行"), command=self._show_process_rank)
         _ux_rec("btn_rank_create_ms", _ubt0)
