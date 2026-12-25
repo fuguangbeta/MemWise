@@ -148,10 +148,30 @@ def run_global(cleaner, result):
     pre = _status_avail()
     t0 = time.perf_counter()
     ok = False
-    try:
-        ok = bool(winapi.empty_all_working_sets())
-    except Exception:
-        ok = False
+    # 2026-12-25 用户报告修复：全系统MemoryEmptyWorkingSets无法排除用户名单；
+    # 名单非空时逐进程EWS并硬跳过never（不调用全局原语）；空名单仍走原快速路径。
+    _never = {str(x).lower() for x in (cleaner.judger.cfg.get("never", []) or []) if x}
+    if _never:
+        try:
+            _selfp = set(getattr(cleaner.judger, "_self_pids", set()) or set()) | {os.getpid()}
+            _gamep = set(getattr(cleaner.judger, "_game_pid_set", set()) or set()) if cleaner.game_mode else set()
+            for _pid, _nm, _ppid in winapi.enum_processes():
+                if _pid in (0, 4) or _pid in _selfp or _pid in _gamep:
+                    continue
+                if str(_nm or "").lower() in _never:
+                    continue
+                try:
+                    if winapi.empty_ws(_pid):
+                        ok = True
+                except Exception:
+                    continue
+        except Exception:
+            ok = False
+    else:
+        try:
+            ok = bool(winapi.empty_all_working_sets())
+        except Exception:
+            ok = False
     el = time.perf_counter() - t0
     post = _status_avail()
     freed = max(0, post - pre) if (pre is not None and post is not None) else 0  # D4-L4.1
