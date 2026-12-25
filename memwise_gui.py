@@ -13,7 +13,7 @@ def _uxim(_name):
         _UX_IMPORT_SEQ.append((_name, (time.perf_counter() - _UX_MODULE_T0) * 1000.0))
     except Exception:
         pass
-import math, os, random, re, sys, shutil, subprocess, threading, tempfile, tkinter as tk, queue, unicodedata
+import math, os, random, re, sys, shutil, subprocess, threading, tempfile, tkinter as tk, queue, unicodedata, json
 _uxim("stdlib_tk")
 from collections import deque
 from tkinter import ttk, font as tkfont
@@ -152,6 +152,13 @@ _LOG_ICON_GAP = 4            # 图标与文字之间的最小间隙（图标位�
 _LOG_ICON_PROBE = "→⚠⇒🎮↑↓✓⚡🔄🟢↻🔴❌✗🟠🟡📋⛨⚙☰📜📊🧠📈🚀🔥🕳🔍✅"
 # ↑ 项目内实际用到的图标全集（2026-09-11 扫描源码得出）：图标位宽按其中最宽者定位。
 _LOG_TAG = "logwrap"         # 换行悬挂缩进标签：续行也对齐到文字列
+
+def _log_probe_sig():
+    """6.0.210：不依赖hashlib（打包排除）的稳定FNV1a-32探针串指纹。"""
+    _h = 2166136261
+    for _b in _LOG_ICON_PROBE.encode("utf-8"):
+        _h = ((_h ^ _b) * 16777619) & 0xFFFFFFFF
+    return "fnv1a32:%08x" % _h
 # 图标位策略（2026-11-20 用户定稿）：**所有行首图标一律用默认「圈+M」自绘图**，不保留任何字形
 # （✓✗✅❌↑↓ 也剥离后换默认图标）。_LOG_ICON_KEEP 仅用于识别并剥离行首字形，不再参与渲染。
 _LOG_ICON_KEEP = frozenset("✓✗✅❌↑↓")
@@ -174,10 +181,44 @@ def _log_is_icon(ch):
 
 
 def _log_slot_px(text_widget):
-    """图标位宽（像素）= max(下限, 最宽图标 + 最小间隙)；按面板实际字体实测，随字体/DPI 自适应"""
+    """图标位宽（像素）= max(下限, 最宽图标 + 最小间隙)；按面板实际字体实测，随字体/DPI 自适应。
+    6.0.210：生产构建首次测全emoji串会付字体回退；按字体/DPI/探针哈希把slot缓存到数据目录，后续启动免测。"""
     try:
         f = tkfont.Font(font=text_widget.cget("font"))
-        return int(max(_LOG_SLOT_PX, max(f.measure(c) for c in _LOG_ICON_PROBE) + _LOG_ICON_GAP))
+        _cachep = getattr(text_widget, "_fontmetrics_cache_path", None)
+        _key = None
+        if _cachep:
+            try:
+                _a = f.actual()
+                _key = json.dumps({"schema": 1,
+                    "font": {k: _a.get(k) for k in ("family", "size", "weight", "slant", "underline", "overstrike")},
+                    "dpi": round(float(text_widget.winfo_fpixels("1i")), 3),
+                    "scaling": round(float(text_widget.tk.call("tk", "scaling")), 5),
+                    "probe_hash": _log_probe_sig(),
+                    "probe_len": len(_LOG_ICON_PROBE)}, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+                with open(_cachep, "r", encoding="utf-8") as _cf:
+                    _c = json.load(_cf)
+                if isinstance(_c, dict) and _c.get("key") == _key:
+                    _mw, _sl = _c.get("maxw"), _c.get("slot")
+                    if (type(_mw) is int and type(_sl) is int and 1 <= _mw <= 256
+                            and _LOG_SLOT_PX <= _sl <= 512
+                            and _sl == int(max(_LOG_SLOT_PX, _mw + _LOG_ICON_GAP))):
+                        return _sl
+            except Exception:
+                pass
+        _maxw = max(f.measure(c) for c in _LOG_ICON_PROBE)
+        _slot = int(max(_LOG_SLOT_PX, _maxw + _LOG_ICON_GAP))
+        if _cachep and _key is not None:
+            try:
+                _tmp = "%s.%d.tmp" % (_cachep, os.getpid())
+                with open(_tmp, "w", encoding="utf-8") as _cf:
+                    json.dump({"version": 1, "key": _key, "maxw": int(_maxw), "slot": int(_slot)}, _cf,
+                              ensure_ascii=True, separators=(",", ":"))
+                os.replace(_tmp, _cachep)
+            except Exception:
+                try: os.remove(_tmp)
+                except Exception: pass
+        return _slot
     except Exception:
         return _LOG_SLOT_PX
 
@@ -2823,6 +2864,10 @@ class MemWiseGUI:
 
         # 上半：文本日志
         self.log = tk.Text(lf, height=8, font=("Consolas",9), state="disabled", bg="#f5f5f5")
+        try:
+            self.log._fontmetrics_cache_path = os.path.join(os.path.dirname(state_file()), "memwise_fontmetrics_cache.json")
+        except Exception:
+            pass
         _setup_log_widget(self.log)  # 图标位对齐 + 默认图标：固定像素图标位/制表位 + 续行悬挂缩进（F52）
         # 图标推进宽预热（窗口映射后实测一次；未测到前插入路径用制表符/默认图标兜底，不会错列）
         # ⚠ 必须经 self.root.after（MemWiseGUI 是 Tk 包装类，自身没有 after/after_idle —— 2026-09-11 启动即崩）
