@@ -454,3 +454,8 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 
 ### 2026-12-25 P4 idle CPU线程归因（6.0.208只读，无改）
 - visible/full20s线程CPU合计1.921%单核：Tk主线程TID25480 0.845(44%)、Thread-4(_dae_supervised)0.768(40%)、memwise-memory0.154(8%)、emergency0.077(4%)、reclaim0.077(4%)，其余0。前两条84%。OS最小化后2.0%总未降（非tray）；真正tray/extreme未采。20sWS15.49→15.71MB,private37.31不变,handles389→391,threads29。最大两线程降即改节奏/清理/线程→不可动；无改noafter。
+
+
+### 2026-12-25 P5细节审计/P6总收尾（无代码改）
+- P5静态核对DPI/i18n/主题/键盘/几何/动画/单位，无经证实的低风险缺陷→不改。docs/ux-audit-p5.md。
+- P6 docs/ux-audit-final.md 汇总P0→P5：无验收后性能收益；不可动成本：首帧root.update128–134ms、deiconify必需idle、emoji字体fallback、engine/worker idle约1.92%单核(84%Tk+daemon)。未采：true tray/extreme/5min、菜单排行等。6.0.208/回归1268/vstrict/CHANGELOG208。
