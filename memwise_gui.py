@@ -2823,11 +2823,13 @@ class MemWiseGUI:
             "    让系统优先回收其闲置页面")
         self.lbl_fr = ttk.Label(sf, text=tr("释放: ") + "0 MB"); self.lbl_fr.pack(side="left", padx=(0,14))
         self._add_tip(self.lbl_fr,
-            "「本次启动后程序累计的内存释放总量」\n"
+            "「本次运行累计释放量」\n"
             "1. 包括：\n"
             "  · 进程闲置内存回收\n"
             "  · 系统缓存清理等\n"
-            "⚠ 释放后可用内存会立即上涨，是为系统重新分配给活跃程序")
+            "⚠ 优化后内存占用可能立即上涨\n"
+            "      系系统重新分配给活跃程序\n"
+            "      程序仍将持续优化其内存占用")
         self.lbl_lr = ttk.Label(sf, text=tr("已学习: ") + "0"); self.lbl_lr.pack(side="right")
         self._add_tip(self.lbl_lr,
             "「已学习的进程数量」\n"
