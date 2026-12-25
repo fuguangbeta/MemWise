@@ -685,6 +685,9 @@ _EN = {
     "2. 可设置 0-50%，默认 0 表示关闭": "2. Range 0–50%; 0 (the default) disables it",
     "⚠ 作为使用率阈值调高时的保险，一般保持关闭": "⚠ A safety net when the usage threshold is set high; leave it off normally",
     "可用内存兜底: ": "Available-memory floor: ",
+    "「内存页合并」": "Memory Page Combining",
+    "1. 勾选后，由独立 Combine 辅助 lane 尝试合并内容相同的内存页": "1. When checked, a dedicated Combine helper lane attempts to merge memory pages with identical content",
+    "⚠ 需要以管理员权限运行，执行期间可能短暂占用 CPU": "⚠ Requires administrator rights to run and may briefly use CPU during execution",
     "「每个进程反复清理的轮数」": "Cleanup passes per process",
     "1. 可设置为 2~6 轮，默认 4 轮": "1. 2–6 passes, 4 by default",
     "2. 越高持续释放能力越高，但耗时更长": "2. Higher keeps releasing longer but takes more time",
@@ -928,8 +931,6 @@ _EN = {
     "极限模式会强制全部清理操作（含页面合并）、忽略勾选，每次目标事务成对执行全局工作集→脏页写回→待机缓存（完成后冷却 3 秒），以换取更低的已用内存。": "Extreme mode forces all cleanup operations (including page combining) and ignores checkboxes; each target transaction runs global working sets → dirty-page flush → standby cache as a pair (3 s cooldown after completion) for a lower used-memory figure.",
     "参数缺少值: --mode": "Missing value for option: --mode",
     "「释放内存工作集」": "Release memory working sets",
-    "1. full 按开关执行、extreme 强制；由独立 Combine 辅助 lane 运行，不计入释放量": "1. Runs when enabled in full and is forced in extreme; executed in the separate Combine auxiliary lane and not counted as freed memory",
-    "3. 有节流与空转保护：间隔未到、或上轮几乎无合并且内存宽裕时跳过": "3. Throttled with no-gain protection: skipped before the interval elapses, or when the last round combined almost nothing and memory is plentiful",
     "「统计与图表周期」": "Stats and chart cycle",
     "1. 默认 60 秒；每周期输出一次运行日志与图表": "1. 60 s by default; emits one run-log entry and chart point per cycle",
     "2. 持续回收不受周期长度影响": "2. Continuous reclaim is unaffected by the cycle length",
@@ -956,9 +957,7 @@ _EN = {
     "2. 只涉及内存缓存，正在运行的程序不受影响": "2. This touches memory caches only; running programs are unaffected",
     "⚠ 需要以管理员权限运行": "⚠ Requires administrator rights to run",
     "⚠ 操作由独立 IO 辅助 lane 执行，游戏模式会自动跳过，释放量单独计量": "⚠ Runs in a dedicated IO auxiliary lane; skipped automatically in Game Mode; counted separately from the freed total",
-    "「合并系统中内容相同的内存页」": "Combine identical memory pages",
     "2. 可减少重复物理页占用，释放量由系统内容决定": "2. Reduces duplicate physical pages; release depends on system content",
-    "⚠ 需要管理员权限，执行期间可能短暂占用 CPU": "⚠ Requires admin rights; may briefly use CPU while running",
     "3. 可设置为 10-3600 秒，默认 60 秒": "3. From 10 to 3600 seconds; 60 by default",
 
     # ── 2026-12-18：FW-2.0 图表 pending / 未闭合 / 游戏窗与摘要待定 ──

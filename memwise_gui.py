@@ -3219,11 +3219,10 @@ class MemWiseGUI:
         self._op_cbs = {"ws": cb_ews, "standby": cb_sb, "modified": cb_mp,
                         "filecache": cb_fc, "volume": cb_vc, "registry": cb_rg,
                         "combine": cb_cb}
-        self._add_tip(cb_cb, "「合并系统中内容相同的内存页」\n"
-                      "1. full 按开关执行、extreme 强制；由独立 Combine 辅助 lane 运行，不计入释放量\n"
+        self._add_tip(cb_cb, "「内存页合并」\n"
+                      "1. 勾选后，由独立 Combine 辅助 lane 尝试合并内容相同的内存页\n"
                       "2. 可减少重复物理页占用，释放量由系统内容决定\n"
-                      "3. 有节流与空转保护：间隔未到、或上轮几乎无合并且内存宽裕时跳过\n"
-                      "⚠ 需要管理员权限，执行期间可能短暂占用 CPU")
+                      "⚠ 需要以管理员权限运行，执行期间可能短暂占用 CPU")
         # 模式说明复用同一条注释：extreme 替换文案，其他模式恢复原句（不再新增淡色 hint）。
         # ─── 清理深度（2026-08-16 归类整理：清理强度归"清理"栏，原在触发与日志栏）───
         passes_val = tk.IntVar(value=CFG.get("clean_passes", 4))
