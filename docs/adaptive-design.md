@@ -475,3 +475,8 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 
 ### 2026-12-25 P6-emoji-d font.measure验证
 - 同Consolas9 n10新进程全串measure中位363.2ms max456.2，首个⚠112、🎮203ms级两段回退；maxw16→slot20。ASCII w00+6在100%DIP匹配20，但150/200%少1/3px不能用于高DPI。提案仅文档：按字体签名/DPI磁盘缓存slot值，首次仍付，后续省约360ms；本轮不改。
+
+
+### 2026-12-25 6.0.210字体度量磁盘缓存（已批准）
+- _log_slot_px按key(fontfamily/size/weight/slant/underline/overstrike,dpi,scaling,probe FNVhash+len)读data/memwise_fontmetrics_cache.json；校验maxw/slot完整性后返回，miss/坏→measure原串并原子写。实际200%DPI maxw25→slot29=原公式；未改视觉。
+- 空缓存首启build_ui501/ui753/done1296ms仍慢(写缓存)；有缓存n10 median build_ui14(441→−427/−96.8%) ui_built247.5(−441.5) present_done792(−414)。回归1268/vstrict；exe10513718B3B98B01F…D780D81F。
