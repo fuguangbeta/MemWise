@@ -2807,15 +2807,15 @@ class MemWiseGUI:
         sf.pack(fill="x", padx=12, pady=4)
         self.lbl_sb = ttk.Label(sf, text=tr("系统杂项: ") + "0"); self.lbl_sb.pack(side="left", padx=(0,14))
         self._add_tip(self.lbl_sb,
-            "「系统级清理操作的总次数」\n"
-            "1. 包括：\n"
+            "「系统清理操作统计」\n"
+            "1. 统计范围包括：\n"
             "  · 待机缓存清空\n"
             "  · 脏页写回\n"
             "  · 文件缓存清除\n"
             "  · 卷缓存刷新\n"
             "  · 注册表缓存等\n"
-            "⚠ 需要管理员权限才生效\n"
-            "⚠ 清理后打开大文件可能短暂变慢")
+            "⚠ 部分需要管理员权限\n"
+            "⚠ 清理后打开大文件的时间可能稍慢")
         self.lbl_tr = ttk.Label(sf, text=tr("进程: ") + "0"); self.lbl_tr.pack(side="left", padx=(0,14))
         self._add_tip(self.lbl_tr,
             "「进程闲置内存清理的总次数」\n"

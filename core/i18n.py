@@ -169,8 +169,6 @@ _EN = {
 
     # ── 主界面 tooltip（27 个，按原文全文）──
     "每 ": "every ",
-    "⚠ 需要管理员权限才生效\n": "⚠ Requires administrator rights\n",
-    "⚠ 清理后打开大文件可能短暂变慢": "⚠ Opening large files may be briefly slower after cleanup",
     "⚠ 数字大不一定释放得多——多次清理小进程也会累加\n": "⚠ A big number isn't necessarily much freed — many small trims add up\n",
 
     # ── 动态消息（判定理由/摘要/托盘/菜单/游戏/紧急/调参）──
@@ -639,13 +637,16 @@ _EN = {
     "4. 双击进程可选择终止": "4. Double-click a process to choose whether to terminate it",
     "5. 右键进程可设置工作集硬上限": "5. Right-click a process to set a hard working-set limit",
     "⚠ 非专业谨慎使用设置工作集硬上限功能": "⚠ Non-professionals should use the hard working-set limit feature with caution",
-    "「系统级清理操作的总次数」": "Total system-level cleanup operations",
     "1. 包括：": "1. Includes:",
     "  · 待机缓存清空": "  · Standby cache clearing",
     "  · 脏页写回": "  · Dirty-page flush",
     "  · 文件缓存清除": "  · File cache clearing",
     "  · 卷缓存刷新": "  · Volume cache flush",
     "  · 注册表缓存等": "  · Registry cache, etc.",
+    "「系统清理操作统计」": "System Cleanup Statistics",
+    "1. 统计范围包括：": "1. The statistics cover:",
+    "⚠ 部分需要管理员权限": "⚠ Some items require administrator privileges",
+    "⚠ 清理后打开大文件的时间可能稍慢": "⚠ Large files may take slightly longer to open after cleanup",
     "「进程闲置内存清理的总次数」": "Total process idle-memory trims",
     "「本次启动后程序累计的内存释放总量」": "Total memory freed since launch",
     "  · 进程闲置内存回收": "  · Idle-process memory reclamation",
