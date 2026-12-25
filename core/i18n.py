@@ -586,7 +586,7 @@ _EN = {
     "「当前内存占用」": "Current memory usage",
     "1. 实时显示当前内存占用率": "1. Shows current memory usage in real time",
     "⚠ 守护模式下仍长期处于高占用系程序当前能力达到边界": "⚠ Under Guard mode, sustained high memory usage means the program has reached its current capability limit",
-    "       建议优先切换更深度的清理模式或手动处理高占用程序": "       Consider switching to a deeper cleaning mode or handling high-usage programs manually",
+    "      建议优先切换更深度的清理模式或手动处理高占用程序": "      Consider switching to a deeper cleaning mode or handling high-usage programs manually",
     "「手动优化按钮」": "Manual Optimization",
     "1. 立即按当前清理模式优化内存": "1. Optimize memory now with the current cleaning mode",
     "⚠ 当前热键：": "⚠ Current hotkey: ",

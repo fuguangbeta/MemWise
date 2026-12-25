@@ -2622,7 +2622,7 @@ class MemWiseGUI:
             "「当前内存占用」\n"
             "1. 实时显示当前内存占用率\n"
             "⚠ 守护模式下仍长期处于高占用系程序当前能力达到边界\n"
-            "       建议优先切换更深度的清理模式或手动处理高占用程序")
+            "      建议优先切换更深度的清理模式或手动处理高占用程序")
         info = ttk.Frame(f); info.pack(fill="x")
         self.lbl_total = ttk.Label(info, text=tr("总: ") + "-- GB"); self.lbl_total.pack(side="left", padx=(0,12))
         self.lbl_used = ttk.Label(info, text=tr("已用: ") + "-- GB"); self.lbl_used.pack(side="left", padx=(0,12))
