@@ -441,3 +441,7 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 ### 2026-12-25 P3交互控件只读审计（无代码改/无bump）
 - 现有自然：settings_open n1 105ms(max105.3)；click_daemon n38 mean1.29 max2.9；hover_hook n15 mean0.07 max0.5（只绑定，不是逐帧）；tip_add253≈0（只构造）。language_switch/click_optimize/右键菜单/排行/滚轮拖动等 n0。chart_draw344 mean8.42 max588含启动/入场不能当交互。
 - n1不能定分布；未人为注入交互。无“最大且可安全改”候选→零代码改/no after。下一步需用户同意开发态生成settings/语言重建/hover帧/Tooltip样本。报告docs/ux-audit-p3.md。
+
+
+### 2026-12-25 P3-b 隔离开发态采样未完成（无代码改）
+- 未建立临时Tk harness，未取得settings/lang/hover/Tooltip等n≥10样本；不编造数据。需复制core+gui到临时目录、改SINGLE_MUTEX_NAME/stub init_runtime等后再做。仍6.0.208。
