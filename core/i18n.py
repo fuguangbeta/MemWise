@@ -111,7 +111,6 @@ _EN = {
     "轮（full/extreme 固定）": "rounds (fixed in Full/Extreme)",
     "（可在设置 → 全局热键中更改）": " (change in Settings → Global Hotkeys)",
     "对确认值得清理的进程，程序会让系统优先回收其闲置页面": "For processes worth cleaning, the system is nudged to reclaim their idle pages first",
-    "⚠ 参考释放量与图表趋势更有意义": "⚠ Release amount and chart trends are more meaningful",
     "学习越久，后续的优化决策依据越充分": "The longer the learning, the better grounded the optimization decisions",
     "长期无活动且从未积累反馈的进程会被自动清除": "Profiles that stay inactive and never gather feedback are removed automatically",
     "以管理员权限开机自启动": "Auto-start at boot with admin rights",
@@ -169,7 +168,6 @@ _EN = {
 
     # ── 主界面 tooltip（27 个，按原文全文）──
     "每 ": "every ",
-    "⚠ 数字大不一定释放得多——多次清理小进程也会累加\n": "⚠ A big number isn't necessarily much freed — many small trims add up\n",
 
     # ── 动态消息（判定理由/摘要/托盘/菜单/游戏/紧急/调参）──
     "刚切走": "Recently used",
@@ -647,7 +645,9 @@ _EN = {
     "1. 统计范围包括：": "1. The statistics cover:",
     "⚠ 部分需要管理员权限": "⚠ Some items require administrator privileges",
     "⚠ 清理后打开大文件的时间可能稍慢": "⚠ Large files may take slightly longer to open after cleanup",
-    "「进程闲置内存清理的总次数」": "Total process idle-memory trims",
+    "「进程闲置内存回收统计」": "Idle Process Memory Reclamation Statistics",
+    "1. 程序会挑选确认值得清理的进程": "1. The program picks processes confirmed worth cleaning",
+    "    让系统优先回收其闲置页面": "    then lets the system prioritize reclaiming their idle pages",
     "「本次启动后程序累计的内存释放总量」": "Total memory freed since launch",
     "  · 进程闲置内存回收": "  · Idle-process memory reclamation",
     "  · 系统缓存清理等": "  · System cache cleanup, etc.",

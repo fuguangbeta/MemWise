@@ -2818,10 +2818,9 @@ class MemWiseGUI:
             "⚠ 清理后打开大文件的时间可能稍慢")
         self.lbl_tr = ttk.Label(sf, text=tr("进程: ") + "0"); self.lbl_tr.pack(side="left", padx=(0,14))
         self._add_tip(self.lbl_tr,
-            "「进程闲置内存清理的总次数」\n"
-            "1. 对确认值得清理的进程，程序会让系统优先回收其闲置页面\n"
-            "⚠ 数字大不一定释放得多——多次清理小进程也会累加\n"
-            "⚠ 参考释放量与图表趋势更有意义")
+            "「进程闲置内存回收统计」\n"
+            "1. 程序会挑选确认值得清理的进程\n"
+            "    让系统优先回收其闲置页面")
         self.lbl_fr = ttk.Label(sf, text=tr("释放: ") + "0 MB"); self.lbl_fr.pack(side="left", padx=(0,14))
         self._add_tip(self.lbl_fr,
             "「本次启动后程序累计的内存释放总量」\n"
