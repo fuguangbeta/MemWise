@@ -767,10 +767,10 @@ check("即时优化翻译", tr_msg("⚡ 即时优化（full）已启动") == "�
       tr_msg("⚡ 即时优化（full）已启动"))
 check("热键 tooltip 首行键", "手动优化全局快捷键" in _EN_A and "游戏模式开关全局快捷键" in _EN_A)
 check("管理员自启日志键", "管理员权限开机自启已启用" in _EN_A and "管理员权限开机自启已关闭" in _EN_A)
-check("T6 八分区键", "  · 窗口与托盘 — 关闭按钮行为、托盘左键行为" in _EN_A
-      and "  · 清理 — 六个清理操作与页面合并开关、清理深度" in _EN_A
-      and "  · 守护 — 紧急阈值、可用内存兜底、进程间隙清理节奏与统计/图表周期" in _EN_A
-      and "  · 日志 — 文件日志开关与日志/数据目录入口" in _EN_A
+check("T6 八分区键", "  · 窗口与托盘栏 — 关闭按钮行为、托盘左键行为" in _EN_A
+      and "  · 清理栏 — 清理操作候选与清理深度选择" in _EN_A
+      and "  · 守护栏 — 紧急阈值、可用内存兜底、清理节奏与播报周期" in _EN_A
+      and "  · 日志栏 — 文件日志开关与数据目录快捷访问" in _EN_A
       and "窗口与托盘" in _EN_A and "守护" in _EN_A
       and "触发与日志" not in _EN_A)
 check("托盘初始 tip 键", "MemWise — 智能内存看护" in _EN_A)
@@ -1507,8 +1507,8 @@ check("CLI export/import/reset 接线", "cmd_export" in _mw26_src and "cmd_impor
 check("backup 模块核心面", "PACKAGE_VERSION = 2" in _src26("core", "backup.py")
       and "restart_application" in _src26("core", "backup.py")
       and "watchdog" in _src26("core", "backup.py"))
-check("T6 分区联动两行", "  · 重置 — 恢复默认设置与数据" in _gui26_src
-      and "  · 配置传输 — 导出与导入配置包" in _gui26_src)
+check("T6 分区联动两行", "  · 重置栏 — 恢复默认设置与数据" in _gui26_src
+      and "  · 配置传输栏 — 导出与导入本机配置包" in _gui26_src)
 
 # ═══════════════════════════════════════════
 print("\n[32] 2026-09-11 全量审查修复回归（F1/F2/F3/F6/F7/F8/F9/F10/F11/F12/F24/F26/F27/F28/F29/F30/F32/F38/F39/F42/F43/F45/F47/F48 + 兼容性）")
