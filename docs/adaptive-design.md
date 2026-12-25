@@ -467,3 +467,11 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 
 ### 2026-12-25 6.0.209残余emoji只读排查
 - _build_ui实际渲染Label/控件无emoji；仅19处⚠在tooltip文案（_add_tip不渲染，tip_add≈0），删它们启动收益≈0。残余opt88.4/log142.1（按钮已纯文字）不是emoji；假设被源码/实测否定。无代码改。报告docs/ux-audit-p6-emoji-b.md。
+
+
+### 2026-12-25 6.0.209逐按钮after n10
+- opt145→2.4 mean, log222.4→4.7;其他0.3-5.9max6.4;按钮尖峰解决。bu_buttons med390.7→21.6。bu_logchart median179→452.9成新大项；强线索_LOG_ICON_PROBE被font.measure触发字体回退。无改。docs/ux-audit-p6-emoji-c.md
+
+
+### 2026-12-25 P6-emoji-d font.measure验证
+- 同Consolas9 n10新进程全串measure中位363.2ms max456.2，首个⚠112、🎮203ms级两段回退；maxw16→slot20。ASCII w00+6在100%DIP匹配20，但150/200%少1/3px不能用于高DPI。提案仅文档：按字体签名/DPI磁盘缓存slot值，首次仍付，后续省约360ms；本轮不改。
