@@ -4520,7 +4520,7 @@ check("J20 C8 兜底阈值 UI 接线（Spinbox 0-50，写回 CFG 即时生效）
 check("J21 C9 硬上限规则数上限为 32", _cfg26.WS_CAP_MAX_RULES == 32)
 from core.i18n import _EN as _EN62
 check("J22 C10 深度 tooltip 英文键同步（30 秒预算已删；保留 full/extreme 6 轮上限）",
-      any("full/extreme use 6 rounds" in str(_v) for _k, _v in _EN62.items()
+      any("full/extreme use a fixed six passes" in str(_v) for _k, _v in _EN62.items()
           if "full/extreme 固定 6 轮" in _k)
       and not any("30 s budget" in str(_v) for _v in _EN62.values()))
 check("J23 C11a 系统操作统一由 ops._rec 记录（cleaner 无 _capture_sys_op）",

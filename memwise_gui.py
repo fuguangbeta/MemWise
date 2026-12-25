@@ -3237,7 +3237,7 @@ class MemWiseGUI:
         self._ops_note = ttk.Label(cf, text="", foreground="#888", wraplength=470, justify="left")
         ps_lbl = ttk.Label(cf, text=tr("进程清理深度: ") + f"{passes_val.get()} " + tr("轮"), foreground="#555")
         ps_lbl.pack(anchor="w", pady=(6,0))
-        self._add_tip(ps_lbl, "「每个进程反复清理的轮数」\n1. 可设置为 2~6 轮，默认 4 轮\n2. 越高持续释放能力越高，但耗时更长\n⚠ 欲降低本程序性能占用建议 2~3\n⚠ 对于更彻底的优化需求可设 5~6\n⚠ 程序会在进程已无更多可释放内存时提前结束；full/extreme 固定 6 轮（上限）")
+        self._add_tip(ps_lbl, "「每个进程反复清理的轮数」\n1. 可设置为 2~6 轮，默认 4 轮\n2. 越高持续释放能力越高，但耗时更长\n3. 欲降低本程序性能占用建议 2~3\n    对于更彻底的优化需求可设 5~6\n⚠ 程序会在进程已无更多可释放内存时提前结束\n⚠ full/extreme 固定 6 轮")
         ps_sl = ttk.Scale(cf, from_=2, to=6, variable=passes_val, orient="horizontal",
                          command=lambda v: ps_lbl.config(text=tr("进程清理深度: ") + f"{int(float(v))} " + tr("轮")))
         ps_sl.bind("<ButtonRelease-1>", lambda e: set_passes(passes_val.get()))
