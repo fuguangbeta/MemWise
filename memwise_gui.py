@@ -2783,7 +2783,7 @@ class MemWiseGUI:
             "3. 其他进程惯常优化，为游戏体验腾出空间\n"
             "⚠ 游戏期间会保留系统缓存，让磁盘响应保持顺畅\n"
             "⚠ 首先在「设置」→「游戏模式」中添加进程名\n"
-            "     可在「进程排行」功能列表中找到目标程序的准确名称\n"
+            "      可在「进程排行」功能列表中找到目标程序的准确名称\n"
             f"⚠ 当前热键：{self._hk_display('game_hotkey')}")
         _ubt0 = time.perf_counter()
         self.btn_rank = ttk.Button(mf, text=tr("进程排行"), command=self._show_process_rank)

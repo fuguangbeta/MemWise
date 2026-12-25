@@ -633,7 +633,7 @@ _EN = {
     "3. 其他进程惯常优化，为游戏体验腾出空间": "3. Other processes continue their usual optimization to free up room for gameplay",
     "⚠ 游戏期间会保留系统缓存，让磁盘响应保持顺畅": "⚠ System caches are kept during gameplay to keep disk response smooth",
     "⚠ 首先在「设置」→「游戏模式」中添加进程名": "⚠ First add the process name in Settings → Game Mode",
-    "     可在「进程排行」功能列表中找到目标程序的准确名称": "     The exact name can be found in the Process Ranking list",
+    "      可在「进程排行」功能列表中找到目标程序的准确名称": "      The exact name can be found in the Process Ranking list",
     "「所有进程当前的排行」": "Process ranking",
     "1. 按指定标度按一定顺序排列": "1. Listed in sorted order by the selected measure",
     "2. 打开期间自动刷新": "2. Auto-refreshes while open",
