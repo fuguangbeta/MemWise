@@ -2619,14 +2619,19 @@ class MemWiseGUI:
         self.mem_bar_rect = self.mem_canvas.create_rectangle(0, 0, 0, 22, fill="#4caf50", width=0)
         self.mem_bar_text = self.mem_canvas.create_text(8, 11, anchor="w", text="--%", font=("Segoe UI", 9, "bold"), fill="#fff")
         self._add_tip(self.mem_canvas,
-            "「内存条当前使用率」\n"
-            "1. 颜色随占用连续变化，不是固定几档：\n"
+            "「当前内存占用」\n"
+            "\n"
+            "1. 实时显示当前内存占用率\n"
+            "2. 色带越暖，内存占用越高\n"
+            "\n"
             "  · 深绿 → 绿 — 0~35%\n"
             "  · 绿 → 浅绿 — 35~60%\n"
             "  · 浅绿 → 黄 — 60~75%\n"
             "  · 黄 → 橙 — 75~88%\n"
             "  · 橙 → 红 — 88~100%\n"
-            "⚠ 长期处于橙红说明物理内存不足")
+            "\n"
+            "⚠ 长期处于高占用系程序当前能力达到边界\n"
+            "     建议优先切换清理模式或处理高占用程序")
         info = ttk.Frame(f); info.pack(fill="x")
         self.lbl_total = ttk.Label(info, text=tr("总: ") + "-- GB"); self.lbl_total.pack(side="left", padx=(0,12))
         self.lbl_used = ttk.Label(info, text=tr("已用: ") + "-- GB"); self.lbl_used.pack(side="left", padx=(0,12))
