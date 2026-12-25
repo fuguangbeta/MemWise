@@ -463,3 +463,7 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 
 ### 2026-12-25 6.0.209 用户授权去按钮emoji（唯一视觉改动）
 - 8个主按钮纯文字（优化/守护/停止/排除/设置/学习日志/游戏模式/进程排行），i18n旧emoji键删、纯文字键翻译；2测试同步；非按钮emoji不动。同版本before/after n10：build_ui med467→441(-26/-5.6%)、ui_built723→689(-34/-4.7%)、present_done1246→1206(-40/-3.2%)，p95小幅降；未掉200–370。旁证btn_opt145→88.4、btn_log222→142.1（n1）。保留改动，无追加硬改。docs/ux-audit-p6-emoji.md。
+
+
+### 2026-12-25 6.0.209残余emoji只读排查
+- _build_ui实际渲染Label/控件无emoji；仅19处⚠在tooltip文案（_add_tip不渲染，tip_add≈0），删它们启动收益≈0。残余opt88.4/log142.1（按钮已纯文字）不是emoji；假设被源码/实测否定。无代码改。报告docs/ux-audit-p6-emoji-b.md。
