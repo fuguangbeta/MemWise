@@ -431,3 +431,8 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 ### 2026-12-25 P2主事件循环只读审计（无代码改/无bump/no after）
 - D 773(full410/extreme363)：full ui中位18、>25窗129(31.5%)、max280；extreme中位93、>25 257(70.8%)、max2048。full高窗与full_sweep同秒但sweep每60s全窗都有→只是背景关联不能改清理。
 - 现有refresh_mem n3549 mean2.0 max282.2；UX窗236/776 max>25；与ui同周期相关但含startup/wake/render/tray未拆。tick_mem300隐藏已不采样但仅空检查；poll250/watchdog/typewriter未单独测。无证可安全降→零改、无after；下一步只读拆refresh/tick/poll。docs/ux-audit-p2.md。
+
+
+### 2026-12-25 P2-b主循环细分（6.0.208只读）
+- refresh first n3 total<0.3ms；steady n12 sum20 mean1.67 max5.1：getmem≈0、tray sum16 mean1.33 max4.7（已有缓存/同值跳过，不能再改不改视觉）、render sum3 mean0.25。此前refresh max282属非稳态，不是稳态尖峰。
+- tick_mem_bar n194/60s sum71 mean0.366 max1.5；poll n234 sum14 mean0.06 max0.8；typewriter n171 sum9 mean0.053 max0.2。合计≈114ms CPU/60s=0.19%单核，改动无收益且会改时点→无代码改。idle visible/full 20s avg CPU1.783% onecore, max6.182, WS13.39MB, private32.16MB。
