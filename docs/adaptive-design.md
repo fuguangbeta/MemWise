@@ -445,3 +445,8 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 
 ### 2026-12-25 P3-b 隔离开发态采样未完成（无代码改）
 - 未建立临时Tk harness，未取得settings/lang/hover/Tooltip等n≥10样本；不编造数据。需复制core+gui到临时目录、改SINGLE_MUTEX_NAME/stub init_runtime等后再做。仍6.0.208。
+
+
+### 2026-12-25 P3-c最小隔离harness成功（n10四项，无产品改动）
+- 复制core+gui到%TEMP%\mw_p3c_iso，patch init_runtime/mutex/watchdog/tray-hotkey，root.withdraw；临时config只写iso，结束后清理。
+- settings_open n10 median47.87 p9574.48 max74.48；language switch68.15/78.53/78.53最大；hover Style.configure0.00155/0.0151/0.0151（仅核心调用，不含整个tween）；Tooltip _show4.53/5.33/5.33。无安全单点改法→无代码改/after/bump；可选菜单排行未测。
