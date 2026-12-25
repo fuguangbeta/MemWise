@@ -3075,10 +3075,8 @@ class MemWiseGUI:
         self._add_tip(sf.winfo_children()[-1],
             "「以管理员权限开机自启动」\n"
             "1. 通过 Windows 计划任务实现\n"
-            "2. 以最高权限启动后受限的功能可完整执行\n"
-            "⚠ 系统缓存类清理需要管理员权限\n"
-            "⚠ 需先以管理员身份运行过一次本程序才能启用\n"
-            "⚠ 笔记本使用电池供电时同样会启动")
+            "2. 以最高权限启动后，全部功能均可完整执行\n"
+            "⚠ 首次启用前，请以管理员身份运行一次本程序")
 
         asd_var = tk.BooleanVar(value=CFG.get("auto_start_daemon", False))
         def on_auto_daemon():

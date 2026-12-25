@@ -113,9 +113,6 @@ _EN = {
     "对确认值得清理的进程，程序会让系统优先回收其闲置页面": "For processes worth cleaning, the system is nudged to reclaim their idle pages first",
     "以管理员权限开机自启动": "Auto-start at boot with admin rights",
     "通过 Windows 计划任务实现": "Implemented via Windows Task Scheduler",
-    "系统缓存类清理需要管理员权限": "System cache cleanup requires admin rights",
-    "以最高权限启动后受限的功能可完整执行": "With full privileges, restricted operations run completely",
-    "⚠ 需先以管理员身份运行过一次本程序才能启用": "⚠ Requires having run this app as admin at least once",
     "配合「开机自启动后最小化到托盘」使用效果更佳": "Pairs best with “Minimize to Tray on auto-start”",
     "双击托盘图标恢复窗口，右键弹出菜单": "Double-click the tray icon to restore the window; right-click for the menu",
     "  · 最小化到托盘 — 隐藏到托盘继续守护": "  · Minimize to tray — keep guarding in the background",
@@ -665,6 +662,8 @@ _EN = {
     "  · English — 全英文": "  · English — full UI in English",
     "⚠ 切换后立即生效": "⚠ Applies immediately after switching",
     "「以管理员权限开机自启动」": "“Auto-start at boot with admin rights”",
+    "2. 以最高权限启动后，全部功能均可完整执行": "2. With the highest privileges, all features can run in full",
+    "⚠ 首次启用前，请以管理员身份运行一次本程序": "⚠ Before enabling this option for the first time, run this app once as administrator",
     "「程序启动后立即自动进入守护模式」": "Enter Guard mode immediately after launch",
     "1. 无需手动点击守护按钮，程序自启动后即在后台运行": "1. No need to click Guard — it runs in the background as soon as the app opens",
     "「开机自启动后自动最小化到系统托盘」": "Minimize to the system tray on auto-start",
@@ -905,7 +904,6 @@ _EN = {
     "程序缺少配置读写组件，设置与学习数据都无法保存。请重新下载或重新安装程序。": "A configuration component is missing, so settings and learning data cannot be saved. Please download or install the program again.",
 
     "[MemWise] ⚠ 程序所在目录不可写：配置与学习数据将无法保存，请移动到有写入权限的位置": "[MemWise] ⚠ Program folder is not writable: settings and learning data cannot be saved — move the program to a writable location",
-    "⚠ 笔记本使用电池供电时同样会启动": "⚠ Also starts on battery power on laptops",
     "开机自启动任务已更新（允许电池供电启动、不限运行时长）": "Auto-start task updated (battery start allowed, no run-time limit)",
 
     # ── 2026-12-10：设置「日志」栏排障入口（打开日志文件 / 数据目录） ──

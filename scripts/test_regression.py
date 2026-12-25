@@ -3550,9 +3550,9 @@ check("旧任务自动迁移接线（检测 + 重建 + 中文原文日志）",
       "def auto_start_admin_needs_fix(name):" in _wa49
       and 'winapi.auto_start_admin_needs_fix("MemWise")' in _gui49
       and "开机自启动任务已更新（允许电池供电启动、不限运行时长）" in _gui49)
-check("tooltip 补电池说明 + i18n 键就位",
-      "⚠ 笔记本使用电池供电时同样会启动" in _gui49
-      and "⚠ 笔记本使用电池供电时同样会启动" in _EN_A)
+check("tooltip 首次启用管理员说明 + i18n 键就位",
+      "⚠ 首次启用前，请以管理员身份运行一次本程序" in _gui49
+      and "⚠ 首次启用前，请以管理员身份运行一次本程序" in _EN_A)
 import core.winapi as _W49
 _x49 = _W49._autostart_task_xml("C:\\Program Files\\My App\\MemWise.exe", "--minimized")
 check("行为：任务 XML 关键项齐全（含空格路径与参数、UserId）",
