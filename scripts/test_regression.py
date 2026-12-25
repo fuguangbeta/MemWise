@@ -648,21 +648,21 @@ _jl = PareJudger(PareLearner(), {"kp":0.6,"ki":0.15,"kd":0.1,"target_usage":60,"
 check("A3 judger._lock 存在", hasattr(_jl, "_lock"))
 # ── B1/B8/B9 双语键完备 ──
 from core.i18n import _EN as _EN_A
-for _k in ("  · normal — 安全日常：清后台进程闲置页；按勾选清理系统缓存（待机/脏页/注册表/卷/文件）；不做全局回收\n",
-           "  · deep — 增强清理：清 normal 的全部内容；按勾选可增清系统壳层（保护前台）；不做全局回收\n",
-           "  · full — 强压缩：按勾选清理进程与系统缓存；目标事务按 全局工作集→脏页写回→待机缓存 成对执行（冷却 6 秒）；不保护前台\n",
-           "                      适合：日常使用，兼顾效果与流畅\n",
-           "                  适合：内存偏紧，希望前台流畅\n",
-           "              适合：内存紧张，需要更彻底回收\n",
-           "  · extreme — 全面清理：强制全部清理项与页面合并；目标事务同样成对执行（冷却 3 秒）；不避让游戏、不保护前台\n",
-           "                       适合：只在意内存数字，接受卡顿的专家用户\n"):
+for _k in ("  · normal — 清理后台进程闲置页，并按勾选清理系统缓存\n",
+           "  · deep — 覆盖 normal 的全部内容，外加按勾选执行的系统壳层清理\n",
+           "  · full — 覆盖 deep 的全部内容，并按勾选清理进程与系统缓存，并尝试优化前台程序\n",
+           "                      适合：无大量内存需求的轻度使用，及首次体验应用时的保险模式\n",
+           "                  适合：有内存优化需求，但非紧迫需要的日常级整理\n",
+           "               适合：允许包括一定极微小的卡顿在内的副作用产生，而换取最佳优化与内存压缩能力，从而缓解内存紧张的场景\n",
+           "  · extreme — 覆盖 full 的全部内容，且强制开启全部清理项与优化操作，拒绝游戏模式并开放部分系统项优化限制\n",
+           "                       适合：接受较明显副作用而换取最大限度的内存压缩程度，尽力降低内存使用率\n"):
     check(f"B1 键存在:{_k.strip()[:18]}", _k in _EN_A or _k.rstrip("\n") in _EN_A)
 check("B8 是/否键", "是" in _EN_A and "否" in _EN_A)
 check("B9 守护异常键", "守护异常，详见下方错误信息" in _EN_A)
 # ── B1 翻译实证：补键后 tooltip 行完整英文无中文 ──
 set_language("en")
-_line_d = tr("  · deep — 增强清理：清 normal 的全部内容；按勾选可增清系统壳层（保护前台）；不做全局回收\n")
-check("B1 deep 行完整翻译", "Deep" in _line_d and "增强清理" not in _line_d and "系统" not in _line_d, _line_d[:40])
+_line_d = tr("  · deep — 覆盖 normal 的全部内容，外加按勾选执行的系统壳层清理\n")
+check("B1 deep 行完整翻译", "deep" in _line_d.lower() and "系统" not in _line_d, _line_d[:70])
 set_language("zh_CN")
 # ── B10 kalman_r 遍历更新逻辑 ──
 _lr = PareLearner()
