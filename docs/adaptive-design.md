@@ -489,3 +489,7 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 ### 2026-12-25 UX轮最终收尾（6.210）
 - watchdog→init_done60只读清点：安全权限/自启清理/可选更新/poll_msg_queue/协议/可选守护排程皆必需，无安全单点→不改。docs/ux-audit-p1h.md。
 - 最终 docs/ux-audit-final.md：唯一主要验收收益6.210缓存步 present_done1206→792中位−414ms；6.209去emoji为−40ms（build_ui−26/ui−34），总6.208→210 −454ms不重复加。不可动：首帧/deiconify/动画/线程idle/语言设置重建；未采tray/extreme idle/5min/菜单排行等absent。此后UX须用户批准+n10同条件+不动红线。无代码改。
+
+
+### 2026-12-25 6.0.211 tooltip重写第01条
+- 用户定稿逐字替换内存条tooltip，i18n中英/旧键同步；旧文案code/i18n/tests0；回归1268/vstrict。

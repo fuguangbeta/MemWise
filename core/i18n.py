@@ -594,7 +594,7 @@ _EN = {
     "  · 黄 → 橙 — 75~88%": "  · Yellow → orange — 75~88%",
     "  · 橙 → 红 — 88~100%": "  · Orange → red — 88~100%",
     "⚠ 长期处于高占用系程序当前能力达到边界": "⚠ Sustained high memory usage means the program has reached its current capability limit",
-    "     建议优先切换清理模式或处理高占用程序": "     Consider switching to another cleaning mode first, or addressing high-usage programs",
+    "       建议优先切换清理模式或处理高占用程序": "       Consider switching to another cleaning mode first, or addressing high-usage programs",
     "「按当前选择的清理模式立即执行一次内存优化」": "Run one memory optimization immediately with the selected cleaning mode",
     "⚠ 热键默认": "⚠ Default hotkey ",
     "⚠ 守护运行中检测到游戏时会跳过手动优化以保障流畅；未守护时手动优化仍执行，并按游戏态保护游戏进程": "⚠ While guarding, the manual request is skipped when a game is detected to keep gameplay smooth; when not guarding it still runs and protects game processes",
