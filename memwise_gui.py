@@ -3272,7 +3272,7 @@ class MemWiseGUI:
             _push_runtime_cfg(self.judger)
         em_val = tk.IntVar(value=CFG.get("emergency_threshold", 80))
         em_lbl = ttk.Label(gf, text=tr("紧急触发阈值: ") + f"{em_val.get()}%", foreground="#555")
-        self._add_tip(em_lbl, "「紧急清理阈值设定」\n1. 内存使用率达到此百分比时，立即按 full 模式参数清理进程，并执行自身/注册表/脏页/待机缓存；不做全局回收、IO 与页面合并\n2. 范围 50-99%，默认 80%\n3. 降低可更及时响应，提高阈值可减少清理频率")
+        self._add_tip(em_lbl, "「紧急清理阈值设定」\n1. 内存使用率达到此百分比时，立即按 full 模式参数进行一次优化\n2. 范围 50-99%，默认 80%\n3. 降低可更及时响应，提高阈值可减少触发频率")
         em_lbl.pack(anchor="w")
         em_sl = ttk.Scale(gf, from_=50, to=99, variable=em_val, orient="horizontal",
                          command=lambda v: em_lbl.config(text=tr("紧急触发阈值: ") + f"{int(float(v))}%"))
