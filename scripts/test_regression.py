@@ -566,10 +566,10 @@ print("\n[19] i18n 语言支持（原文即 key / 前缀匹配 / 递归 / 回退
 from core.i18n import tr, tr_msg, set_language, get_language, LANGUAGES, _EN
 # 中文模式：原样返回
 set_language("zh_CN")
-check("中文模式原样", tr("⚡ 优化") == "⚡ 优化" and get_language() == "zh_CN")
+check("中文模式原样", tr("优化") == "优化" and get_language() == "zh_CN")
 # 英文模式：精确匹配
 set_language("en")
-check("英文精确匹配", tr("⚡ 优化") == "⚡ Optimize")
+check("英文精确匹配", tr("优化") == "Optimize")
 # 前缀匹配 + 参数保留 + 后缀递归
 check("前缀参数保留", tr_msg("WS未填满(80/120)") == "WS below baseline (80/120)", tr_msg("WS未填满(80/120)"))
 check("冷却参数保留", tr_msg("失败冷却中(45s)") == "Failure cooldown (45s)", tr_msg("失败冷却中(45s)"))
