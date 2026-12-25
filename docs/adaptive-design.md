@@ -480,3 +480,7 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 ### 2026-12-25 6.0.210字体度量磁盘缓存（已批准）
 - _log_slot_px按key(fontfamily/size/weight/slant/underline/overstrike,dpi,scaling,probe FNVhash+len)读data/memwise_fontmetrics_cache.json；校验maxw/slot完整性后返回，miss/坏→measure原串并原子写。实际200%DPI maxw25→slot29=原公式；未改视觉。
 - 空缓存首启build_ui501/ui753/done1296ms仍慢(写缓存)；有缓存n10 median build_ui14(441→−427/−96.8%) ui_built247.5(−441.5) present_done792(−414)。回归1268/vstrict；exe10513718B3B98B01F…D780D81F。
+
+
+### 2026-12-25 P1-h缓存命中后启动n10（只读）
+- 6.210有缓存：build_ui med14 p9587；imports→init102(engine+config30.95,stdlib29)；runtime46;tk62;state21.5;ui→tray6;tray→watchdog5.5;watchdog→initdone60;hosts57.5;presentbegin→start173;start→done235。空缓存首启另501/753/1296。无可证安全单点→无改/noafter。
