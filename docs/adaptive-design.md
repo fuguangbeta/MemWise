@@ -459,3 +459,7 @@ low 4.9 次/窗、cd 均值 12.6s → 大多数事务落在 16MB 下被判「低
 ### 2026-12-25 P5细节审计/P6总收尾（无代码改）
 - P5静态核对DPI/i18n/主题/键盘/几何/动画/单位，无经证实的低风险缺陷→不改。docs/ux-audit-p5.md。
 - P6 docs/ux-audit-final.md 汇总P0→P5：无验收后性能收益；不可动成本：首帧root.update128–134ms、deiconify必需idle、emoji字体fallback、engine/worker idle约1.92%单核(84%Tk+daemon)。未采：true tray/extreme/5min、菜单排行等。6.0.208/回归1268/vstrict/CHANGELOG208。
+
+
+### 2026-12-25 6.0.209 用户授权去按钮emoji（唯一视觉改动）
+- 8个主按钮纯文字（优化/守护/停止/排除/设置/学习日志/游戏模式/进程排行），i18n旧emoji键删、纯文字键翻译；2测试同步；非按钮emoji不动。同版本before/after n10：build_ui med467→441(-26/-5.6%)、ui_built723→689(-34/-4.7%)、present_done1246→1206(-40/-3.2%)，p95小幅降；未掉200–370。旁证btn_opt145→88.4、btn_log222→142.1（n1）。保留改动，无追加硬改。docs/ux-audit-p6-emoji.md。

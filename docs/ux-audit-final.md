@@ -30,3 +30,7 @@
 ## 4. 最终现场
 - 6.0.208；exe10,509,995B sha1B6C788E72C50805D30935522733B63ACA0908E409E5FEC8EEECB1847AB048E9；HEAD d52a237(docs P4) +本轮收尾docs。
 - 回归1268全绿，version_audit OK，CHANGELOG208，线上v5.10.154。无push/tag/Release，无清理参数/安全门/裁决/动画/首帧/线程改动。
+
+
+## 追加（6.0.209，用户授权唯一视觉改动）
+- 已按用户裁决去掉主界面8个按钮文字emoji并同步i18n/2条测试。同条件n10：build_ui中位467→441ms(-26/-5.6%)，ui_built723→689(-34/-4.7%)，present_done1246→1206(-40/-3.2%)；**未掉200–370ms**。emoji回退只解释部分成本；其余固有成本不变。详见docs/ux-audit-p6-emoji.md。
