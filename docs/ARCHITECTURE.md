@@ -55,10 +55,10 @@
 - 所有计入 `cycle_freed` 的内存操作都经 `cleaner._exec_lock`（Memory Gate）串行；TargetController 不直接调用任何清理内核 API，只通过 `engine.request_target` 提交；lane 为单 worker、单飞，忙时调用方不排队。
 - 目标事务条件：非游戏、非手动、鼠标未拖拽、不在报告前静默期（`_target_quiet_s = min(10, max(2, interval * 0.15))`）、无主轮/基础/紧急/目标在途、目标合法（至少授权 modified 或 standby）、对应 lane 空闲、冷却结束。冷却从完成时开始（由 `MODE_POLICIES[mode].target_cooldown_s` 单一给值：full 3 秒、extreme 3 秒、deep 3 秒、normal 30 秒）；normal/deep/full 低产 = 释放 <64MB 或完成后仍高于目标 +1；**extreme 的 `target_b_first=True` 只在释放 <64MB 时低产**；连续 2 次后按 ×2 退避，上限 60 秒。
 - 游戏模式：目标事务不提交；IO、Combine、Reclaim 与壳层事务跳过；Memory 基础只做 self→低优先待机页→registry；主轮与 gap 轮继续处理游戏之外进程；extreme 强制关闭游戏模式且不检测游戏。
-- 手动优化：暂停守护调度/报告/目标提交，等待 lane 空闲后独占 Memory Gate；未运行守护时三轮进程清理、运行中一轮，CLI 一轮，之后执行一次系统事务（`ops.manual_round`）；结果通过 `opt_done` 独立返回，不入账本与周期统计；若守护在运行，结束后开启新窗口。守护运行中检测到游戏时，GUI 跳过手动优化。
+- 手动优化：暂停守护调度/报告/目标提交，等待 lane 空闲后独占 Memory Gate；未运行守护时三轮进程清理、运行中一轮，CLI 一轮，之后执行一次系统事务（`ops.manual_round`）；结果通过 `opt_done` 独立返回；守护运行中其进程轮/系统事务释放量与 records 并入当前窗口账本和周期统计，手动结束不再重启窗口。守护运行中检测到游戏时，GUI 跳过手动优化。
 - 紧急清理：使用率 ≥ `emergency_threshold` 或可用率 ≤ `emergency_abs_pct` 时在窗口起点或快照帧触发，同窗口只触发一次；进程按 full 参数执行，系统只做 self、modified/standby、registry，不做 global、IO、Combine；窗口标记 emergency，不参与学习。
 - 报告 tick 固定为 `interval`（默认 60 秒），报告线程不等待任何清理 job。闭合条件：主轮与基础覆盖完成且无挂起；IO/Combine 完成；目标事务无在途；手动优化不在途；窗口内无游戏、紧急清理、主轮截断（deferred）或故障；六个 lane 均空闲。T1 末列 `pending` 为 `-` 即闭合，否则列出未完成标记：`main`、`base`、`game`、`emergency`、`deferred`、`fault`、`manual`、`target`、`io`、`comb`、`reclaim`、`mem`、`proc`（`proc` 含 process lane 的主轮/gap 轮提交窗口；`target` 覆盖目标事务提交/回调在途）。模式/操作切换不计 pending：本窗按旧模式/旧操作完成并正常计算，下一窗口起生效，摘要显示「下回合清理模式：旧→新」/「下回合清理操作已变更」。
-- 学习只在闭合且非游戏窗口发生：未闭合与游戏窗口不计算效率、不进入 ERIS/EFIS 学习，完成量按完成时间计入后续窗口；手动结果独立返回，不进入账本。
+- 学习只在闭合且非游戏窗口发生：未闭合与游戏窗口不计算效率、不进入 ERIS/EFIS 学习，完成量按完成时间计入后续窗口；守护运行中的手动结果并入当前窗口账本；关闭守护时的手动结果仍独立返回。
 - 内存优先级：L2 每轮为符合条件的非前台/非保护进程设置 `MemoryPriority=1`（VERY_LOW），normal/deep/full 另加 EcoQoS，extreme 只设优先级并撤销此前 EcoQoS；设置前读取原值，条件解除、进入游戏/前台或纳入保护名单时恢复原值（通常 5=NORMAL），进程退出时只清簿记；`set_memory_priority` 只接受 1..5，拒绝 0 与 6，设置后回读校验。
 
 ## 三、三个决策角色如何互相反馈
