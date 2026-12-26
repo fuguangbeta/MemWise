@@ -6658,8 +6658,9 @@ check("F1b 手动3轮节拍/事件：两轮间2s；逐轮日志清零；仅批�
       and bool(_mopt73m) and _mopt73m[0].get("released") == 15.0
       and _c73m._manual_run is False and _E73m._manual_active is False,
       str((_sleeps73m, _evs73m))[:260])
-check("F1c 手动释放入当前窗口：process 3MB + system 12MB = manual源15MB，计入周期总释放",
-      _led73m["sources"].get("manual") == 15 << 20 and _led73m["freed"] == 15 << 20
+check("F1c 手动释放入当前窗口：进程轮3MB归proc、系统事务12MB归manual，总freed15MB",
+      _led73m["sources"].get("proc") == 3 << 20 and _led73m["sources"].get("manual") == 12 << 20
+      and _led73m["freed"] == 15 << 20
       and any(r.get("source") == "manual" and r.get("aux") is False for r in _led73m["records"]),
       str(_led73m)[:260])
 

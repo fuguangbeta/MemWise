@@ -1,10 +1,10 @@
 # 附录 · *Appendices*
 
-> 适用版本：**6.0.246**（6.0 系列累计 211 条；当前本地构建 6.0.246.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.247**（6.0 系列累计 211 条；当前本地构建 6.0.247.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 > 6.0.190：full 已退出 EFIS 自动调参并冻结为 pid_kp .45 / pid_kd .30 / cooloff_base 150 / learning_rate .10 / anchor_margin .05 / cpu_gate 3.0 / io_gate 1.0（full 白名单=[]）；下文旧版本描述中 full 参与自动调参的内容为历史。
 >
-> **2026-12-27 · 6.0.246 报告语义覆盖（用户定稿）**：周期 tick 只决定最早播报时刻，实际清理收齐后才播报/换窗；用户播报只有正常数值效率型与游戏窗固定「释放 {释放量}／效率 无／游戏模式不计算」，待定/待完成/未闭合提示全部移除。下方旧 pending 图表说明为 6.0.243 前历史；内部 T1/C 稳定诊断码仍保留。
+> **2026-12-27 · 6.0.247 报告语义覆盖（用户定稿）**：周期 tick 只决定最早播报时刻，实际清理收齐后才播报/换窗；用户播报只有正常数值效率型与游戏窗固定「释放 {释放量}／效率 无／游戏模式不计算」，待定/待完成/未闭合提示全部移除。下方旧 pending 图表说明为 6.0.243 前历史；内部 T1/C 稳定诊断码仍保留。
 
 本文件是 README 的技术附录，四个部分各自独立；从 README 里的链接可以直接跳到对应小节。
 
@@ -80,7 +80,7 @@ The configured `interval` (60 s default) is the earliest report interval; after 
 ### 窗口、lane 与闭合
 
 - 六个单飞 lane：process（主轮/gap 轮/快速重清）、memory（Memory 基础/目标）、reclaim（Reclaim 目标/基础）、io（volume→filecache）、combine（页合并）、emergency（紧急）。提交不阻塞调用方；忙时调用方不排队；目标事务由控制器单飞请求，不排队堆积。
-- 窗口账本按完成时间归属：`proc`（进程主轮/gap 轮/快速重清）、`reclaim`（Reclaim 目标与基础）、`mem`（Memory 目标与基础）、`emergency`、`manual` 计入 `cycle_freed`；`io` 与 `combine` 为辅助源，只进 O 与 `netMB`。守护运行中的手动优化：进程轮与系统事务释放量、records 并入当前窗口账本和周期统计，手动结束不重启窗口；关闭守护时的手动结果仍由 opt_done 独立返回。
+- 窗口账本按完成时间归属：`proc`（进程主轮/gap 轮/快速重清）、`reclaim`（Reclaim 目标与基础）、`mem`（Memory 目标与基础）、`emergency` 计入；守护运行中的手动进程轮释放也计入 `proc`，其系统事务入 `manual`，均计入 `cycle_freed`；`io` 与 `combine` 为辅助源，只进 O 与 `netMB`。守护运行中的手动优化：进程轮与系统事务释放量、records 并入当前窗口账本和周期统计，手动结束不重启窗口；关闭守护时的手动结果仍由 opt_done 独立返回。
 - Memory Gate：`cleaner._exec_lock` 串行所有计入释放的内存操作（主轮/gap/快速重清、目标、基础、手动、紧急）；IO 与 Combine 不持锁；`TargetController` 只做采样、触发判断并请求引擎提交，不直接调用任何清理内核 API。
 - 实际报告门：`_manual_lanes_idle()` 检查六个 lane 与 main/base/emergency/target 在途状态；未收齐时 `interval` 到点也只等待，收齐才报告并换窗。内部 `_pending_flags` 仅用于学习资格与排障：除实际在途外还含 game、emergency、deferred、fault、manual 等不参与学习的终态；T1 末列仍写这些稳定编码。模式/操作切换不算 pending：本窗按旧设置完成，下一窗口起生效，摘要显示「下回合清理模式：旧→新」或「下回合清理操作已变更」。
 - ERIS/EFIS 只学习无 pending 异常且非游戏的窗口。非游戏的终态不学习轮在报告时仍做 `update_state=False` 的无副作用展示计算并恢复全部 ERIS 可变状态，不更新学习；游戏窗口不计算效率，图表固定显示「释放 {释放量}／效率 无／游戏模式不计算」。
@@ -90,7 +90,7 @@ The configured `interval` (60 s default) is the earliest report interval; after 
 ### Windows, lanes and closure
 
 - Six single-flight lanes: process (main/gap/fast retrim), memory (Memory base/target), reclaim (Reclaim target/base), io (volume→filecache), combine (page combining) and emergency. Submission never blocks the caller; callers do not queue when a lane is busy; the controller requests target transactions single-flight with no queue build-up.
-- The window ledger attributes work by completion time: `proc` (main/gap/fast retrim), `reclaim` (Reclaim target and base), `mem` (Memory target and base), `emergency` and `manual` count toward `cycle_freed`; `io` and `combine` are auxiliary and appear only in O and `netMB`. While Guard is running, manual process-round and system-transaction releases/records enter the current window ledger and cycle statistics; manual completion no longer starts a new window. With Guard off, results still return separately via opt_done.
+- The window ledger attributes work by completion time: `proc` (main/gap/fast retrim), `reclaim` (Reclaim target and base), `mem` (Memory target and base), `emergency`, plus manual process-round releases in `proc` and manual system-transaction releases in `manual`, count toward `cycle_freed`; `io` and `combine` are auxiliary and appear only in O and `netMB`. While Guard is running, manual process-round and system-transaction releases/records enter the current window ledger and cycle statistics; manual completion no longer starts a new window. With Guard off, results still return separately via opt_done.
 - Memory Gate: `cleaner._exec_lock` serializes every memory operation counted toward release (main/gap/fast retrim, target, base, manual, emergency); IO and Combine hold no lock. `TargetController` only samples, decides and requests submission from the engine; it calls no cleanup kernel API directly.
 - Actual reporting gate: `_manual_lanes_idle()` checks the six lanes and main/base/emergency/target in-flight state; if work is not settled, a due `interval` only waits. The engine reports and starts the next window after it settles. Internal `_pending_flags` is only a learning-eligibility/diagnostic state: besides true in-flight work it includes terminal non-learning markers game, emergency, deferred, fault and manual; T1 keeps those stable codes. Mode/operation changes are not pending: the window finishes with the old settings and the next window uses the new ones; the summary shows "Next cycle cleanup mode: old→new" or "Cleanup operations change next cycle".
 - ERIS/EFIS learn only from non-game windows with no anomalous pending state. Non-game terminal non-learning rounds still get a display-only `update_state=False` calculation at report time, with every mutable ERIS state restored and no learning. Game windows calculate no efficiency and their chart tooltip is exactly release / efficiency n/a / Game Mode does not calculate.

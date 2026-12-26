@@ -1,15 +1,15 @@
 # MemWise 日志编码规范（T1 / C / B / O / S / R / L / P）
 
-> 适用版本：**6.0.246**（6.0 系列累计 211 条；当前本地构建 6.0.246.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
+> 适用版本：**6.0.247**（6.0 系列累计 211 条；当前本地构建 6.0.247.beta，尚未发布；上一正式版仍为 Releases 最新版本）。
 
 > 高频周期日志采用位置编码：首字段标识类型，字段顺序固定；T1/C/B/O/R/L/P 行不带 `[时间][类别]` 前缀（raw 写出），时间由 T1 的 epoch 提供；`[启动]` 的 S 行带常规前缀。低频 `[启动]`/`[界面]`/`[异常]`/`[配置]` 保留可读文本。
 >
-> **6.0.246 起**：`interval` 是最早播报时刻；守护循环等 `_manual_lanes_idle()` 确认在途工作收齐后才报告并换窗。图表与摘要按已结算正常轮输出，不展示 pending、待定或未闭合。内部 T1/C 的 pending 字段保留为学习资格与排障用稳定诊断码。
+> **6.0.247 起**：`interval` 是最早播报时刻；守护循环等 `_manual_lanes_idle()` 确认在途工作收齐后才报告并换窗。图表与摘要按已结算正常轮输出，不展示 pending、待定或未闭合。内部 T1/C 的 pending 字段保留为学习资格与排障用稳定诊断码。
 
 ## 报告时点、学习资格与诊断
 
 - 报告到点：`interval`（默认 60 秒，10 到 3600 秒）为最早播报时刻。到点后若 `_manual_lanes_idle()` 为 False（lane 或 main/base/emergency/target 在途），只等待，不报告、不换窗、不追加 gap；收齐后才写本轮 T1/C/B/O 与图表并启动下一轮。
-- 窗口账本按完成时间归属：`proc`（进程主轮/gap 轮/快速重清）、`reclaim`（Reclaim 目标与基础）、`mem`（Memory 目标与基础）、`emergency`、`manual`（守护运行中的手动优化）计入释放量；`io`（volume/filecache）与 `combine` 是辅助 lane，不计入 `cycle_freed`，只进入 O 行与 `netMB`。手动结束后不重启窗口、不重置 `_prev_stats`。
+- 窗口账本按完成时间归属：`proc`（进程主轮/gap 轮/快速重清）、`reclaim`（Reclaim 目标与基础）、`mem`（Memory 目标与基础）、`emergency` 计入；守护运行中的手动进程轮释放归 `proc`，其系统事务归 `manual`；这些均计入释放量；`io`（volume/filecache）与 `combine` 是辅助 lane，不计入 `cycle_freed`，只进入 O 行与 `netMB`。手动结束后不重启窗口、不重置 `_prev_stats`。
 - T1/C/B/O 每个报告窗口各写一行；文件日志开启时恒写，关闭时由 `_log_write` 自行门控不落盘。
 - `_pending_flags()` / `_is_closed()` 现为学习资格与诊断口径：除在途 main/base/target/io/comb/reclaim/mem/proc 外，还包括 game、emergency、deferred、fault、manual 等终态；它不再等同“报告不完整”。生产路径由 `_manual_lanes_idle()` 保证实际在途完成后才报告。模式/操作变更不计 pending：本窗按旧设置完成，下一窗口起生效。
 - T1 末列 `pending` 为 `-` 表示无诊断标记；否则为逗号分隔的学习资格/诊断标记（不参与用户播报）：
@@ -26,7 +26,7 @@ T1|epoch|mode|G|mem%|availMB|dur|trim|fail|probe_ok/probe_total|cycle_freed|agg|
 - dur：窗口时长（秒，1 位小数）。
 - trim：成功清理的进程数；fail：失败反馈数。
 - probe_ok/probe_total：试探合格数 / 试探总数（含缺页超预算与未完成）。
-- cycle_freed：本轮计入通道的释放量（MB，1 位小数；`proc` + `reclaim` + `mem` + `emergency` + `manual` 合计）；与 C 的 netMB（周期末可用内存减周期初可用）口径不同。
+- cycle_freed：本轮计入通道的释放量（MB，1 位小数；`proc` + `reclaim` + `mem` + `emergency` + `manual` 合计（手动进程轮在 proc，手动系统事务在 manual））；与 C 的 netMB（周期末可用内存减周期初可用）口径不同。
 - agg：窗口内压力强度峰值与当前值取大（2 位小数）。
 - L3：深度聚合执行次数；deepen_cnt：深清进程数；deepen_MB：深清额外释放（MB，1 位小数）。
 - ws_global_rounds：本窗口计入账本的全局工作集回收轮数（来自 Reclaim 目标事务）。

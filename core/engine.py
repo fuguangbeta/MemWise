@@ -1591,7 +1591,7 @@ class MemWiseEngine:
                         all_l2.extend(r.get("layer2", []))
                         all_probe.extend(r.get("probe", []))
                         if self._running:
-                            self._ledger.add_freed('manual', r.get('freed_bytes', r.get('net_freed', 0)))
+                            self._ledger.add_freed('proc', r.get('freed_bytes', r.get('net_freed', 0)))
                         if round_idx < rounds - 1:
                             time.sleep(2)
                     # 系统事务一次（不随进程轮重复）；full/extreme 走配对 reclaim；IO/Combine 同步。
