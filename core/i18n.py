@@ -478,8 +478,6 @@ _EN = {
     "）已启动": ") started",
         "开始优化（": "Start optimization (",
     "·三轮）…": " · three rounds)…",
-    "第 ": "Round ",
-    "/3 轮完成 · 本轮释放 ": "/3 done · this round freed ",
     " MB · 净下降 ": " MB · net drop ",
     " · 净下降 ": " · net drop ",   # 周期汇总行（2026-12-06 新格式）
     "硬缺页 ": "hard faults ",

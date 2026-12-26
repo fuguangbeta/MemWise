@@ -1001,8 +1001,8 @@ check("once 结束后 _manual_run 复位", c_x2._manual_run is False)
 _evs = [m for t, m in list(eng_x.events.queue)]
 check("once 输出即时优化载荷", any(isinstance(m, dict) and m.get("mode") == "full"
                                    and "released" in m for m in _evs), str(_evs)[:160])
-check("once 轮次日志为 1 轮", any(isinstance(m, str) and "第 1/1 轮完成" in m for m in _evs),
-      str([m for m in _evs if isinstance(m, str)])[:160])
+check("once 只输出本轮释放行，无第1/1轮完成前缀", any(isinstance(m, str) and m.startswith("本轮释放 ") for m in _evs)
+      and not any(isinstance(m, str) and "轮完成" in m for m in _evs), str([m for m in _evs if isinstance(m, str)])[:160])
 
 print("\n[24] 2026-08-30 全量审查批次回归")
 import re as _re26, threading as _th26
@@ -1197,12 +1197,13 @@ check("周期汇总行英文适配（2026-12-06 新格式零中文）",
 check("结果卡头行翻译（2026-12-06 单行格式）",
       _head28 == "⚡ full optimization done · total 468 MB · net drop 296 MB (available 62%→71%)", _head28)
 check("三轮启动文案", tr_msg("开始优化（full·三轮）…") == "Start optimization (full · three rounds)…")
-check("轮次节拍文案", tr_msg("第 2/3 轮完成 · 本轮释放 152 MB") == "Round 2/3 done · this round freed 152 MB")
+check("轮次日志文案直接为本轮释放行", tr_msg("本轮释放 152 MB") == "This round freed 152 MB")
 set_language("zh_CN")
 # 接线静态断言（结果卡整卡输出/过程节拍/载荷扩展/旧重复摘要移除）
 check("结果卡整卡输出（单行，2026-12-06 起不再列进程名单）",
       "_log_batch(card, to_file=True)" in _gui26_src and "by_freed" not in _gui26_src)
-check("过程节拍接线", "本轮释放" in _eng26_src and "第 {round_idx + 1}/{rounds} 轮完成" in _eng26_src)
+check("过程节拍接线：仅本轮释放，无轮次完成前缀", "本轮释放" in _eng26_src
+      and "轮完成 · 本轮释放" not in _eng26_src and "第 {round_idx + 1}/{rounds}" not in _eng26_src)
 check("载荷扩展", '"released": released' in _eng26_src and '"pct0": m0[\'pct\'] if m0 else None' in _eng26_src)
 check("旧重复摘要已移除", "三轮优化合计释放" not in _eng26_src
       and "即时优化完成 · 释放" not in _eng26_src and "开始优化..." not in _gui26_src)
@@ -6207,7 +6208,7 @@ _src73l = open(os.path.join(_ROOT72, "core", "lanes.py"), encoding="utf-8").read
 check("R4b Lane：先释放 busy 再交付 Future；WindowLedger 分源与辅助 lane",
       "先释放 busy 再交付 Future" in _src73l
       and "self._busy = max(0, self._busy - 1)" in _src73l
-      and "class WindowLedger" in _src73l and "COUNTED = ('proc', 'reclaim', 'mem', 'emergency')" in _src73l
+      and "class WindowLedger" in _src73l and "COUNTED = ('proc', 'reclaim', 'mem', 'emergency', 'manual')" in _src73l
       and "AUX = ('io', 'combine')" in _src73l)
 _g73r = open(os.path.join(_ROOT72, "memwise_gui.py"), encoding="utf-8").read()
 check("R5 恢复路径：Map 补绘 + 显式置前/短暂 topmost", all(x in _g73r for x in (
@@ -6263,22 +6264,23 @@ _L73.add({"source": "io", "freed": 99 << 20, "aux_freed": 7 << 20,
 _L73.add({"source": "combine", "freed": 88 << 20, "combine_pages": 11, "combine_ms": 300.0,
           "records": [{"op": "combine", "count": 1, "total": 0, "last": 0, "time": 0.5,
                        "success": 1, "pages": 11, "combine_ms": 300.0}]})
-_L73.add({"source": "manual", "freed": 1000 << 20})
+_L73.add({"source": "manual", "freed": 1000 << 20, "records": [{"op": "manual"}]})
 _L73.add(None); _L73.add({"source": "weird"})
 _L73.add_freed("proc", 2 << 20); _L73.add_freed("io", 4 << 20); _L73.add_freed("nope", 5)
 _sn73 = _L73.snapshot()
-check("A1 source 账本：只计 proc/reclaim/mem/emergency；io/combine aux 不入 freed；manual 不入账",
+check("A1 source 账本：proc/reclaim/mem/emergency/manual计入freed；io/combine仅aux",
       _sn73["sources"]["proc"] == 12 << 20 and _sn73["sources"]["reclaim"] == 20 << 20
       and _sn73["sources"]["mem"] == 5 << 20 and _sn73["sources"]["emergency"] == 3 << 20
+      and _sn73["sources"]["manual"] == 1000 << 20
       and _sn73["sources"]["io"] == 0 and _sn73["sources"]["combine"] == 0
-      and _sn73["freed"] == 40 << 20 and _sn73["aux_freed"] == 11 << 20
+      and _sn73["freed"] == 1040 << 20 and _sn73["aux_freed"] == 11 << 20
       and _sn73["global_rounds"] == 1 and _sn73["global_freed"] == 15 << 20
       and _sn73["combine_pages"] == 11 and _sn73["combine_calls"] == 1
       and _sn73["io_ops"] == 1, str(_sn73)[:260])
 _srcs73 = [(r.get("source"), r.get("op"), r.get("aux")) for r in _sn73["records"]]
-check("A1b 账本记录带 source/aux 标记（manual 不入账）",
+check("A1b 账本记录带 source/aux 标记（manual 也入账）",
       ("reclaim", "global", False) in _srcs73 and ("io", "volume", True) in _srcs73
-      and ("combine", "combine", True) in _srcs73 and not any(x[0] == "manual" for x in _srcs73),
+      and ("combine", "combine", True) in _srcs73 and ("manual", "manual", False) in _srcs73,
       str(_srcs73))
 _lr73o = PareLearner(); _j73o = PareJudger(_lr73o, {"never": [], "efis_params": {}}); _c73o = PareCleaner(_j73o)
 _E73o = MemWiseEngine(_lr73o, _j73o, _c73o, EfisController(state_path=None), _FakeSniffer(),
@@ -6626,15 +6628,18 @@ _ops73m.manual_round = lambda cleaner, mode, ops, **kw: (
     _fake_res73("manual", 12 << 20, [{"op": "global", "count": 1}]))[1]
 _sleep73m = time.sleep; _sleeps73m = []
 time.sleep = lambda s: _sleeps73m.append(s)
+_E73m._running = True
 try:
     _E73m._opt_worker("full", ["ws", "modified"])
     _evs73m = []
     while not _E73m.events.empty():
         _evs73m.append(_E73m.events.get())
+    _led73m = _E73m._ledger.snapshot()
 finally:
     time.sleep = _sleep73m
     _c73m.run_process = _orig_rp73m; _c73m.optimize = _orig_opt73m
     _ops73m.manual_round = _orig_mr73m
+    _E73m._running = False
     _E73m.shutdown()
 _rounds73m = [x for x in _e73m if x[0] == "rp"]
 check("F1 手动 3 轮：run_process×3 + manual_round×1（系统事务仅一次，不调用 cleaner.optimize）",
@@ -6642,13 +6647,18 @@ check("F1 手动 3 轮：run_process×3 + manual_round×1（系统事务仅一�
       and _e73m[-1][0] == "mr" and _e73m[-1][1] == "full"
       and _e73m[-1][2] == ["ws", "modified"] and _e73m[-1][3].get("game") is False,
       str(_e73m))
-check("F1b 手动 3 轮节拍/事件：两轮间 2s；第 1/3..3/3 与 opt_done；标志复位",
+_mopt73m = [m for t, m in _evs73m if t == "opt_done" and isinstance(m, dict)]
+check("F1b 手动3轮节拍/事件：两轮间2s；仅本轮释放×3无轮次完成前缀；opt_done/标志复位",
       _sleeps73m == [2, 2]
-      and sum(1 for t, m in _evs73m if isinstance(m, str) and "轮完成" in m) == 3
-      and any(t == "opt_done" and isinstance(m, dict) and m.get("mode") == "full" and "released" in m
-              for t, m in _evs73m)
+      and sum(1 for t, m in _evs73m if isinstance(m, str) and m.startswith("本轮释放 ")) == 3
+      and not any(isinstance(m, str) and "轮完成" in m for t, m in _evs73m)
+      and bool(_mopt73m) and _mopt73m[0].get("released") == 15.0
       and _c73m._manual_run is False and _E73m._manual_active is False,
       str((_sleeps73m, _evs73m))[:260])
+check("F1c 手动释放入当前窗口：process 3MB + system 12MB = manual源15MB，计入周期总释放",
+      _led73m["sources"].get("manual") == 15 << 20 and _led73m["freed"] == 15 << 20
+      and any(r.get("source") == "manual" and r.get("aux") is False for r in _led73m["records"]),
+      str(_led73m)[:260])
 
 # ── FW-2.0 架构测试 G：MemoryPriority 1/5 与读回原值恢复（cleaner 行为级，打桩）──
 _lr73p = PareLearner(); _lr73p.thompson_score = lambda n: 0.9

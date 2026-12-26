@@ -1202,7 +1202,6 @@ class MemWiseEngine:
         self._target_pending = False
         self._emergency_done_cycle = False
         self._manual_active = False
-        self._manual_restart = False
         self._prev_stats = {}
         self._last_process_freed = 0
         self._last_process_ws = None
@@ -1582,6 +1581,7 @@ class MemWiseEngine:
                     m0 = winapi.get_memory_status()
                     all_l2 = []; all_probe = []
                     freed0 = self.cleaner.summary()['freed_mb']
+                    _man_led_before = int(self._ledger.snapshot().get('freed') or 0) if self._running else 0
                     for round_idx in range(rounds):
                         if round_idx > 0:
                             snaps = self._snap()
@@ -1590,7 +1590,9 @@ class MemWiseEngine:
                                                      deadline=time.time() + 30, set_mode=True)
                         all_l2.extend(r.get("layer2", []))
                         all_probe.extend(r.get("probe", []))
-                        self.events.put(('log', f"第 {round_idx + 1}/{rounds} 轮完成 · 本轮释放 {r.get('net_freed', 0) / (1 << 20):.0f} MB"))
+                        if self._running:
+                            self._ledger.add_freed('manual', r.get('freed_bytes', r.get('net_freed', 0)))
+                        self.events.put(('log', f"本轮释放 {r.get('net_freed', 0) / (1 << 20):.0f} MB"))
                         if round_idx < rounds - 1:
                             time.sleep(2)
                     # 系统事务一次（不随进程轮重复）；full/extreme 走配对 reclaim；IO/Combine 同步。
@@ -1598,10 +1600,18 @@ class MemWiseEngine:
                     sysr = system_ops.manual_round(self.cleaner, mode, ops,
                                                    game=self.cleaner.game_mode,
                                                    combine_enabled=CFG.get("combine_enabled", True))
+                    if self._running:
+                        self._ledger.add(sysr)
+                        with self._win_lock:
+                            self._cycle_l2.extend(all_l2)
                     self._save_learner()
                     m1 = winapi.get_memory_status()
                     freed1 = self.cleaner.summary()['freed_mb']
-                    released = max(0.0, freed1 - freed0)
+                    if self._running:
+                        _man_led_after = int(self._ledger.snapshot().get('freed') or 0)
+                        released = max(0.0, (_man_led_after - _man_led_before) / float(1 << 20))
+                    else:
+                        released = max(0.0, freed1 - freed0)
                     net = 0
                     try:
                         if m0 and m1:
@@ -1620,14 +1630,7 @@ class MemWiseEngine:
                         "released": 0.0, "net": 0, "pct0": None, "pct1": None}))
         finally:
             self.cleaner._manual_run = False
-            try:
-                self._prev_stats = dict(self.cleaner.summary())
-            except Exception:
-                pass
-            if self._running:
-                self._manual_restart = True
-            else:
-                self._manual_active = False
+            self._manual_active = False
 
     # ── FW-2.0 固定报告 tick / 异步 lane / 闭合窗口 ──
 
@@ -2849,7 +2852,6 @@ class MemWiseEngine:
     def _dae_worker(self):
         self._ensure_workers()
         self._running = True
-        self._manual_restart = False
         self._interval = self._effective_interval(CFG.get('interval', 60))
         self._target_quiet_s = min(10.0, max(2.0, self._interval * 0.15))
         self._gap_seconds_eff = max(8.0, min(20.0, int(CFG.get('gap_seconds', 12) or 12)))
@@ -2873,12 +2875,6 @@ class MemWiseEngine:
             while self._running:
                 now_mono = time.monotonic()
                 now_wall = time.time()
-                if self._manual_restart:
-                    self._manual_restart = False
-                    self._rotate_window(now_mono)
-                    self._start_window(now_mono, now_wall)
-                    self._manual_active = False
-                    continue
                 if self._manual_active:
                     time.sleep(0.2)
                     continue

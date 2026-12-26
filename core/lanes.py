@@ -97,7 +97,7 @@ class Lane:
 
 class WindowLedger:
     """按完成时间累计一个报告窗口的源/操作账本。线程安全。"""
-    COUNTED = ('proc', 'reclaim', 'mem', 'emergency')
+    COUNTED = ('proc', 'reclaim', 'mem', 'emergency', 'manual')
     AUX = ('io', 'combine')
 
     def __init__(self):
@@ -122,8 +122,6 @@ class WindowLedger:
         if not result or not isinstance(result, dict):
             return
         src = result.get('source') or 'mem'
-        if src == 'manual':
-            return
         with self._lock:
             if src in self._sources:
                 self._sources[src] += int(result.get('freed') or 0) if src in self.COUNTED else 0
