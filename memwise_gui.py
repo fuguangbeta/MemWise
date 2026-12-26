@@ -3307,11 +3307,10 @@ class MemWiseGUI:
             _save_cfg()
         gp_lbl = ttk.Label(gf, text=tr("进程间隙清理节奏: ") + f"{gap_val.get()} " + tr("秒"), foreground="#555")
         gp_lbl.pack(anchor="w", pady=(6,0))
-        self._add_tip(gp_lbl, "「进程间隙清理节奏」\n"
-                         "1. 可设置为 8~20 秒，默认 12 秒；运行时按每进程释放与回涨在 8~20 秒内自适应（释放变好或回涨加快时收紧、变差时放宽）\n"
-                         "2. 间隙帧只做快照、游戏/紧急检测、快速回清与间隙进程清理，不做系统级清理\n"
-                         "3. 系统清理由目标事务、内存基础/目标、IO 与页面合并等独立 lane 执行，不受此间隔控制\n"
-                         "4. 间隔越短间隙进程清理越密，快照与进程轮开销相应增加")
+        self._add_tip(gp_lbl, "「进程间隔清理周期」\n"
+                         "1. 可设置全部进程默认间隔为 8~20 秒，默认 12 秒\n"
+                         "2. 运行时将在默认值上按每进程释放与回涨在 8~20 秒内自适应\n"
+                         "⚠ 间隔越短间，清理越频繁，开销将相应增加")
         gp_sl = ttk.Scale(gf, from_=8, to=20, variable=gap_val, orient="horizontal",
                          command=lambda v: gp_lbl.config(text=tr("进程间隙清理节奏: ") + f"{int(float(v))} " + tr("秒")))
         gp_sl.bind("<ButtonRelease-1>", lambda e: set_gap(gap_val.get()))
