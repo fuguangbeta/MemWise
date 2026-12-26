@@ -48,11 +48,11 @@ One complete pass consists of the process main round, base coverage and auxiliar
 | 压力控制（1 秒） | 采样占用、更新 B 窗口与触发线；full/extreme 超过目标减 2 个百分点、normal/deep 超过目标，且非游戏/手动/拖拽/报告前静默、冷却结束、目标合法、lane 空闲时提交目标事务。只做决策与提交，不直接调用内核清理。 |
 | 快照帧（full/extreme 2 秒；normal/deep 3 秒） | 抓取快照、检测游戏、处理紧急触发、执行快速重清（最多 5 个高回填进程，非阻塞获取 Memory Gate），并按 `gap_seconds` 的 8 到 20 秒自适应间隔提交 gap 进程轮（只做进程，不触发系统操作）。 |
 | 进程主轮 + 基础覆盖 | 窗口起点提交主轮；主轮完成后提交基础覆盖（normal/deep：self→modified→standby→registry；full/extreme：self→registry 后 modified→standby）。 |
-| 报告 tick（`interval`，默认 60 秒） | 固定节拍输出 T1/C/B/O 与图表并开启新窗口；不等待在途任务；未闭合窗口用 pending 标记，完成量计入后续窗口。 |
-| 手动优化 | 暂停守护调度与报告，等待 lane 收敛，独占 Memory Gate；进程 1/3 轮后执行一次系统事务；结束后开启新窗口。 |
+| 报告时点（`interval`，默认 60 秒） | 该周期是最早播报时刻。到点先查实际在途 lane/事务；未收齐就等待，不报告、不换窗、不追加 gap。收齐后输出本轮 T1/C/B/O 与图表并开启下一轮；用户摘要与图表不出现待定/待完成/未闭合。 |
+| 手动优化 | 暂停守护调度与报告，等待 lane 收敛，独占 Memory Gate；进程 1/3 轮后执行一次系统事务。守护运行中把进程轮与系统事务释放量、records 并入当前窗口账本与周期统计；结束不重启窗口、不重置基线。 |
 | 紧急清理 | 窗口起点或快照帧满足阈值且本窗口未触发、非手动时立即提交；full 进程参数加有限的系统操作；窗口标记后不学习。 |
 
-**统计周期长度恒为设定值**（默认 60 秒；T1/C/B/O 与图表按此输出）；周期长度不受内存波动影响。回涨快时不改写报告节拍，只收紧 gap 间隔并让目标事务在满足条件时更早提交。
+**报告周期以 `interval`（默认 60 秒）为最早播报间隔**；到点后等待在途清理收齐，再输出完整结算轮。回涨快时不改写配置周期，只收紧 gap 间隔并让目标事务在满足条件时更早提交。
 
 - 目标触发：有效目标 = 模式固定目标（normal 50 / deep 40 / full 30 / extreme 20；EFIS 不再调整）；full/extreme 在占用超过目标减 2 个百分点时触发，normal/deep 在超过目标时触发；鼠标拖拽、游戏、手动优化与报告前静默期间跳过。
 - 目标冷却从**完成时**开始：full 3 秒、extreme 3 秒、deep 3 秒、normal 30 秒。normal/deep 的低产 = 释放 <64MB **或**完成后占用仍高于目标 +1 个百分点；**full/extreme 为 B 优先，只按释放 <64MB 低产，完成后仍高于 20 不触发结果退避**；连续 2 次后按 ×2 退避，上限 60 秒；释放 ≥64MB 且不再低产才清零；切换模式时只重置目标模式的冷却与低产状态。目标是压力目标，不提供物理硬保证；extreme 20 为 best-effort，实际占用可能因物理底面、系统回涨、冷却/静默/游戏跳过而高于目标。
@@ -66,11 +66,11 @@ One complete pass consists of the process main round, base coverage and auxiliar
 | Pressure control (1 s) | Samples usage, updates the B window and trigger line; submits a target transaction when full/extreme is above the target minus 2 points or normal/deep is above the target, and when not in a game, not manual, not dragging, outside the pre-report quiet period, after the cooldown, with target operations authorised and the lane idle. Decision and submission only; it calls no kernel cleanup directly. |
 | Snapshot frame (full/extreme 2 s; normal/deep 3 s) | Takes a snapshot, detects games, handles the emergency trigger and runs fast retrims (up to 5 high-refill processes, acquiring the Memory Gate non-blockingly); submits a gap process round at the adaptive `gap_seconds` interval of 8 to 20 seconds (process work only, no system operations). |
 | Main round + base coverage | Submits the main round at window start and base coverage after the main round (normal/deep: self→modified→standby→registry; full/extreme: self→registry, then modified→standby). |
-| Report tick (`interval`, 60 s default) | Emits T1/C/B/O and the chart on the fixed beat and starts a new window; waits for no in-flight task; an unclosed window is marked pending and its completed work counts in a later window. |
-| Manual optimization | Pauses guard scheduling and reporting, waits for lanes to drain and holds the Memory Gate exclusively; runs 1 or 3 process rounds followed by one system transaction; starts a new window afterwards. |
+| Report point (`interval`, 60 s default) | The interval is the earliest report time. When due, the engine checks actual in-flight lanes/transactions; if work is still running it waits without reporting, rotating the window or submitting more gap work. Once idle it emits this round's T1/C/B/O and chart, then starts the next round. User summaries and charts show no pending/TBD/unclosed states. |
+| Manual optimization | Pauses guard scheduling and reporting, waits for lanes to drain and holds the Memory Gate exclusively; runs 1 or 3 process rounds followed by one system transaction. While Guard is running, its process-round/system-transaction releases and records join the current window ledger and cycle statistics; completion neither restarts the window nor resets the baseline. |
 | Emergency cleanup | Submitted immediately at window start or a snapshot frame when the threshold is met, the window has not triggered it and manual work is not running; full process parameters plus limited system work; the window is marked and excluded from learning. |
 
-The statistics cycle length is always the configured value (60 s by default; T1/C/B/O and the chart follow it); the cycle length is unaffected by memory fluctuations. Fast refill does not rewrite the report beat: it only tightens the gap interval and lets target transactions submit earlier when their conditions are met.
+The configured `interval` (60 s default) is the earliest report interval; after it is reached the engine waits for in-flight cleanup to settle, then outputs one complete settled round. Fast refill does not rewrite the configured interval: it only tightens the gap interval and lets target transactions submit earlier when eligible.
 
 - Target trigger: effective target = fixed mode target (normal 50 / deep 40 / full 30 / extreme 20; EFIS no longer changes it); full/extreme trigger above the target minus 2 points, normal/deep above the target; skipped during mouse drag, games, manual optimization and the pre-report quiet period.
 - The target cooldown starts at **completion**: full 3 s, extreme 3 s, deep 3 s, normal 30 s. For normal/deep/full low yield means release <64MB **or** usage still above target +1 point after completion; **extreme is B-first and counts only release <64MB as low yield, so being above 20 after a target does not trigger result backoff**; two consecutive low results double the cooldown up to 60 s; only release ≥64MB without a low result clears it; switching modes resets only the new mode's cooldown and low-yield state. A target is a pressure goal, not a physical guarantee: the physical floor, system refill, cooldown/quiet periods and game skips can leave usage above it.
@@ -80,22 +80,22 @@ The statistics cycle length is always the configured value (60 s by default; T1/
 ### 窗口、lane 与闭合
 
 - 六个单飞 lane：process（主轮/gap 轮/快速重清）、memory（Memory 基础/目标）、reclaim（Reclaim 目标/基础）、io（volume→filecache）、combine（页合并）、emergency（紧急）。提交不阻塞调用方；忙时调用方不排队；目标事务由控制器单飞请求，不排队堆积。
-- 窗口账本按完成时间归属：`proc`（进程主轮/gap 轮/快速重清）、`reclaim`（Reclaim 目标与基础）、`mem`（Memory 目标与基础）、`emergency` 计入 `cycle_freed`；`io` 与 `combine` 为辅助源，只进 O 与 `netMB`。守护运行中的手动优化：进程轮与系统事务释放量、records 并入当前窗口账本和周期统计，手动结束不重启窗口；关闭守护时的手动结果仍由 opt_done 独立返回。
+- 窗口账本按完成时间归属：`proc`（进程主轮/gap 轮/快速重清）、`reclaim`（Reclaim 目标与基础）、`mem`（Memory 目标与基础）、`emergency`、`manual` 计入 `cycle_freed`；`io` 与 `combine` 为辅助源，只进 O 与 `netMB`。守护运行中的手动优化：进程轮与系统事务释放量、records 并入当前窗口账本和周期统计，手动结束不重启窗口；关闭守护时的手动结果仍由 opt_done 独立返回。
 - Memory Gate：`cleaner._exec_lock` 串行所有计入释放的内存操作（主轮/gap/快速重清、目标、基础、手动、紧急）；IO 与 Combine 不持锁；`TargetController` 只做采样、触发判断并请求引擎提交，不直接调用任何清理内核 API。
-- 报告窗口闭合条件：进程主轮与基础覆盖完成且无挂起；IO 与 Combine 完成；目标事务无在途（提交或回调未完成）；手动优化不在途；窗口内没有游戏、紧急清理、主轮截断（deferred）或故障；六个 lane 均空闲。T1 末列 `pending` 为 `-` 即闭合，否则列出未完成标记（main、base、game、emergency、deferred、fault、manual、target、io、comb、reclaim、mem、proc；`target` 覆盖目标事务提交/回调在途，`proc` 表示 process lane 仍在途，含主轮/gap 轮提交窗口）。模式/操作切换不计 pending：本窗按旧模式/旧操作完成并正常计算效率，下一窗口起生效，摘要显示「下回合清理模式：旧→新」或「下回合清理操作已变更」。
-- 学习只在闭合且非游戏的窗口进行：未闭合窗口与游戏窗口不计算效率分、不进入 ERIS/EFIS 学习，其完成量计入后续窗口。
-- 汇总行：pending 且本轮完成量为 0 时显示「本轮优化统计待定（清理仍在进行，完成量计入后续窗口） · 待完成：…」；闭合且真实完成量为 0 时显示 0.0MB、不计算百分比；pending 但完成量 >0 时照常显示本轮数值并追加待完成标记。待完成标记在摘要中显示为可读中文（英文界面自动翻译，如「进程主轮」「目标事务」）；T1 中仍写稳定代码。模式/操作变更另追加「下回合清理模式：旧→新」或「下回合清理操作已变更」。
-- 图表：最新窗口 pending 且释放为 0 时标题为「本次优化 待定」，否则显示释放量；悬停对 pending 且释放为 0 的柱显示「释放 待定」并附「本轮清理尚未完成（完成量计入后续窗口）」；未闭合柱效率显示「未闭合，不计算效率」，游戏窗显示「游戏窗，不计算效率」。
+- 实际报告门：`_manual_lanes_idle()` 检查六个 lane 与 main/base/emergency/target 在途状态；未收齐时 `interval` 到点也只等待，收齐才报告并换窗。内部 `_pending_flags` 仅用于学习资格与排障：除实际在途外还含 game、emergency、deferred、fault、manual 等不参与学习的终态；T1 末列仍写这些稳定编码。模式/操作切换不算 pending：本窗按旧设置完成，下一窗口起生效，摘要显示「下回合清理模式：旧→新」或「下回合清理操作已变更」。
+- ERIS/EFIS 只学习无 pending 异常且非游戏的窗口。非游戏的终态不学习轮在报告时仍做 `update_state=False` 的无副作用展示计算并恢复全部 ERIS 可变状态，不更新学习；游戏窗口不计算效率，图表固定显示「释放 {释放量}／效率 无／游戏模式不计算」。
+- 摘要行：每个上报窗口都按真实释放量正常显示「本轮优化 … · 净下降 … · 硬缺页 … · 试探 …」；真实完成量为 0 显示 0.0MB。待定/待完成字样已从用户播报移除；模式/操作变更另追加「下回合清理模式：旧→新」或「下回合清理操作已变更」。内部 pending 只写 T1/C 稳定诊断。
+- 图表：标题显示实际释放量（0 也显示 0.0MB）；正常数值轮悬停显示释放量、数值效率与主导因素；游戏窗口悬停固定三行「释放 {释放量}／效率 无／游戏模式不计算」。真实计算异常保留「效率 未计算（计算异常）」；不再有 pending、待定或未闭合悬停态。
 
 ### Windows, lanes and closure
 
 - Six single-flight lanes: process (main/gap/fast retrim), memory (Memory base/target), reclaim (Reclaim target/base), io (volume→filecache), combine (page combining) and emergency. Submission never blocks the caller; callers do not queue when a lane is busy; the controller requests target transactions single-flight with no queue build-up.
-- The window ledger attributes work by completion time: `proc` (main/gap/fast retrim), `reclaim` (Reclaim target and base), `mem` (Memory target and base) and `emergency` count toward `cycle_freed`; `io` and `combine` are auxiliary and appear only in O and `netMB`. While Guard is running, manual process-round and system-transaction releases/records enter the current window ledger and cycle statistics; manual completion no longer starts a new window. With Guard off, results still return separately via opt_done.
+- The window ledger attributes work by completion time: `proc` (main/gap/fast retrim), `reclaim` (Reclaim target and base), `mem` (Memory target and base), `emergency` and `manual` count toward `cycle_freed`; `io` and `combine` are auxiliary and appear only in O and `netMB`. While Guard is running, manual process-round and system-transaction releases/records enter the current window ledger and cycle statistics; manual completion no longer starts a new window. With Guard off, results still return separately via opt_done.
 - Memory Gate: `cleaner._exec_lock` serializes every memory operation counted toward release (main/gap/fast retrim, target, base, manual, emergency); IO and Combine hold no lock. `TargetController` only samples, decides and requests submission from the engine; it calls no cleanup kernel API directly.
-- A report window is closed when the process main round and base coverage are complete with nothing pending, IO and Combine are complete, no target transaction is in flight (submission or callback), manual work is not running, the window saw no game, emergency cleanup, main-round truncation (deferred) or fault, and all six lanes are idle. The final T1 field `pending` is `-` when closed; otherwise it lists the incomplete markers (main, base, game, emergency, deferred, fault, manual, target, io, comb, reclaim, mem, proc; `target` covers a target transaction in submission/callback, and `proc` means the process lane is in flight, including the main/gap submission window). Mode/operation changes are not pending: the current window finishes under the old mode/operations and calculates efficiency normally; the new setting starts with the next window, and the summary shows "Next cycle cleanup mode: old→new" or "Cleanup operations change next cycle".
-- Learning happens only in closed, non-game windows: unclosed and game windows compute no efficiency score and do not feed ERIS/EFIS learning; their completed work counts in a later window.
-- Summary line: when pending and the window's completed volume is 0 it shows 「本轮优化统计待定（清理仍在进行，完成量计入后续窗口） · 待完成：…」; a closed window with a true zero shows 0.0MB and no percentage; a pending window with completed volume >0 shows the usual numbers plus the pending markers. Pending markers are shown as readable labels in the summary (translated in English); T1 keeps stable codes. Mode/operation changes append "Next cycle cleanup mode: old→new" or "Cleanup operations change next cycle".
-- Chart: when the latest window is pending with zero release the title is 「本次优化 待定」, otherwise it shows the release; hovering a pending zero-release bar shows 「释放 待定」 plus 「本轮清理尚未完成（完成量计入后续窗口）」; an unclosed bar shows 「未闭合，不计算效率」 and a game window shows 「游戏窗，不计算效率」.
+- Actual reporting gate: `_manual_lanes_idle()` checks the six lanes and main/base/emergency/target in-flight state; if work is not settled, a due `interval` only waits. The engine reports and starts the next window after it settles. Internal `_pending_flags` is only a learning-eligibility/diagnostic state: besides true in-flight work it includes terminal non-learning markers game, emergency, deferred, fault and manual; T1 keeps those stable codes. Mode/operation changes are not pending: the window finishes with the old settings and the next window uses the new ones; the summary shows "Next cycle cleanup mode: old→new" or "Cleanup operations change next cycle".
+- ERIS/EFIS learn only from non-game windows with no anomalous pending state. Non-game terminal non-learning rounds still get a display-only `update_state=False` calculation at report time, with every mutable ERIS state restored and no learning. Game windows calculate no efficiency and their chart tooltip is exactly release / efficiency n/a / Game Mode does not calculate.
+- Summary line: every reported window uses the normal line 「本轮优化 … · 净下降 … · 硬缺页 … · 试探 …」 with the real released amount; a true zero shows 0.0MB. TBD/pending markers are gone from user-facing text. A mode/operation change additionally appends "Next cycle cleanup mode: old→new" or "Cleanup operations change next cycle". Internal pending is diagnostic only in T1/C.
+- Chart: the title shows the actual released amount (0 shows 0.0MB). A normal numeric round hovers with its release, numeric efficiency and leading factors. A game window always hovers exactly three lines: release / efficiency n/a / Game Mode does not calculate. Genuine calculation failure keeps the calculation-error wording. No pending, TBD or unclosed hover state exists.
 
 ### 游戏与紧急
 
@@ -165,7 +165,7 @@ Block reasons use short codes: core for system-critical processes, dir for insuf
 
 日志区每条消息固定占一个图标位，图标统一使用程序自绘的默认图标，正文原样保留。面板按组写入：组内完整显示，组与组之间按 7 行判定，新组放不下就先清旧内容，因此最近一组总是完整显示。
 
-进程排行打开时即时采集一次，之后每 10 秒刷新；守护运行中直接复用守护线程的快照，不产生额外采样开销。图表、汇总与统计栏读取同一份窗口账本与 ERIS 结果：未闭合窗口按 pending 标记、不计算效率，游戏窗口不计算效率；效率只在闭合且非游戏的窗口产生。
+进程排行打开时即时采集一次，之后每 10 秒刷新；守护运行中直接复用守护线程的快照，不产生额外采样开销。图表、汇总与统计栏读取同一份窗口账本与 ERIS 结果：每个上报点都是已结算轮；ERIS/EFIS 只对符合学习资格的窗口更新状态，其他终态次轮只做无副作用展示计算，游戏窗口不计算效率。
 
 工作集上限作用于物理占用而非提交内存，规则最多 32 条；系统目录下的进程不允许设置；连续失败的规则降低重试频率。
 
@@ -292,7 +292,7 @@ Diagnosis evidence (10 operational parameters only):
 
 **自标定基线（冻结后不再漂移）**：每台机器、每种清理模式在跳过前 200 轮预热后，再积累 300 轮标定窗口，用**自己的分位**建立基线并**冻结**——因此同一个表现**永远得到同一个分数**，读数不随使用时段或当天做什么而变。标定期间基线先以出厂种子起步，随窗口实测逐步混合收敛（标定窗口前 30 轮仍用种子，30 到 150 轮线性掺入实测分位，150 轮后完全使用窗口实测），冻结瞬间不跳变。基线存放在 `memwise_eris_calib.json`（schema v6）：不随配置包导出（机器相关）、恢复默认时清除；删除该文件即重新自标定；旧版校准文件会先备份为 `.vN.bak`（无版本号时为 `.old.bak`）后忽略并重建。**长期偏离自检**：冻结时记录窗口总分中位对应的期望读数，之后近 200 轮总分中位与期望值相差超过 15 个百分点（说明基线不再描述这台机器）时，自动重标一次并在日志诊断行留痕。**四种清理模式彼此独立**：各自持有冻结基线、参与合成的维度、平滑窗口与上一轮判定基线——切换模式不会把上一模式的数值带进新模式，也不会破坏另一个模式已积累的窗口（切换后的第一轮只提示「分析中」，从下一轮起用新模式自己的数据比较）。平滑窗口文件为 `memwise_eris_ewma.json`（schema v9）；旧版文件先备份为 `.vN.bak` 后忽略重建。
 
-未闭合窗口与游戏窗口不计算效率，也不进入标定或平滑；它们的完成量计入后续窗口。闭合窗口的 ERIS 结果同时写入 C 行与图表；C 行在未闭合时把效率总分与 K 记为 0、五维分/原始值/有效维/校准样本记为 `-`。
+游戏窗口和其他无学习资格终态轮不更新 ERIS 标定或平滑；它们在报告时只产生无副作用的展示结果，不污染学习状态。有学习资格的窗口，其 ERIS 结果同时写入 C 行与图表；C 行对非学习窗口仍把效率总分与 K 记为 0、五维分/原始值/有效维/校准样本记为 `-`。
 
 影响因素（词条）判定：效率上升时，在本轮分数也上升的维度中取分数最高者报正面词条；效率下降时，在本轮分数也下降的维度中取分数最低者报负面词条；两轮变化不足 1 个百分点显示「相对平稳」；同一维度的正反两面不会在相邻两轮接连出现，避免同一信息正着说反着说来回复读。连续三轮同向时追加「🔥持续改善」/「⚠持续下滑」标签（仅在 50–100% 区间内）。前 3 轮为收敛期，显示「影响因素分析中…」；效率 ≥100% 折点显示金色并标注「🚀效率超常」，≤50% 显示珊瑚红并标注「⚠效率较低」。鼠标悬浮可查看真实数值及当轮主导因素；图表区域下方标注平均效率与关键统计指标。
 
@@ -333,7 +333,7 @@ MemWise/
 │  ├─ memwise_eris_calib.json  效率冻结基线（不随配置包）
 │  └─ import_export/      配置包导出、自动备份与待导入
 ├─ core/                  引擎实现（全部 27 个模块）
-│  ├─ engine.py           守护循环、固定报告 tick、窗口账本、ERIS 状态
+│  ├─ engine.py           守护循环、结算报告时点、窗口账本、ERIS 状态
 │  ├─ lanes.py            异步单飞 lane 与窗口账本
 │  ├─ ops.py              系统操作执行器（唯一系统原语入口）
 │  ├─ pressure.py         1 秒目标控制器（只决策与提交）

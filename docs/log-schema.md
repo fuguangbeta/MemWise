@@ -4,17 +4,17 @@
 
 > 高频周期日志采用位置编码：首字段标识类型，字段顺序固定；T1/C/B/O/R/L/P 行不带 `[时间][类别]` 前缀（raw 写出），时间由 T1 的 epoch 提供；`[启动]` 的 S 行带常规前缀。低频 `[启动]`/`[界面]`/`[异常]`/`[配置]` 保留可读文本。
 >
-> **2026-12-27 · 6.0.246 报告语义覆盖**：周期 tick 仅决定最早播报时刻，守护循环等实际在途工作完成才调用报告并换窗；图表与摘要不再展示 pending/待定/未闭合（游戏窗只用定稿三行文案）。内部 T1/C 的 pending 稳定诊断码保留用于排障与学习资格门。
+> **6.0.246 起**：`interval` 是最早播报时刻；守护循环等 `_manual_lanes_idle()` 确认在途工作收齐后才报告并换窗。图表与摘要按已结算正常轮输出，不展示 pending、待定或未闭合。内部 T1/C 的 pending 字段保留为学习资格与排障用稳定诊断码。
 
-## 报告窗口与闭合
+## 报告时点、学习资格与诊断
 
-- 报告按固定 tick 输出：周期长度取 `interval`（默认 60 秒，10 到 3600 秒），与清理任务是否完成无关；报告线程不等待任何清理 job。
-- 窗口账本按完成时间归属：`proc`（进程主轮/gap 轮/快速重清）、`reclaim`（Reclaim 目标与基础）、`mem`（Memory 目标与基础）、`emergency` 计入释放量；`io`（volume/filecache）与 `combine` 是辅助 lane，不计入 `cycle_freed`，只进入 O 行与 `netMB`。
+- 报告到点：`interval`（默认 60 秒，10 到 3600 秒）为最早播报时刻。到点后若 `_manual_lanes_idle()` 为 False（lane 或 main/base/emergency/target 在途），只等待，不报告、不换窗、不追加 gap；收齐后才写本轮 T1/C/B/O 与图表并启动下一轮。
+- 窗口账本按完成时间归属：`proc`（进程主轮/gap 轮/快速重清）、`reclaim`（Reclaim 目标与基础）、`mem`（Memory 目标与基础）、`emergency`、`manual`（守护运行中的手动优化）计入释放量；`io`（volume/filecache）与 `combine` 是辅助 lane，不计入 `cycle_freed`，只进入 O 行与 `netMB`。手动结束后不重启窗口、不重置 `_prev_stats`。
 - T1/C/B/O 每个报告窗口各写一行；文件日志开启时恒写，关闭时由 `_log_write` 自行门控不落盘。
-- 闭合条件：进程主轮与基础覆盖完成且无挂起，IO 与 Combine 完成，目标事务无在途（提交或回调未完成），手动优化不在途，窗口内没有游戏、紧急清理、主轮截断（deferred）或 lane 故障，且六个 lane 均空闲。模式/操作变更不计 pending：本窗按旧模式/旧操作完成，下一窗口起生效。
-- T1 末列 `pending` 为 `-` 表示窗口已闭合；否则为逗号分隔的未完成标记：
+- `_pending_flags()` / `_is_closed()` 现为学习资格与诊断口径：除在途 main/base/target/io/comb/reclaim/mem/proc 外，还包括 game、emergency、deferred、fault、manual 等终态；它不再等同“报告不完整”。生产路径由 `_manual_lanes_idle()` 保证实际在途完成后才报告。模式/操作变更不计 pending：本窗按旧设置完成，下一窗口起生效。
+- T1 末列 `pending` 为 `-` 表示无诊断标记；否则为逗号分隔的学习资格/诊断标记（不参与用户播报）：
   `main`（进程主轮）、`base`（基础覆盖）、`game`（窗口内检测到游戏）、`emergency`、`deferred`（主轮因预算截断）、`fault`（lane 异常或结果缺失）、`manual`（手动优化在途）、`target`（目标事务提交或回调在途；覆盖 lane 完成到回调之间的竞态）、`io`、`comb`、`reclaim`、`mem`、`proc`（process lane 仍在途，含主轮/gap 轮提交窗口）。
-- 学习只在闭合且非游戏的窗口发生：未闭合窗口或游戏窗口不计算效率分，也不进入 ERIS/EFIS 学习；其完成量计入后续窗口。
+- ERIS/EFIS 只学习无 pending 异常且非游戏的窗口。报告时，非游戏终态不学习轮仍会计算仅供展示的 ERIS 结果：`update_state=False`，随后恢复全部 ERIS 可变状态，不更新平滑、校准、前值或趋势。游戏窗口效率为 None，固定显示「释放 {释放量}／效率 无／游戏模式不计算」。
 
 ## T1（每报告窗口一行，26 列）
 
@@ -26,7 +26,7 @@ T1|epoch|mode|G|mem%|availMB|dur|trim|fail|probe_ok/probe_total|cycle_freed|agg|
 - dur：窗口时长（秒，1 位小数）。
 - trim：成功清理的进程数；fail：失败反馈数。
 - probe_ok/probe_total：试探合格数 / 试探总数（含缺页超预算与未完成）。
-- cycle_freed：本轮计入通道的释放量（MB，1 位小数；`proc` + `reclaim` + `mem` + `emergency` 合计）；与 C 的 netMB（周期末可用内存减周期初可用）口径不同。
+- cycle_freed：本轮计入通道的释放量（MB，1 位小数；`proc` + `reclaim` + `mem` + `emergency` + `manual` 合计）；与 C 的 netMB（周期末可用内存减周期初可用）口径不同。
 - agg：窗口内压力强度峰值与当前值取大（2 位小数）。
 - L3：深度聚合执行次数；deepen_cnt：深清进程数；deepen_MB：深清额外释放（MB，1 位小数）。
 - ws_global_rounds：本窗口计入账本的全局工作集回收轮数（来自 Reclaim 目标事务）。
@@ -54,7 +54,7 @@ C|cycle_freed|netMB|sys|trim|probe_ok/probe_total|avg_pass|ops(5)|top|reasons|me
 - mem%/availGB：报告时刻的占用百分比与可用内存（GB，1 位小数）。
 - eff/scores/raws/valid/K/calib_n：ERIS 总分、五维分、平滑后的五维原始值、有效维下标、K、当前模式累计有效轮数。
   - 闭合窗口：`eff` 为百分比（整数），`scores` 为五个整数，`raws` 为五个 `-` 或数值（4 位有效数字），`valid` 为维度下标列表，`K` 为整数，`calib_n` 为该模式累计有效轮数。
-  - 未闭合窗口：`eff=0`、`K=0`；`scores`/`raws`/`valid`/`calib_n` 均为 `-`。
+  - 无学习资格窗口（pending 异常终态或游戏）：C 行 `eff=0`、`K=0`；`scores`/`raws`/`valid`/`calib_n` 均为 `-`，与图表是否展示无副作用临时效率无关。
 
 ## B（每报告窗口一行，10 列）
 

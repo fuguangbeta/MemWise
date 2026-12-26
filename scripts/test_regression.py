@@ -3057,8 +3057,8 @@ check("日志时间戳按播报时刻固定（恢复/重渲染不重盖章）",
       "_panel_ts" in open(os.path.join(_ROOT34, "memwise_gui.py"), encoding="utf-8").read()
       and "_log_history_ts" in open(os.path.join(_ROOT34, "memwise_gui.py"), encoding="utf-8").read())
 _g45f = open(os.path.join(_ROOT34, "memwise_gui.py"), encoding="utf-8").read()
-check("附录周期描述与实现一致（恒为设定值，不回涨缩短）",
-      "周期长度恒为设定值" in open(os.path.join(_ROOT34, "docs", "appendix.md"), encoding="utf-8").read()
+check("附录周期描述与实现一致（最早播报间隔，不回涨缩短）",
+       "报告周期以 `interval`（默认 60 秒）为最早播报间隔" in open(os.path.join(_ROOT34, "docs", "appendix.md"), encoding="utf-8").read()
       and "min(设定值, max(15" not in open(os.path.join(_ROOT34, "docs", "appendix.md"), encoding="utf-8").read())
 check("看门狗重启前检查单实例互斥（防双守护/T1 双时间线）",
       "SINGLE_MUTEX_NAME" in _eg45f and "_mx_err in (0xB7, 5):" in _eg45f
@@ -5990,19 +5990,19 @@ _arch72 = open(os.path.join(_ROOT72, "docs", "ARCHITECTURE.md"), encoding="utf-8
 _readme72 = open(os.path.join(_ROOT72, "README.md"), encoding="utf-8").read()
 _c_line72 = [l for l in _schema72.splitlines() if l.startswith("C|")][0]
 check("D1-L1.1/L1.2/L3.1 中英附录周期/EFIS 10 参数+单一目标来源与 README 同口径",
-      "周期长度恒为设定值" in _app72 and "always the configured value" in _app72
+       "报告周期以 `interval`（默认 60 秒）为最早播报间隔" in _app72 and "earliest report interval" in _app72
       and "shortens to" not in _app72
-      and "周期长度不受内存波动影响" in _readme72 and "cycle length is unaffected by memory fluctuations" in _readme72
+       and "周期长度不受内存波动影响" in _readme72 and "memory fluctuations do not rewrite the configured value" in _readme72
       and "九个" not in _app72 and "nine threshold" not in _app72
       and "10 个有消费方" in _app72 and "10 operational parameters" in _app72
       and "十二个" not in _app72 and "twelve threshold" not in _app72
       and "EFIS 不再调整目标" in _readme72 and "fixed per mode" in _readme72)
 check("D1-L2.1 文件结构：policy.py 不再标为三棵策略树",
       "policy.py           三棵策略树" not in _app72 and "policy.py           试探策略" in _app72)
-check("D1-L1.1 报告节拍固定：无追加收割，回涨只收紧 gap/目标时机",
+check("D1-L1.1 报告以设定周期为最早时刻：等清理收齐再结算，无追加收割",
       "追加一轮" not in _readme72 and "追加一轮" not in _app72
-      and "报告不等任何清理任务" in _readme72 and "不改写节拍本身" in _readme72
-      and "不改写报告节拍" in _app72)
+       and "到点后等待在途清理完成" in _readme72 and "不改写你设定的周期值" in _readme72
+       and "再输出完整结算轮" in _app72 and "不改写配置周期" in _app72)
 check("D15-L5.1 README/附录链接日志规范与架构说明",
       "docs/log-schema.md" in _readme72 and "docs/ARCHITECTURE.md" in _readme72
       and "log-schema.md" in _app72 and "ARCHITECTURE.md" in _app72)
