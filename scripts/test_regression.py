@@ -4462,19 +4462,23 @@ _s60._chart_hide_tip = lambda e, **k: None
 try:
     _MG60.MemWiseGUI._do_draw_chart(_s60)
     _s60._chart_motion_factors = [["a"], ["计算异常"], ["b"], ["c"]]
-    _s60._chart_motion_pending = [False] * 4
     _MG60.MemWiseGUI._chart_show_tip(_s60, 100, 10.0, None, 1)
     _tips = _cv60.find_withtag("chart_tip_text")
     _tip_txt = _cv60.itemcget(_tips[0], "text") if _tips else ""
     _metrics = [_cv60.itemcget(i, "text") for i in _cv60.find_all() if _cv60.type(i) == "text"]
-    check("J14 真实 Tk 渲染：None 断口 + 悬浮未计算 + 均值排除",
+    _s60._chart_motion_factors = [["游戏窗"], ["计算异常"], ["b"], ["c"]]
+    _MG60.MemWiseGUI._chart_show_tip(_s60, 100, 12.3, None, 0)
+    _tips_game = _cv60.find_withtag("chart_tip_text")
+    _tip_game = _cv60.itemcget(_tips_game[0], "text") if _tips_game else ""
+    check("J14 真实Tk：None断口/异常说明/均值排除；游戏窗严格三行",
           len(_cv60.find_withtag("eff_line")) == 1
           and sum(1 for _i in _cv60.find_withtag("eff_dot")
                   if _cv60.type(_i) == "oval") == 3
           and "未计算" in _tip_txt
-          and any("平均效率 24%" in str(t) for t in _metrics),
-          "line=%d dot=%d tip=%r" % (len(_cv60.find_withtag("eff_line")),
-                                     len(_cv60.find_withtag("eff_dot")), _tip_txt[:40]))
+          and any("平均效率 24%" in str(t) for t in _metrics)
+          and _tip_game == "释放 12.3MB\n效率 无\n游戏模式不计算",
+          "line=%d dot=%d tip=%r game=%r" % (len(_cv60.find_withtag("eff_line")),
+                                     len(_cv60.find_withtag("eff_dot")), _tip_txt[:40], _tip_game))
 finally:
     _r60.destroy()
 # ── C5/C6/C7：配置包上限、复合分实例隔离、权限助手返回值 ──
@@ -5015,8 +5019,10 @@ check("D 埋点·D4 每轮清空快照间隔（防 deque 跨轮累计失真）",
 check("游戏模式·保留低优先待机（低感知），仅跳磁盘类（ops.memory_base game 分支）",
       "elif 'standby' in auth:" in _ops61 and "run_standby_low(cleaner, r)" in _ops61
       and "if not game:" in _ops61 and "if 'modified' in auth:" in _ops61)
-check("周期摘要按 pending 明示未完成（无旧系统级暂缓/_prev_sys_detail）",
-      "待完成：" in _eg61 and "系统级暂缓" not in _eg61 and "_prev_sys_detail" not in _eg61)
+check("周期摘要正常播报真实释放量（无待定/待完成/旧系统级暂缓）",
+      "本轮优化统计待定" not in _eg61 and "待完成：" not in _eg61
+      and "本轮优化 {fmt_label(freed_mb)}" in _eg61
+      and "系统级暂缓" not in _eg61 and "_prev_sys_detail" not in _eg61)
 check("试探统计口径：累计=成功+失败+超时，合格=成功数",
       "_pt + _pf + _pi, _pt, _pf, _pi" in _eg61)
 check("试探 PF 允许量扣自身速率（与 trim 同口径）",
@@ -5648,10 +5654,9 @@ print("\n[69] 2026-12-06 英文适配审计（周期行/结果卡/收割异常/�
 _msgs69 = [
     "本轮优化 2.2GB · 净下降 296MB (13%) · 硬缺页 12.3k · 试探 12 (3成功)",
     "⚡ full 优化完成 · 共优化 604 MB · 净下降 163 MB（可用 40%→39%）",
-    "本轮优化统计待定（清理仍在进行，完成量计入后续窗口）",
-    "待完成：main,base",
-    "未闭合，不计算效率",
-    "游戏窗，不计算效率",
+    "效率 无",
+    "游戏模式不计算",
+    "释放 12.3MB\n效率 无\n游戏模式不计算",
     "⛨ 工作集硬上限设置失败（权限不足）：x.exe",
     "⛨ 工作集硬上限设置失败（上限低于安全下限（256MB））：x.exe",
 ]
@@ -6365,23 +6370,29 @@ try:
     _evt_open = []
     while not _E73r.events.empty():
         _evt_open.append(_E73r.events.get())
-    check("C1 固定报告 tick：未闭合窗口仍恒写 T1/C/B/O（不等待清理）",
+    check("C1 已就绪报告入口仍写 T1/C/B/O（等待在途完成由守护循环把关）",
           any(m.startswith("T1|") for m in _logs_open)
           and any(m.startswith("C|") for m in _logs_open)
           and any(m.startswith("B|") for m in _logs_open)
-          and "O|-" in _logs_open, str(_logs_open)[:260])
+          and "O|-" in _logs_open
+          and "if not self._manual_lanes_idle():" in _src73e, str(_logs_open)[:260])
     _t1o = [m for m in _logs_open if m.startswith("T1|")][0].split("|")
     _co = [m for m in _logs_open if m.startswith("C|")][0].split("|")
-    check("C2 未闭合：T1 pending=deferred、M=-；C 的 ERIS 列写 0/-；不计算/不学习",
+    check("C2 非学习状态仍正常展示：图表数值效率、无未闭合播报；内部T1保留deferred，EFIS/ERIS不学习",
           _t1o[25] == "deferred" and _t1o[21] == "-"
           and _co[12] == "0" and _co[13] == "-" and _co[14] == "-" and _co[15] == "-"
           and _co[16] == "0" and _co[17] == "-"
-          and _E73r._chart_cycle_meta[-1] is True and _E73r._eff_data[-1] is None
-          and _E73r._eff_factors[-1] == ["未闭合"]
+          and _E73r._chart_cycle_meta[-1] is False
+          and isinstance(_E73r._eff_data[-1], (int, float))
+          and _E73r._eff_factors[-1] == ["影响因素分析中…"]
+          and _E73r._cycle_eris_result == {}
+          and _E73r._eris_hist_by_mode == {} and _E73r._eris_hist_mode is None
+          and _E73r._eris_prev_eff is None and _E73r._eris_prev_scores is None
           and _ef_tick73 == [],
-          "T1pend=%s C=%s" % (_t1o[25], _co))
-    check("C2b 未闭合摘要明示待完成（本地化标签，不伪造 0 MB 完成）",
-          any("待完成：主轮截断" in str(m) for t, m in _evt_open))
+          "T1pend=%s C=%s chart=%s" % (_t1o[25], _co, (_E73r._eff_data[-1], _E73r._eff_factors[-1])))
+    check("C2b 周期摘要正常显示本轮优化，旧待定/待完成/未闭合播报字样全无",
+          any("本轮优化 " in str(m) for t, m in _evt_open)
+          and not any(any(x in str(m) for x in ("待定", "待完成", "未闭合")) for t, m in _evt_open))
     _logs73r.clear(); _E73r._window_trim_deferred = False
     _E73r._window_start_wall = 200.0; _E73r._window_avail_start = 8 << 30
     _E73r._report_cycle(220.0, 220.0)
@@ -6755,10 +6766,10 @@ check("H6 模式/操作切换从下回合生效：本窗按窗口模式/操作�
       and "ops = list(self._window_ops)" in _src73e
       and "getattr(getattr(self, 'engine', None), '_window_mode'" in _src73p
       and "mode = self._window_mode" in _src73e)
-check("H7 待完成标记/下回合提示中英文可读（T1 仍写稳定代码）",
-all(k in _src73e for k in ("_PENDING_LABEL", "下回合清理模式：", "下回合清理操作已变更"))
-      and all(k in _EN73 for k in ("下回合清理模式：", "下回合清理操作已变更", "进程主轮", "目标事务"))
-      and "待完成：" in _src73e and "_PENDING_LABEL.get" in _src73e)
+check("H7 下回合提示中英文可读（内部T1仍写稳定代码；pending可读播报已移除）",
+all(k in _src73e for k in ("_pending_flags", "下回合清理模式：", "下回合清理操作已变更"))
+      and all(k in _EN73 for k in ("下回合清理模式：", "下回合清理操作已变更"))
+      and "_PENDING_LABEL" not in _src73e and "待完成：" not in _src73e)
 check("H8 界面回调异常修复（规则窗树销毁/设置窗滚轮）",
       "if not tree.winfo_exists():" in _gui73 and "canvas.winfo_exists()" in _gui73
       and "win.bind(\"<Destroy>\", _cancel_auto" in _gui73

@@ -6300,7 +6300,10 @@ class MemWiseGUI:
         # 两阶段交换（2026-11-20 UI 批）：先记为旧，全部新 item 建好后再删旧，
         # 同一回调内完成 ⇒ Tk 只在 idle 绘制一次，用户看不到"清空"帧。
         old_ids = c.find_all()
-        data, meta_list, eff_data_view, eff_factors_view = self.engine.chart_snapshot()
+        _chart_snap = self.engine.chart_snapshot()
+        data = _chart_snap[0]
+        eff_data_view = _chart_snap[2]
+        eff_factors_view = _chart_snap[3]
         try:
             _chart_rev = self.engine.chart_revision()
         except Exception:
@@ -6490,10 +6493,6 @@ class MemWiseGUI:
         f_visible = factors_all[-len(visible):] if len(factors_all) > len(visible) else factors_all
         n_f = min(len(f_visible), len(visible))
         self._chart_motion_factors = f_visible[-n_f:] if n_f else []
-        # pending 标记（未闭合窗口）也对齐到可见柱（与 visible 等长，供悬浮提示如实标注）
-        pending_all = [bool(m) for m in meta_list]
-        p_all = pending_all[-len(visible):] if len(pending_all) > len(visible) else pending_all
-        self._chart_motion_pending = list(p_all)
         self._chart_motion_px0 = px0
         self._chart_motion_step = step
         self._chart_motion_bar_w = self.BAR_W
@@ -6501,9 +6500,8 @@ class MemWiseGUI:
         c.create_line(px0, py0, px0, py1, fill="#666")
         c.create_line(px0, py1, px1, py1, fill="#666")
         # 标题 — 居中在顶部黑色区域，不与图表重叠
-        # FW-2.0：最新窗口 pending 且释放为 0 时显示「待定」；真实 0 仍显示 0.0MB
-        _latest_pending = bool(p_all[-1]) if p_all else False
-        _latest_text = tr("待定") if (_latest_pending and latest <= 0) else fmt_label(latest)
+        # 每个播报点都是已结算的清理周期，直接显示真实释放量（0 也是有效结果）。
+        _latest_text = fmt_label(latest)
         c.create_text(px0 + pw//2, 10, text=tr("本次优化 ") + _latest_text,
                       anchor="center", fill="#ccc", font=("微软雅黑", 9))
         # 底部三指标
@@ -6544,23 +6542,18 @@ class MemWiseGUI:
                 # 因子存原文、显示时翻译（切换语言后已存因子跟随当前语言）
                 factor_str = "\n" + " ".join(tr_msg(f) if isinstance(f, str) else str(f)
                                              for f in factors_here)
-        # FW-2.0：未闭合/游戏窗窗口不计算效率（与因子同源）；计算异常保留原专门文案
-        pending_flags = getattr(self, '_chart_motion_pending', [])
-        is_pending = bool(idx < len(pending_flags) and pending_flags[idx])
-        if isinstance(eff_pct, (int, float)):
+        # 2026-12-27 用户定稿：图表只播报正常清理结果；游戏窗口用固定专用说明。
+        if "游戏窗" in factors_here:
+            eff_part = "效率 无"
+            factor_str = "\n游戏模式不计算"
+        elif isinstance(eff_pct, (int, float)):
             eff_part = f"效率 {eff_pct:.0f}%"
-        elif "游戏窗" in factors_here:
-            eff_part = "游戏窗，不计算效率"
-        elif is_pending or "未闭合" in factors_here:
-            eff_part = "未闭合，不计算效率"
         else:
             eff_part = "效率 未计算（计算异常）"
-        # 释放量：pending 且 0 → 待定（完成量计入后续窗口）；真实 0 仍显示 0.0MB
-        _zero_pending = is_pending and not (isinstance(freed_mb, (int, float)) and freed_mb > 0)
-        rel_text = "待定" if _zero_pending else fmt_label(freed_mb)
-        pending_note = "\n本轮清理尚未完成（完成量计入后续窗口）" if is_pending else ""
+            factor_str = ""
+        rel_text = fmt_label(freed_mb)
         # 先画文字获取包围盒
-        text_full = tr_msg(f"释放 {rel_text}\n{eff_part}{factor_str}{pending_note}")
+        text_full = tr_msg(f"释放 {rel_text}\n{eff_part}{factor_str}")
         # 2026-12-10：复用同两个 item（原先每换一列 delete+create+bbox，快速横扫时每秒几十次）
         tid = getattr(self, "_tip_text_id", None)
         try:

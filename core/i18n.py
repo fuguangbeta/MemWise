@@ -961,15 +961,9 @@ _EN = {
     "⚠ 操作由独立 IO 辅助 lane 执行，游戏模式会自动跳过，释放量单独计量": "⚠ Runs in a dedicated IO auxiliary lane; skipped automatically in Game Mode; counted separately from the freed total",
     "2. 可减少重复物理页占用，释放量由系统内容决定": "2. Reduces duplicate physical pages; release depends on system content",
 
-    # ── 2026-12-18：FW-2.0 图表 pending / 未闭合 / 游戏窗与摘要待定 ──
-    "本轮清理尚未完成（完成量计入后续窗口）": "Cleanup for this round is not finished (completed work counts toward later windows)",
-    "未闭合": "Unclosed",
-    "游戏窗": "Game window",
-    "未闭合，不计算效率": "Efficiency not calculated — unclosed",
-    "游戏窗，不计算效率": "Efficiency not calculated — game window",
-    "待定": "TBD",
-    "本轮优化统计待定（清理仍在进行，完成量计入后续窗口）": "This round's optimization stats are pending (cleanup still in progress; completed work counts toward later windows)",
-    "待完成：": "pending: ",
+    # ── 2026-12-27：图表只播报已结算的清理周期；游戏窗口专用三行文案 ──
+    "效率 无": "Eff n/a",
+    "游戏模式不计算": "Not calculated in Game Mode",
 }
 
 

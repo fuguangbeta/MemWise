@@ -5,7 +5,7 @@ MemWise 无 UI 引擎 —— 守护循环 / ERIS / 轮次数据 / 事件队列 /
 ERIS 计算时机从"图表渲染时"改为"轮次数据产生时"（消除渲染时序耦合，见 _push_round）。
 """
 
-import os, sys, time, threading, queue, concurrent.futures, datetime, atexit, ctypes, subprocess
+import os, sys, time, threading, queue, concurrent.futures, datetime, atexit, ctypes, subprocess, copy
 from collections import deque
 from core.config import CLEAN_MODES
 from core.pressure import TargetController
@@ -2628,7 +2628,6 @@ class MemWiseEngine:
         pending = self._pending_flags()
         closed = (not pending)
         pending_text = ','.join(pending) if pending else '-'
-        pending_display = '、'.join(self._PENDING_LABEL.get(x, x) for x in pending) if pending else '-'
         # 模式/操作切换从下一窗口生效；本窗仍按旧模式完成并正常计算效率，只提示变化。
         mode_switch_note = ''
         try:
@@ -2759,15 +2758,10 @@ class MemWiseEngine:
         # 汇总与事件（保持原有四段结构；pending/闭合按真值展示）
         probe_ok, probe_total = self._cycle_probe
         _ret_pct = int(round(net_mb / freed_mb * 100)) if (closed and freed_mb > 0) else 0
-        if pending and freed_mb <= 0:
-            summary_line = ('本轮优化统计待定（清理仍在进行，完成量计入后续窗口） · 待完成：' + pending_display)
-        else:
-            _ret = (' (%d%%)' % _ret_pct) if (closed and freed_mb > 0) else ''
-            summary_line = (f"本轮优化 {fmt_label(freed_mb)} · 净下降 {fmt_label(net_mb)}{_ret} · "
-                            f"硬缺页 {fmt_count(int(self._cycle_pf or 0))} · "
-                            f"试探 {probe_total} ({probe_ok}成功)")
-            if pending:
-                summary_line += f" · 待完成：{pending_display}"
+        _ret = (' (%d%%)' % _ret_pct) if (closed and freed_mb > 0) else ''
+        summary_line = (f"本轮优化 {fmt_label(freed_mb)} · 净下降 {fmt_label(net_mb)}{_ret} · "
+                        f"硬缺页 {fmt_count(int(self._cycle_pf or 0))} · "
+                        f"试探 {probe_total} ({probe_ok}成功)")
         summary_line += mode_switch_note
         # 回涨状态机（与旧版同口径；无额外收割）
         if self._refill_cycle:
@@ -2889,6 +2883,14 @@ class MemWiseEngine:
                     time.sleep(0.2)
                     continue
                 if now_mono >= float(self._next_tick_mono):
+                    if not self._manual_lanes_idle():
+                        # 2026-12-27 用户定稿：周期只决定最早播报时刻；在途清理收齐后再播报，
+                        # 不切窗、不发布未完成柱，也不在等待时追加 gap 清理。
+                        for _ in range(5):
+                            if not self._running:
+                                break
+                            time.sleep(0.1)
+                        continue
                     self._report_cycle(now_mono, now_wall)
                     self._rotate_window(now_mono, reset_ledger=False)
                     self._start_window(time.monotonic(), time.time())
@@ -3226,13 +3228,6 @@ class MemWiseEngine:
         "游戏启动": "game", "复检异常": "err",
         "API失败": "api", "进程已退出·内存随之释放": "gone",
     }
-    # 摘要里的 pending 代码翻成可读中文（T1 仍写稳定代码；显示层再按语言翻译）
-    _PENDING_LABEL = {
-        'main': '进程主轮', 'base': '基础覆盖', 'game': '游戏窗口',
-        'emergency': '紧急清理', 'deferred': '主轮截断', 'fault': '清理故障',
-        'manual': '手动优化在途', 'target': '目标事务', 'io': 'IO 辅助',
-        'comb': '页合并', 'proc': '进程清理', 'reclaim': '回收事务', 'mem': '内存基础',
-    }
     @classmethod
     def _reason_code(cls, k):
         k = str(k)
@@ -3350,30 +3345,52 @@ class MemWiseEngine:
             pass
 
     def _push_round(self, chart_accum, pending, game_seen=None, closed=True):
+        """发布已结算清理周期的图表点。
+
+        2026-12-27 用户定稿：图表只展示正常清理结果，周期 tick 等待在途工作收齐；
+        pending 仅保留为内部学习资格诊断，不再进入图表播报或悬停状态。
+        closed=False 的非游戏轮只做无副作用的展示计算，学习状态完整回滚。
+        """
         _mode = getattr(self.cleaner, "_last_mode", None) or CFG.get("clean_mode", "normal")
         with self._chart_lock:
             self._chart_data.append(chart_accum)
-            self._chart_cycle_meta.append(bool(pending and not closed))
+            self._chart_cycle_meta.append(False)
             self._chart_rev += 1
-        if not closed or game_seen:
+        if game_seen:
             with self._chart_lock:
                 self._eff_data.append(None)
-                self._eff_factors.append(["未闭合"] if not game_seen else ["游戏窗"])
+                self._eff_factors.append(["游戏窗"])
             self._last_eris_result = {}
             self._cycle_eris_result = {}
             return
+        _saved = None
+        if not closed:
+            # _compute_eris(update_state=False) 仍会触碰平滑窗等字段；显式恢复，保证学习零副作用。
+            _saved = (copy.deepcopy(self._eris_calib), copy.deepcopy(self._eris_hist_by_mode),
+                      self._eris_hist_mode, self._eris_prev_scores, self._eris_last_word,
+                      self._eris_prev_eff, list(self._eris_trend))
         try:
             _pk, _pt = getattr(self, "_cycle_probe", (0, 0))
             result = self._compute_eris(list(self._chart_data), self._cycle_trimmed,
                                         self._cycle_failed,
-                                        probe_ok=_pk, probe_total=_pt, update_state=True,
+                                        probe_ok=_pk, probe_total=_pt, update_state=closed,
                                         game_run=game_seen)
+            if _saved is not None:
+                with self._eris_lock:
+                    (self._eris_calib, self._eris_hist_by_mode, self._eris_hist_mode,
+                     self._eris_prev_scores, self._eris_last_word, self._eris_prev_eff,
+                     self._eris_trend) = _saved
             with self._chart_lock:
                 self._eff_data.append(result["total"])
                 self._eff_factors.append(result.get("factors", ["冷启动"]))
             self._last_eris_result = result
-            self._cycle_eris_result = result
+            self._cycle_eris_result = result if closed else {}
         except Exception:
+            if _saved is not None:
+                with self._eris_lock:
+                    (self._eris_calib, self._eris_hist_by_mode, self._eris_hist_mode,
+                     self._eris_prev_scores, self._eris_last_word, self._eris_prev_eff,
+                     self._eris_trend) = _saved
             with self._chart_lock:
                 self._eff_data.append(None)
                 self._eff_factors.append(["计算异常"])
