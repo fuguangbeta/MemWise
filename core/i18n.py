@@ -203,7 +203,6 @@ _EN = {
     "%（": "% (",
     "· 清理强度：": " · intensity: ",   # 去掉多余括号：括号已由状态标签键处理，两条路径都能命中（2026-10-17）
     " · 已触发深度清理": " · deep cleanup triggered",
-    "本轮释放 ": "This round freed ",
     "本轮优化 ": "This round optimized ",
     "净释放 ": "Net released ",
     " · 系统杂项 ": " · system ops ",

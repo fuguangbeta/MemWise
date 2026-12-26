@@ -1001,8 +1001,9 @@ check("once 结束后 _manual_run 复位", c_x2._manual_run is False)
 _evs = [m for t, m in list(eng_x.events.queue)]
 check("once 输出即时优化载荷", any(isinstance(m, dict) and m.get("mode") == "full"
                                    and "released" in m for m in _evs), str(_evs)[:160])
-check("once 只输出本轮释放行，无第1/1轮完成前缀", any(isinstance(m, str) and m.startswith("本轮释放 ") for m in _evs)
-      and not any(isinstance(m, str) and "轮完成" in m for m in _evs), str([m for m in _evs if isinstance(m, str)])[:160])
+check("once 不输出任何逐轮日志，仅保留批次进度与最终opt_done总结", _evs
+      and not any(isinstance(m, str) and ("轮完成" in m or "本轮释放" in m) for m in _evs)
+      and any(isinstance(m, dict) and "released" in m for m in _evs), str([m for m in _evs if isinstance(m, str)])[:160])
 
 print("\n[24] 2026-08-30 全量审查批次回归")
 import re as _re26, threading as _th26
@@ -1197,13 +1198,15 @@ check("周期汇总行英文适配（2026-12-06 新格式零中文）",
 check("结果卡头行翻译（2026-12-06 单行格式）",
       _head28 == "⚡ full optimization done · total 468 MB · net drop 296 MB (available 62%→71%)", _head28)
 check("三轮启动文案", tr_msg("开始优化（full·三轮）…") == "Start optimization (full · three rounds)…")
-check("轮次日志文案直接为本轮释放行", tr_msg("本轮释放 152 MB") == "This round freed 152 MB")
+check("逐轮释放日志及i18n键已移除，最终共优化总结保留", 'f"本轮释放' not in _eng26_src
+      and '"本轮释放 "' not in _i18n26_src and tr_msg("⚡ full 优化完成 · 共优化 1089 MB") == "⚡ full optimization done · total 1089 MB")
 set_language("zh_CN")
 # 接线静态断言（结果卡整卡输出/过程节拍/载荷扩展/旧重复摘要移除）
 check("结果卡整卡输出（单行，2026-12-06 起不再列进程名单）",
       "_log_batch(card, to_file=True)" in _gui26_src and "by_freed" not in _gui26_src)
-check("过程节拍接线：仅本轮释放，无轮次完成前缀", "本轮释放" in _eng26_src
-      and "轮完成 · 本轮释放" not in _eng26_src and "第 {round_idx + 1}/{rounds}" not in _eng26_src)
+check("过程节拍不输出逐轮日志，仅保留最终总结", "events.put(('log', f\"本轮释放" not in _eng26_src
+      and "轮完成 · 本轮释放" not in _eng26_src and "第 {round_idx + 1}/{rounds}" not in _eng26_src
+      and "优化完成 · 共优化" in _gui26_src)
 check("载荷扩展", '"released": released' in _eng26_src and '"pct0": m0[\'pct\'] if m0 else None' in _eng26_src)
 check("旧重复摘要已移除", "三轮优化合计释放" not in _eng26_src
       and "即时优化完成 · 释放" not in _eng26_src and "开始优化..." not in _gui26_src)
@@ -2029,7 +2032,7 @@ set_language("zh_CN")
 # 每条消息配一个正文锚点：正文列一律用「搜索正文首字」定位（图标既可能是整位宽图片、
 # 也可能是保留字形；行内的制表符只有保留字形行才有，不能再靠制表符定位文字列）
 _msgs52 = [("📈 内存 70%（偏高）· 清理强度：维持高", "内存 70%"),
-           ("本轮释放 512MB · 整理 12 进程", "本轮释放"),
+           ("📈 内存 61%（平稳）· 清理强度：维持中", "内存 61%"),
            ("  ✓ 7z.exe (PID=1) 512 MB", "7z.exe"),
            ("守护已停止", "守护已停止"),
            ("⚡ normal 优化完成 · 释放 812 MB", "normal 优化完成"),
@@ -6648,10 +6651,10 @@ check("F1 手动 3 轮：run_process×3 + manual_round×1（系统事务仅一�
       and _e73m[-1][2] == ["ws", "modified"] and _e73m[-1][3].get("game") is False,
       str(_e73m))
 _mopt73m = [m for t, m in _evs73m if t == "opt_done" and isinstance(m, dict)]
-check("F1b 手动3轮节拍/事件：两轮间2s；仅本轮释放×3无轮次完成前缀；opt_done/标志复位",
+check("F1b 手动3轮节拍/事件：两轮间2s；逐轮日志清零；仅批次头与opt_done；标志复位",
       _sleeps73m == [2, 2]
-      and sum(1 for t, m in _evs73m if isinstance(m, str) and m.startswith("本轮释放 ")) == 3
-      and not any(isinstance(m, str) and "轮完成" in m for t, m in _evs73m)
+      and not any(isinstance(m, str) and ("轮完成" in m or "本轮释放" in m) for t, m in _evs73m)
+      and sum(1 for t, m in _evs73m if isinstance(m, str)) == 0
       and bool(_mopt73m) and _mopt73m[0].get("released") == 15.0
       and _c73m._manual_run is False and _E73m._manual_active is False,
       str((_sleeps73m, _evs73m))[:260])

@@ -1592,7 +1592,6 @@ class MemWiseEngine:
                         all_probe.extend(r.get("probe", []))
                         if self._running:
                             self._ledger.add_freed('manual', r.get('freed_bytes', r.get('net_freed', 0)))
-                        self.events.put(('log', f"本轮释放 {r.get('net_freed', 0) / (1 << 20):.0f} MB"))
                         if round_idx < rounds - 1:
                             time.sleep(2)
                     # 系统事务一次（不随进程轮重复）；full/extreme 走配对 reclaim；IO/Combine 同步。
@@ -3433,7 +3432,7 @@ class MemWiseEngine:
         raw3 = (float(trimmed_cnt) / _att) if _att > 0 else None
         # ④ 试探命中 = 试探合格 ÷ 试探总数
         raw4 = (float(probe_ok) / float(probe_total)) if probe_total else None
-        # ⑤ 优化量 = 本轮释放 MB（与日志「本轮释放」同口径；基线换算在 ERIS 内按冻结基线完成）
+        # ⑤ 优化量 = 本轮释放 MB（与周期总释放同口径；基线换算在 ERIS 内按冻结基线完成）
         raw5 = float(getattr(self, "_cycle_freed_mb", 0.0) or 0.0) or None
         raws = [raw1, raw2, raw3, raw4, raw5]
         _nodata = [r is None for r in raws]
