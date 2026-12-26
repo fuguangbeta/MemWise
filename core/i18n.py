@@ -705,6 +705,10 @@ _EN = {
     "1. 内存使用率达到此百分比时，立即按 full 模式参数进行一次优化": "1. When memory usage reaches this percentage, immediately runs an optimization using full-mode parameters",
     "2. 范围 50-99%，默认 80%": "2. Range 50–99%, default 80%",
     "3. 降低可更及时响应，提高阈值可减少触发频率": "3. Lower responds sooner; higher reduces trigger frequency",
+    "「统计和图表更新周期」": "Statistics and Chart Update Cycle",
+    "1. 每周期更新运行日志与图表": "1. Updates the run log and charts once per cycle",
+    "2. 持续优化能力本身不受周期长度影响": "2. Continuous optimization capability itself stays independent of cycle length",
+    "3. 可设置为 10-3600 秒，默认 60 秒": "3. Adjustable from 10 to 3600 seconds; 60 seconds by default",
     "「记录完整运行详情」": "Write the full run log",
     "1. 将运行期间的全部信息写入日志文件（memwise.log/memwise.log.1）": "1. Everything from the run is written to log files (memwise.log/memwise.log.1)",
     "2. 包括：": "2. Includes:",
@@ -932,9 +936,6 @@ _EN = {
     "极限模式会强制全部清理操作（含页面合并）、忽略勾选，每次目标事务成对执行全局工作集→脏页写回→待机缓存（完成后冷却 3 秒），以换取更低的已用内存。": "Extreme mode forces all cleanup operations (including page combining) and ignores checkboxes; each target transaction runs global working sets → dirty-page flush → standby cache as a pair (3 s cooldown after completion) for a lower used-memory figure.",
     "参数缺少值: --mode": "Missing value for option: --mode",
     "「释放内存工作集」": "Release memory working sets",
-    "「统计与图表周期」": "Stats and chart cycle",
-    "1. 默认 60 秒；每周期输出一次运行日志与图表": "1. 60 s by default; emits one run-log entry and chart point per cycle",
-    "2. 持续回收不受周期长度影响": "2. Continuous reclaim is unaffected by the cycle length",
     "1. 勾选后，清理后台进程的闲置内存页": "1. When checked, clears idle memory pages from background processes",
     "2. 目标事务按全局工作集→脏页写回→待机缓存成对执行": "2. Target transactions run in pairs: global working sets → dirty-page writeback → standby cache",
     "3. 系统会按需调回内存，程序可正常继续使用": "3. The system reloads pages on demand, so programs can continue running normally",
@@ -959,7 +960,6 @@ _EN = {
     "⚠ 需要以管理员权限运行": "⚠ Requires administrator rights to run",
     "⚠ 操作由独立 IO 辅助 lane 执行，游戏模式会自动跳过，释放量单独计量": "⚠ Runs in a dedicated IO auxiliary lane; skipped automatically in Game Mode; counted separately from the freed total",
     "2. 可减少重复物理页占用，释放量由系统内容决定": "2. Reduces duplicate physical pages; release depends on system content",
-    "3. 可设置为 10-3600 秒，默认 60 秒": "3. From 10 to 3600 seconds; 60 by default",
 
     # ── 2026-12-18：FW-2.0 图表 pending / 未闭合 / 游戏窗与摘要待定 ──
     "本轮清理尚未完成（完成量计入后续窗口）": "Cleanup for this round is not finished (completed work counts toward later windows)",
