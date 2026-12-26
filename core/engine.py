@@ -1132,7 +1132,7 @@ class MemWiseEngine:
         self._eff_data = deque(maxlen=60)          # 效率折线数据
         self._eff_factors = deque(maxlen=60)       # 效率主导因子
         self._chart_lock = threading.Lock()
-        # 每轮窗口是否未闭合/仍有清理在途（与柱一一对应，供悬浮提示）
+        # 图表快照兼容槽位：6.0.244 起每个已发布点都是结算轮，恒为 False（不再供 pending 播报）
         self._chart_cycle_meta = deque(maxlen=60)
 
         # ERIS 状态（分位数窗/平滑/趋势/防振荡）
@@ -1631,7 +1631,7 @@ class MemWiseEngine:
             self.cleaner._manual_run = False
             self._manual_active = False
 
-    # ── FW-2.0 固定报告 tick / 异步 lane / 闭合窗口 ──
+    # ── 最早报告时点 / 异步 lane / 结算轮与内部学习资格 ──
 
     def _ensure_workers(self):
         if self._lanes is None:
@@ -2720,7 +2720,7 @@ class MemWiseEngine:
                 self.efis.tick({'game': True})
             except Exception:
                 pass
-        # 图表/ERIS（闭合才计算；未闭合只记实际柱与 pending）
+        # 图表/ERIS：展示与学习资格分离；非学习终态只做无副作用展示计算
         self._push_round(freed_mb, bool(pending), bool(game_seen), closed)
         # T1/C/B/O（恒写；log_to_file 关闭时 _log_write 自行不落盘）
         self._log_diag_round(game=bool(game_seen), pending=pending_text,
@@ -3139,12 +3139,12 @@ class MemWiseEngine:
                 self._ws_cap_applied.setdefault(path, {})[pid] = (create, orig_max)
 
     def _effective_interval(self, base):
-        """周期长度：固定报告 tick，恒为设定值；回涨不缩短周期、不追加收割。"""
+        """周期值：报告的最早播报间隔，恒为设定值；回涨不缩短周期、不追加收割。"""
         try:
             b = max(10, min(3600, int(base or 60)))
         except Exception:
             b = 60
-        # 固定报告 tick：日志、图表、统计都按这个节拍输出；未闭合用 pending 明示。
+        # 到点后等实际在途清理收齐再结算；pending 只用于内部学习资格与诊断。
         return b
 
     def _pressure_tier(self):
