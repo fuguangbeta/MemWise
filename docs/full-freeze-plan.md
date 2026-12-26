@@ -12,7 +12,7 @@
 - **口径纠正**：D 行 block 只来自 full sweep 的拒因，不是主轮 can_trim 的拒因；主轮想查门命中要看 skip。D 行 skip 混合主轮/gap/L3，不能拆阶段。
 
 ## 1. full 全链路（入口→判定→执行→反馈→仪表）
-1. 入口：GUI守护→engine.start_daemon/_dae_worker；1秒 TargetController 只采样决策，不直接调内核；窗口起点 `_start_window` 固化 full 与 ops；固定报告 tick 不等在途。
+1. 入口：GUI守护→engine.start_daemon/_dae_worker；1秒 TargetController 只采样决策，不直接调内核；窗口起点 `_start_window` 固化 full 与 ops；报告到点后等实际在途清理收齐再结算（6.0.246起；本文其余旧报告语义描述仅作历史分析）。
 2. 判定：cleaner._layer2_process → _l2_classify → judger.can_trim → _l2_probe 或 _l2_rank/_l2_trim → _trim_process。full guard 在 can_trim 跳过 CPU/IO/活动/锚点/回弹等时间门，但 **_trim_precheck→execution_allowed 仍检查 CPU/IO/活动确认**（full 的保护前台为真）；L3 `_l3_collect` 也走同一门。
 3. 执行：`_run_process_locked` 对 full 强制 agg≥0.80 → L2 → L3（每轮；growth_floor full=2MB 当 B均<45% 否则0）→ `_full_bg_sweep` → 回弹二轮（对L2清过且WS≥10MB，最多40个）。
 4. 目标：TargetController 1s 条件 pct>target−margin、非game/manual/drag、过静默/在途/冷却 → engine.request_target → **full走 memory lane**：shell（保护前台、跳过dwm；`shell_interval=2s×cooldown_mul`）→modified→standby；**不做global**。完成→账本、`_last_shell_end`、note_target_result（低产/退避/AD-4 EWMA）。
