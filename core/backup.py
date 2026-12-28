@@ -30,7 +30,7 @@ APP_VERSION = "6.0.248"  # 当前开发版本（README/CHANGELOG/manifest/发布
 # （如 "6.0.248.beta"）；正式发布时把本行置空。6.0 系列第三位按累计条目数（248）补齐，下一维护从 6.0.249 起。
 # ⚠ 只有**运行时显示**（窗口标题/启动日志/单实例提示）用 display_version()；
 #   仓库文档与发布断言继续用 APP_VERSION —— beta 因此不会污染发布检查。
-BUILD_VERSION = "6.0.248.beta"   # 6.0.248 本地构建（手动优化异常时完成回执按ledger真实增量）；发布时置空
+BUILD_VERSION = ""   # 6.0.248 正式发布
 
 
 def display_version():
