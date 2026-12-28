@@ -6302,8 +6302,8 @@ class MemWiseGUI:
         old_ids = c.find_all()
         _chart_snap = self.engine.chart_snapshot()
         data = _chart_snap[0]
-        eff_data_view = _chart_snap[2]
-        eff_factors_view = _chart_snap[3]
+        eff_data_view = _chart_snap[1]
+        eff_factors_view = _chart_snap[2]
         try:
             _chart_rev = self.engine.chart_revision()
         except Exception:

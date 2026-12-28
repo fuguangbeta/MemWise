@@ -4439,7 +4439,7 @@ _eng60 = _EG59.MemWiseEngine(_l60, _j60, _c60, EfisController(state_path=None), 
                              os.path.join(tempfile.mkdtemp(), "s60.json"))
 try:
     _eng60._compute_eris = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom60"))
-    _eng60._push_round(1.0, False)
+    _eng60._push_round(1.0)
     check("J12b 计算异常记 None（不再伪造 80%）且因子对齐",
           _eng60._eff_data[-1] is None and _eng60._eff_factors[-1] == ["计算异常"],
           repr(_eng60._eff_data[-1]))
@@ -4450,7 +4450,7 @@ check("J12c 源码无 80% 兜底残留", "append(80.0)" not in _eng59 and "_eff_
 import tkinter as _tk60
 class _E60:
     def chart_snapshot(self):
-        return ([10.0, 20.0, 30.0, 40.0], [False] * 4,
+        return ([10.0, 20.0, 30.0, 40.0],
                 [10.0, None, 30.0, 31.0], [["a"], ["计算异常"], ["b"], ["c"]])
 class _S60:
     _bar_color = staticmethod(_MG60.MemWiseGUI._bar_color)
@@ -6394,7 +6394,7 @@ try:
           _t1o[25] == "deferred" and _t1o[21] == "-"
           and _co[12] == "0" and _co[13] == "-" and _co[14] == "-" and _co[15] == "-"
           and _co[16] == "0" and _co[17] == "-"
-          and _E73r._chart_cycle_meta[-1] is False
+          and not hasattr(_E73r, "_chart_cycle_meta") and len(_E73r.chart_snapshot()) == 3
           and isinstance(_E73r._eff_data[-1], (int, float))
           and _E73r._eff_factors[-1] == ["影响因素分析中…"]
           and _E73r._cycle_eris_result == {}
@@ -6421,7 +6421,7 @@ try:
           and _er73.get("k", 0) > 0 and _cc[13].count(",") == 4
           and _cc[14] == "-,-,-,-,-" and _cc[16] == ("%.0f" % float(_er73.get("k", 0)))
           and _cc[17] == "1"
-          and _E73r._chart_cycle_meta[-1] is False and isinstance(_E73r._eff_data[-1], float)
+          and not hasattr(_E73r, "_chart_cycle_meta") and len(_E73r.chart_snapshot()) == 3 and isinstance(_E73r._eff_data[-1], float)
           and len(_ef_tick73) == 1,
           "T1pend=%s C=%s k=%s" % (_t1c[25], _cc[12:18], _er73.get("k")))
     check("C3b 闭合窗口摘要与图表/upd_ui 事件齐备",

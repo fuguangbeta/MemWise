@@ -1132,8 +1132,6 @@ class MemWiseEngine:
         self._eff_data = deque(maxlen=60)          # 效率折线数据
         self._eff_factors = deque(maxlen=60)       # 效率主导因子
         self._chart_lock = threading.Lock()
-        # 图表快照兼容槽位：6.0.244 起每个已发布点都是结算轮，恒为 False（不再供 pending 播报）
-        self._chart_cycle_meta = deque(maxlen=60)
 
         # ERIS 状态（分位数窗/平滑/趋势/防振荡）
         self._eris_lock = threading.Lock()
@@ -1280,7 +1278,6 @@ class MemWiseEngine:
             self._chart_data.clear()
             self._eff_data.clear()
             self._eff_factors.clear()
-            self._chart_cycle_meta.clear()
             self._chart_rev += 1
         self._load_eris_state()  # 恢复 ERIS 状态
         self._cycle_trimmed = 0
@@ -1380,10 +1377,9 @@ class MemWiseEngine:
 
     # ── 数据快照（展示层读取）──
     def chart_snapshot(self):
-        """图表数据快照：(data, meta, eff_data, eff_factors) 锁内拷贝"""
+        """图表数据快照：(data, eff_data, eff_factors) 锁内拷贝"""
         with self._chart_lock:
-            return (list(self._chart_data), list(self._chart_cycle_meta),
-                    list(self._eff_data), list(self._eff_factors))
+            return (list(self._chart_data), list(self._eff_data), list(self._eff_factors))
 
     def chart_revision(self):
         """当前图表快照修订号；每次新轮次/清空递增，UI 用它区分“同一快照重绘”与“新柱”。"""
@@ -2721,7 +2717,7 @@ class MemWiseEngine:
             except Exception:
                 pass
         # 图表/ERIS：展示与学习资格分离；非学习终态只做无副作用展示计算
-        self._push_round(freed_mb, bool(pending), bool(game_seen), closed)
+        self._push_round(freed_mb, bool(game_seen), closed)
         # T1/C/B/O（恒写；log_to_file 关闭时 _log_write 自行不落盘）
         self._log_diag_round(game=bool(game_seen), pending=pending_text,
                              mode=mode, ledger=snap)
@@ -3339,17 +3335,15 @@ class MemWiseEngine:
         except Exception:
             pass
 
-    def _push_round(self, chart_accum, pending, game_seen=None, closed=True):
+    def _push_round(self, chart_accum, game_seen=None, closed=True):
         """发布已结算清理周期的图表点。
 
         2026-12-27 用户定稿：图表只展示正常清理结果，周期 tick 等待在途工作收齐；
-        pending 仅保留为内部学习资格诊断，不再进入图表播报或悬停状态。
         closed=False 的非游戏轮只做无副作用的展示计算，学习状态完整回滚。
         """
         _mode = getattr(self.cleaner, "_last_mode", None) or CFG.get("clean_mode", "normal")
         with self._chart_lock:
             self._chart_data.append(chart_accum)
-            self._chart_cycle_meta.append(False)
             self._chart_rev += 1
         if game_seen:
             with self._chart_lock:
