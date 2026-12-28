@@ -5850,11 +5850,18 @@ check("D5-L2.2 超时分支不再抢先写冷却（L3 同理；真实结果由 s
 check("D13-L2.3 CI 运行版本审计，解释器统一 3.14",
       "version_audit.py --strict" in _ci72 and "python-version: '3.14'" in _ci72)
 if _va72:
-    check("D9-L2.1 版本/身份审计能力完整（本地工具；缺失时回归跳过）",
-          "audit_release_identity" in _va72 and "def _excluded_modules_from_spec" in _va72)
+    check("D9-L2.1 版本/身份审计能力完整（含exe哈希/CHANGELOG/构建时间；缺失时回归跳过）",
+          "audit_release_identity" in _va72 and "def _excluded_modules_from_spec" in _va72
+          and "hashlib" in _va72 and "changelog_entries" in _va72 and "built_at" in _va72)
 if _id72:
-    check("D9-L1.1 身份档案移除会漂移的 current_head，改记 head_note/build_tool",
-          "current_head" not in _id72 and "head_note" in _id72 and "build_tool" in _id72)
+    check("D9-L1.1 身份档案字段与当前6.247实测一致（回归/时间/条目/旧资产）且无current_head",
+          "current_head" not in _id72 and "head_note" in _id72 and "build_tool" in _id72
+          and _id72.get("regression") == 1269
+          and _id72.get("built_at") == "2026-12-27T03:40:08.840+08:00"
+          and _id72.get("changelog_entries") == 247 and _id72.get("body_entries") == 247
+          and "247" in str(_id72.get("entry_rule", "")) and "248" in str(_id72.get("entry_rule", ""))
+          and "297" not in str(_id72.get("series_rule", "")) and "247" in str(_id72.get("series_rule", ""))
+          and "6.0.247" in str(_id72.get("old_assets", "")) and "prev104" in str(_id72.get("old_assets", "")))
     check("D9-L2.3 旧资产统计闭合（未登记 24 个）",
           "24 个" in str(_id72.get("old_assets", "")) and "闭合" in str(_id72.get("old_assets", "")))
 if _va72:

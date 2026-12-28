@@ -9,6 +9,7 @@
 说明：测试里会故意出现旧版本号（如版本比较用例），默认标为「非众数」并提示，不直接判失败。
 """
 import argparse
+import hashlib
 import os
 import re
 import sys
@@ -122,6 +123,41 @@ def audit_release_identity(main_val):
         bad.append("release_identity.json exe_size 非法")
     if not isinstance(d.get("regression"), int) or int(d.get("regression") or 0) <= 0:
         bad.append("release_identity.json regression 非法")
+    # D9-L1.1（6.0.247）：身份不是只验类型——将可从现物复算的字段纳入 strict 审计。
+    _exe = os.path.join(ROOT, "dist", "MemWise.exe")
+    _exe_mtime = None
+    if not os.path.isfile(_exe):
+        bad.append("release_identity.json 无法核对：dist\\MemWise.exe 缺失")
+    else:
+        _exe_mtime = os.stat(_exe).st_mtime
+        if d.get("exe_size") != os.path.getsize(_exe):
+            bad.append("release_identity.json exe_size=%r 与 dist 实际 %d 不一致" % (d.get("exe_size"), os.path.getsize(_exe)))
+        _h = hashlib.sha256()
+        with open(_exe, "rb") as _fh:
+            for _chunk in iter(lambda: _fh.read(1 << 20), b""):
+                _h.update(_chunk)
+        if str(d.get("sha256") or "").lower() != _h.hexdigest():
+            bad.append("release_identity.json sha256 与 dist\\MemWise.exe 实际不一致")
+    try:
+        _cl_head = open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read(8192)
+        _cm = re.search(r"累计\s*(\d+)\s*项", _cl_head)
+        if not _cm:
+            bad.append("release_identity.json 无法从 CHANGELOG 标题解析累计条目数")
+        elif int(d.get("changelog_entries") or 0) != int(_cm.group(1)):
+            bad.append("release_identity.json changelog_entries=%r 与 CHANGELOG 累计 %s 不一致" % (d.get("changelog_entries"), _cm.group(1)))
+        if int(d.get("body_entries") or 0) != int(d.get("changelog_entries") or 0):
+            bad.append("release_identity.json body_entries=%r 与 changelog_entries=%r 不一致" % (d.get("body_entries"), d.get("changelog_entries")))
+    except OSError:
+        bad.append("release_identity.json 无法读取 CHANGELOG.md")
+    try:
+        from datetime import datetime
+        _bt = datetime.fromisoformat(str(d.get("built_at") or ""))
+        if _bt.tzinfo is None:
+            bad.append("release_identity.json built_at 缺时区")
+        elif _exe_mtime is not None and abs(_bt.timestamp() - _exe_mtime) > 120:
+            bad.append("release_identity.json built_at=%s 与 dist exe 修改时间相差超过120秒" % d.get("built_at"))
+    except ValueError:
+        bad.append("release_identity.json built_at 不是 ISO 时间")
     _local = str(d.get("stage") or "").startswith("local")
     if v and t and not _local and not str(d.get("url") or "").endswith("/" + t):
         bad.append("release_identity.json url 未指向 tag %s" % t)
