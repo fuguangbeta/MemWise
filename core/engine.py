@@ -1546,6 +1546,7 @@ class MemWiseEngine:
         mode = mode if mode in CLEAN_MODES else "normal"
         try:
             self._manual_active = True
+            all_l2 = []; all_probe = []; m0 = None; freed0 = 0.0; _man_led_before = 0
             try:
                 ops = list(ops) if ops is not None else None
             except Exception:
@@ -1619,10 +1620,32 @@ class MemWiseEngine:
                         "pct0": m0['pct'] if m0 else None, "pct1": m1['pct'] if m1 else None}))
                 except Exception:
                     import traceback; traceback.print_exc(file=_ERR)
+                    # 已完成的轮次/系统事务仍在ledger里；回执必须沿同一账本口径，
+                    # 否则完成卡显示0而下一轮周期实际已有该部分释放。
+                    try:
+                        m1 = winapi.get_memory_status()
+                    except Exception:
+                        m1 = None
+                    try:
+                        if self._running:
+                            _man_led_after = int(self._ledger.snapshot().get('freed') or 0)
+                            released = max(0.0, (_man_led_after - _man_led_before) / float(1 << 20))
+                        else:
+                            freed1 = self.cleaner.summary()['freed_mb']
+                            released = max(0.0, freed1 - freed0)
+                    except Exception:
+                        released = 0.0
+                    net = 0
+                    try:
+                        if m0 and m1:
+                            net = max(0, (m0['total'] - m0['avail']) - (m1['total'] - m1['avail']))
+                    except Exception:
+                        net = 0
                     self.events.put(('log', "手动优化异常，已自动恢复"))
                     self.events.put(('opt_done', {
-                        "mode": mode, "layer2": [], "probe": [],
-                        "released": 0.0, "net": 0, "pct0": None, "pct1": None}))
+                        "mode": mode, "layer2": all_l2, "probe": all_probe,
+                        "released": released, "net": net,
+                        "pct0": m0['pct'] if m0 else None, "pct1": m1['pct'] if m1 else None}))
         finally:
             self.cleaner._manual_run = False
             self._manual_active = False

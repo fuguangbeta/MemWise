@@ -5854,14 +5854,14 @@ if _va72:
           "audit_release_identity" in _va72 and "def _excluded_modules_from_spec" in _va72
           and "hashlib" in _va72 and "changelog_entries" in _va72 and "built_at" in _va72)
 if _id72:
-    check("D9-L1.1 身份档案字段与当前6.247实测一致（回归/时间/条目/旧资产）且无current_head",
+    check("D9-L1.1 身份档案字段与当前6.248实测一致（回归/时间/条目/旧资产）且无current_head",
           "current_head" not in _id72 and "head_note" in _id72 and "build_tool" in _id72
-          and _id72.get("regression") == 1269
+          and _id72.get("regression") == 1270
           and _id72.get("built_at") == "2026-12-27T03:40:08.840+08:00"
-          and _id72.get("changelog_entries") == 247 and _id72.get("body_entries") == 247
-          and "247" in str(_id72.get("entry_rule", "")) and "248" in str(_id72.get("entry_rule", ""))
-          and "297" not in str(_id72.get("series_rule", "")) and "247" in str(_id72.get("series_rule", ""))
-          and "6.0.247" in str(_id72.get("old_assets", "")) and "prev104" in str(_id72.get("old_assets", "")))
+          and _id72.get("changelog_entries") == 248 and _id72.get("body_entries") == 248
+          and "248" in str(_id72.get("entry_rule", "")) and "249" in str(_id72.get("entry_rule", ""))
+          and "297" not in str(_id72.get("series_rule", "")) and "248" in str(_id72.get("series_rule", ""))
+          and "6.0.248" in str(_id72.get("old_assets", "")) and "prev104" in str(_id72.get("old_assets", "")))
     check("D9-L2.3 旧资产统计闭合（未登记 24 个）",
           "24 个" in str(_id72.get("old_assets", "")) and "闭合" in str(_id72.get("old_assets", "")))
 if _va72:
@@ -6670,6 +6670,32 @@ check("F1c 手动释放入当前窗口：进程轮3MB归proc、系统事务12MB�
       and _led73m["freed"] == 15 << 20
       and any(r.get("source") == "manual" and r.get("aux") is False for r in _led73m["records"]),
       str(_led73m)[:260])
+# B3 D5-L4.1 异常路径：第一轮已入账、第二轮抛错时，opt_done必须按ledger真实增量，不得回0。
+_lr73x = PareLearner(); _j73x = PareJudger(_lr73x, {"never": [], "efis_params": {}}); _c73x = PareCleaner(_j73x)
+_E73x = MemWiseEngine(_lr73x, _j73x, _c73x, EfisController(state_path=None), _FakeSniffer(),
+                      os.path.join(tempfile.mkdtemp(), "x73.json"))
+_orig_rp73x = _c73x.run_process; _nx73 = [0]
+def _fail73x(*a, **k):
+    _nx73[0] += 1
+    if _nx73[0] >= 2:
+        raise RuntimeError("INJECT_AFTER_FIRST_ROUND")
+    return {"mode": "full", "layer2": [], "probe": [], "net_freed": 1 << 20,
+            "freed_bytes": 1 << 20, "trim_deferred": False}
+_c73x.run_process = _fail73x
+_E73x._running = True
+try:
+    _E73x._manual_run("full", ["ws", "modified"], rounds=2)
+    _evx73 = []
+    while not _E73x.events.empty(): _evx73.append(_E73x.events.get())
+    _ledx73 = _E73x._ledger.snapshot()
+finally:
+    _c73x.run_process = _orig_rp73x
+    _E73x._running = False; _E73x.shutdown()
+_odx73 = [m for t, m in _evx73 if t == "opt_done" and isinstance(m, dict)]
+check("B3/D5-L4.1 手动异常回执与ledger一致：首轮已入1MB，released=1.0而非0；标志复位",
+      _nx73[0] == 2 and _ledx73["freed"] == 1 << 20 and bool(_odx73)
+      and _odx73[0].get("released") == 1.0 and _c73x._manual_run is False and _E73x._manual_active is False,
+      str((_nx73, _ledx73.get("sources"), _odx73)))
 
 # ── FW-2.0 架构测试 G：MemoryPriority 1/5 与读回原值恢复（cleaner 行为级，打桩）──
 _lr73p = PareLearner(); _lr73p.thompson_score = lambda n: 0.9

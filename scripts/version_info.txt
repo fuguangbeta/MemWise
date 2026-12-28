@@ -4,11 +4,11 @@ VSVersionInfo(
     StringFileInfo([StringTable('080404b0', [
       StringStruct('CompanyName','MemWise'),
       StringStruct('FileDescription','MemWise'),
-      StringStruct('FileVersion','6.0.247'),
+      StringStruct('FileVersion','6.0.248'),
       StringStruct('InternalName','MemWise'),
       StringStruct('OriginalFilename','MemWise.exe'),
       StringStruct('ProductName','MemWise'),
-      StringStruct('ProductVersion','6.0.247')])]),
+      StringStruct('ProductVersion','6.0.248')])]),
     VarFileInfo([VarStruct('Translation',[2052,1200])])
   ]
 )
