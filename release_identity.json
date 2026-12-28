@@ -4,7 +4,7 @@
   "asset_commit": "4bbd876047aee06d9e1ffe797af37e1daf23a7bf",
   "exe_size": 10510794,
   "sha256": "4A9797C6318318F4761779B6B6F903D860FBAC486C3AD32A7BE7641CA149929C",
-  "body_length": 6652,
+  "body_length": 6149,
   "changelog_entries": 248,
   "regression": 1270,
   "release_id": 500900455,

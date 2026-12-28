@@ -5715,7 +5715,10 @@ _g72o = _G72.MemWiseGUI.__new__(_G72.MemWiseGUI)
 _g72o.root = _Root72(); _g72o._dpi_cur = 96
 _g72o._hard_rebuild_ui = lambda: None
 _g72o._log_op = lambda m: None
+_oldvs0 = _G72._virtual_screen_rect
+_G72._virtual_screen_rect = lambda: (0, 0, 1920, 1080)
 _G72.MemWiseGUI._on_dpi_changed(_g72o, 144, (10, 20, 810, 620))
+_G72._virtual_screen_rect = _oldvs0
 check("DPI 变化：scaling=2.0 且主窗固定 1060×700（不采用建议尺寸；D11-L1.1）",
       _g72o.root.tk.scalings == [("tk", "scaling", 2.0)]
       and _g72o.root.geo == ["1060x700+10+20"], f"{_g72o.root.tk.scalings} {_g72o.root.geo}")
