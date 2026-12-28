@@ -4,8 +4,8 @@
   "asset_commit": "4bbd876047aee06d9e1ffe797af37e1daf23a7bf",
   "exe_size": 10510794,
   "sha256": "4A9797C6318318F4761779B6B6F903D860FBAC486C3AD32A7BE7641CA149929C",
-  "body_length": 6149,
-  "changelog_entries": 248,
+  "body_length": 6186,
+  "changelog_entries": 251,
   "regression": 1270,
   "release_id": 500900455,
   "tag": "v6.0.248",
@@ -18,9 +18,9 @@
   "asset_verified": "GitHub API digest sha256:4a9797c6…149929c 与本地一致；size 10,510,794；tag指向c77eb77；body 6652",
   "old_assets": "旧资产核验：历史档案 39 行中 38 现存（v4.6.020 已撤）、24 个未登记（21 个有 exe、3 个无 exe），38+24=62 闭合；旧 64 个 release（含 v5.10.153、v5.10.154）与旧 tag 未动；v5.10.154 release 487549579 / MemWise.exe 10,428,356 B 保持；发布后共65个release；6.0.247未发布。按用户2026-12-28指示，dist旧本地候选exe备份已全部清除，只留正式版 6.0.248 的 MemWise.exe。",
   "smoke": "6.0.248正式版已构建启动：21:14:04 PID10292，窗口MemWise v6.0.248（无beta），哈希与identity一致",
-  "entry_rule": "6.0系列累计248条；下一维护从6.0.249起累计",
+  "entry_rule": "v6.0.248正式发布，共251条清单；下一维护从6.0.249起累计",
   "series_rule": "6.0系列第三位=系列累计条目数248（非补丁大版本仍按累计）",
   "prev_release": "v5.10.154（release 487549579 / exe 10,428,356 B / sha256 ECA21A9E…568DA86 / tag 7622ca5）",
   "stage": "released",
-  "body_entries": 248
+  "body_entries": 251
 }

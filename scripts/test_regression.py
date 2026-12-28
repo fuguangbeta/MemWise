@@ -5861,8 +5861,8 @@ if _id72:
           "current_head" not in _id72 and "head_note" in _id72 and "build_tool" in _id72
           and _id72.get("regression") == 1270
           and _id72.get("built_at") == "2026-12-28T21:13:48.773+08:00"
-          and _id72.get("changelog_entries") == 248 and _id72.get("body_entries") == 248
-          and "248" in str(_id72.get("entry_rule", "")) and "249" in str(_id72.get("entry_rule", ""))
+          and _id72.get("changelog_entries") == 251 and _id72.get("body_entries") == 251
+          and "251" in str(_id72.get("entry_rule", "")) and "249" in str(_id72.get("entry_rule", ""))
           and "297" not in str(_id72.get("series_rule", "")) and "248" in str(_id72.get("series_rule", ""))
           and "6.0.248" in str(_id72.get("old_assets", "")) and "只留正式版 6.0.248 的 MemWise.exe" in str(_id72.get("old_assets", "")))
     check("D9-L2.3 旧资产统计闭合（未登记 24 个）",

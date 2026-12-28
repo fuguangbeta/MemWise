@@ -139,7 +139,7 @@ def audit_release_identity(main_val):
             bad.append("release_identity.json sha256 与 dist\\MemWise.exe 实际不一致")
     try:
         _cl_head = open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read(8192)
-        _cm = re.search(r"累计\s*(\d+)\s*项", _cl_head)
+        _cm = re.search(r"(?:累计|共)\s*(\d+)\s*项", _cl_head)
         if not _cm:
             bad.append("release_identity.json 无法从 CHANGELOG 标题解析累计条目数")
         elif int(d.get("changelog_entries") or 0) != int(_cm.group(1)):
