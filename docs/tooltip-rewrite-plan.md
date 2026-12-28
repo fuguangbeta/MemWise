@@ -21,4 +21,4 @@
 - 内部 pending 只用于学习资格与 T1/C 诊断；非学习终态轮做无副作用展示计算且不更新 ERIS/EFIS；游戏窗固定三行。
 - 手动优化在守护运行中的释放量与 records 入当前周期总账：进程轮归 `proc`，系统事务归 `manual`；结束不重启窗口、不重置基线；手动 `released` 取账本增量。
 - 手动逐轮释放日志整行移除，只保留启动进度与最终优化完成总结；旧 i18n 键一并删除。
-- 最终：回归1269全绿，version_audit --strict OK；exe 10,512,385 B / sha256 1F4BA6883FC5F9BB503C4818D27A4A0D652CCC59E520639100B3E633C1916291；本地候选6.0.248.beta，未发布。
+- 最终：回归1270全绿，version_audit --strict OK；exe 10,508,580 B / sha256 BD76DCFE21683AA2325D69245D8E3EC47DC84254BAA12D547DFB7D62B195C829；本地候选6.0.248.beta，未发布。

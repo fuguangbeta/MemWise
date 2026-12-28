@@ -5857,7 +5857,7 @@ if _id72:
     check("D9-L1.1 身份档案字段与当前6.248实测一致（回归/时间/条目/旧资产）且无current_head",
           "current_head" not in _id72 and "head_note" in _id72 and "build_tool" in _id72
           and _id72.get("regression") == 1270
-          and _id72.get("built_at") == "2026-12-27T03:40:08.840+08:00"
+          and _id72.get("built_at") == "2026-12-28T20:52:22.700+08:00"
           and _id72.get("changelog_entries") == 248 and _id72.get("body_entries") == 248
           and "248" in str(_id72.get("entry_rule", "")) and "249" in str(_id72.get("entry_rule", ""))
           and "297" not in str(_id72.get("series_rule", "")) and "248" in str(_id72.get("series_rule", ""))
