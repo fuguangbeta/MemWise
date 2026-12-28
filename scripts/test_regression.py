@@ -5861,7 +5861,7 @@ if _id72:
           and _id72.get("changelog_entries") == 248 and _id72.get("body_entries") == 248
           and "248" in str(_id72.get("entry_rule", "")) and "249" in str(_id72.get("entry_rule", ""))
           and "297" not in str(_id72.get("series_rule", "")) and "248" in str(_id72.get("series_rule", ""))
-          and "6.0.248" in str(_id72.get("old_assets", "")) and "只留最新6.248的MemWise.exe" in str(_id72.get("old_assets", "")))
+          and "6.0.248" in str(_id72.get("old_assets", "")) and "只留正式版 6.0.248 的 MemWise.exe" in str(_id72.get("old_assets", "")))
     check("D9-L2.3 旧资产统计闭合（未登记 24 个）",
           "24 个" in str(_id72.get("old_assets", "")) and "闭合" in str(_id72.get("old_assets", "")))
 if _va72:
