@@ -6003,7 +6003,7 @@ check("D1-L1.1/L1.2/L3.1 中英附录周期/EFIS 10 参数+单一目标来源与
       and "九个" not in _app72 and "nine threshold" not in _app72
       and "10 个有消费方" in _app72 and "10 operational parameters" in _app72
       and "十二个" not in _app72 and "twelve threshold" not in _app72
-      and "EFIS 不再调整目标" in _readme72 and "fixed per mode" in _readme72)
+      and "EFIS 不调整目标" in _readme72 and "fixed per mode" in _readme72)
 check("D1-L2.1 文件结构：policy.py 不再标为三棵策略树",
       "policy.py           三棵策略树" not in _app72 and "policy.py           试探策略" in _app72)
 check("D1-L1.1 报告以设定周期为最早时刻：等清理收齐再结算，无追加收割",

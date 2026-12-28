@@ -46,7 +46,7 @@ If memory pressure has been troubling you, I hope this tool helps a little; and 
 
 程序提供四种清理强度，差异体现为介入深度、对前台的打扰与目标占用。normal 做安全的用户后台与系统缓存回收（不做全局/壳层）；deep 额外清系统壳层/后台但保护前台；full 在保护前台进程树的前提下做更深的清理（不做全局，目标 30%，追加后台冷页定向 sweep 与合格后台进程的 EcoQoS 节能冻结）；extreme 进一步缩短冷却、忽略勾选，目标 20%，接受更多卡顿。默认模式为 normal。
 
-守护模式用 1 秒级压力控制器持续判断回收时机，并按固定报告周期（默认 60 秒，周期长度可调）输出日志与图表；报告以设定周期为最早播报时刻，在途清理完成后才播报并换窗，不再显示待定或未闭合状态。每个窗口先执行进程主轮，主轮完成后执行基础覆盖：normal/deep 依次做自身、修改页、待机页与注册表缓存，full/extreme 依次做自身、注册表缓存、修改页与待机页。full/extreme 不依赖空闲：内存超过各自触发线且冷却结束时执行目标事务。full 保护前台、不做全局，目标事务走保护前台的壳层→修改页写回→待机页回收；extreme 执行配对 Reclaim 事务（全局回收→失败回退壳层→修改页写回→待机页回收），不保护前台。normal/deep 不做全局，目标事务只做修改页写回与待机页回收（deep 可含壳层）；normal/deep 均保护前台。程序为单一可执行文件，无第三方依赖，默认不联网、不安装驱动、不注册系统服务；自动清理不终止进程、不挂起线程、不注入代码（手动终止入口需二次确认）。normal/deep 在进程清理中保护系统核心与自身（系统层的 self 操作另行回收本程序工作集）；extreme 的系统级全局回收会清理系统/自身工作集（忽略勾选）；full 不做全局回收、遵守勾选。
+守护模式用 1 秒级压力控制器持续判断回收时机，并按固定报告周期（默认 60 秒，周期长度可调）输出日志与图表；报告以设定周期为最早播报时刻，在途清理完成后才播报并换窗，摘要与图表只展示已结算结果。每个窗口先执行进程主轮，主轮完成后执行基础覆盖：normal/deep 依次做自身、修改页、待机页与注册表缓存，full/extreme 依次做自身、注册表缓存、修改页与待机页。full/extreme 不依赖空闲：内存超过各自触发线且冷却结束时执行目标事务。full 保护前台、不做全局，目标事务走保护前台的壳层→修改页写回→待机页回收；extreme 执行配对 Reclaim 事务（全局回收→失败回退壳层→修改页写回→待机页回收），不保护前台。normal/deep 不做全局，目标事务只做修改页写回与待机页回收（deep 可含壳层）；normal/deep 均保护前台。程序为单一可执行文件，无第三方依赖，默认不联网、不安装驱动、不注册系统服务；自动清理不终止进程、不挂起线程、不注入代码（手动终止入口需二次确认）。normal/deep 在进程清理中保护系统核心与自身（系统层的 self 操作另行回收本程序工作集）；extreme 的系统级全局回收会清理系统/自身工作集（忽略勾选）；full 不做全局回收、遵守勾选。
 
 Four modes of cleaning intensity are provided, differing in intervention depth, foreground disturbance and target usage. normal does safe user-background and selected system-cache reclamation (no global/shell pass); deep additionally trims system shell/background while protecting the foreground; full deepens cleanup while protecting the foreground process tree (no global pass, target 30%, plus a per-window bounded background cold-page sweep and EcoQoS hints for eligible background processes); extreme shortens the cooldown, ignores checkboxes and targets 20%, accepting more stutter. The default mode is normal.
 
@@ -81,7 +81,7 @@ Guard mode uses a 1-second pressure controller to decide when reclaim runs and e
 | **full** | 保护前台进程树（含同程序实例与子进程）的深度清理：不做全局；目标事务走壳层→modified→standby；主轮后追加后台冷页定向 sweep（单窗≤2GB/750ms）并对合格后台进程设 MemoryPriority=1 + EcoQoS；3 秒冷却；目标 30%；按勾选；完成后仍超目标不因结果退避（B 优先） | 内存告急但要保持前台流畅 |
 | **extreme** | 最低内存优先：3 秒冷却、忽略勾选、无游戏模式；目标 20%；进入时二次确认（可勾选不再弹出）；可清前台；Combine 强制；**B 优先：目标未达时不因“完成后仍高于目标”退避，仅释放 <64MB 才低产；gap 轮也按 extreme 守卫/忽略勾选** | 只在意内存数字、接受卡顿/磁盘抖动的专家用户 |
 
-模式由「清理模式」下拉框切换，无需重启；当前窗口仍按旧模式完成并正常计算效率，下一报告窗口起按新模式执行，摘要会显示「下回合清理模式：旧→新」。手动优化按当前模式执行；内存达到紧急阈值时，程序自动执行一次紧急清理（进程按 full 参数，系统只做 self、modified、standby、registry，不做全局、IO 与 Combine）。normal/deep/full 的游戏模式启用期间，磁盘类系统操作、全局/壳层事务与 Combine 跳过，游戏进程树受保护；extreme 不启用游戏模式。表中的目标是**模式固定目标**（normal 50 / deep 40 / full 30 / extreme 20），由模式策略单一给值，EFIS 不再调整目标；full/extreme 提前 2 个百分点触发。目标是压力目标，不是物理硬保证；extreme 20 为 best-effort，实测可能高于目标。
+模式由「清理模式」下拉框切换，无需重启；当前窗口仍按旧模式完成并正常计算效率，下一报告窗口起按新模式执行，摘要会显示「下回合清理模式：旧→新」。手动优化按当前模式执行；内存达到紧急阈值时，程序自动执行一次紧急清理（进程按 full 参数，系统只做 self、modified、standby、registry，不做全局、IO 与 Combine）。normal/deep/full 的游戏模式启用期间，磁盘类系统操作、全局/壳层事务与 Combine 跳过，游戏进程树受保护；extreme 不启用游戏模式。表中的目标是**模式固定目标**（normal 50 / deep 40 / full 30 / extreme 20），由模式策略单一给值，EFIS 不调整目标；full/extreme 提前 2 个百分点触发。目标是压力目标，不是物理硬保证；extreme 20 为 best-effort，实测可能高于目标。
 
 The four modes trade intervention depth, foreground disturbance and target usage. Reclaimed pages must be read back on their next access, which is the inherent cost; extreme trades high-frequency system reclaim for a lower used-memory figure; full protects the foreground process tree and adds a targeted background cold-page sweep plus EcoQoS hints for eligible background processes, while normal/deep prioritise foreground smoothness.
 
@@ -104,7 +104,7 @@ The mode is switched in the Mode dropdown; no restart is needed. The current win
 
 内存达到紧急阈值时立即执行紧急清理，不等后续周期；紧急窗口标记后不参与效率与调参学习。状态可通过三处观察：统计行（系统操作次数、进程清理次数、累计释放）、日志区的最近事件，以及图表中逐轮的释放柱与效率折线；文件日志每周期另有 T1/C/B/O 行（B 行记录忙时均值/峰值/超目标 tick/目标事务的全局与壳层轮数/守卫跳过/控制器 CPU）。每个上报窗口都按已结算的正常结果播报：图表标题为实际释放量，悬停显示该轮释放量、数值效率与主导因素；真实完成量为 0 时显示 0.0MB。游戏窗口固定显示「释放 …／效率 无／游戏模式不计算」，不计算效率、不参与学习；其他不参与学习的终态轮按无副作用展示计算正常播报，不更新学习状态。内部 pending 仅用于学习资格与诊断，不出现在摘要、标题或悬停播报中。
 
-**手动优化。** 不在守护中时，点击「优化」或按热键执行三轮进程清理后接一次系统事务；守护运行中则执行一轮进程清理后接一次系统事务。手动期间暂停守护调度与报告、等待在途任务收敛，并独占清理串行锁；守护运行中，手动进程轮与系统事务的释放量、操作记录并入当前窗口账本和周期统计，结束不重启窗口、不重置周期基线；关闭守护时结果单独展示。full/extreme 的系统事务包含配对 Reclaim、IO 与 Combine；normal/deep 走 Memory 基础与 IO，不做 Combine。守护运行中检测到游戏时，主界面的手动优化跳过。手动过程不再输出逐轮日志，仅保留启动进度与最终「优化完成 · 共优化…」总结。
+**手动优化。** 不在守护中时，点击「优化」或按热键执行三轮进程清理后接一次系统事务；守护运行中则执行一轮进程清理后接一次系统事务。手动期间暂停守护调度与报告、等待在途任务收敛，并独占清理串行锁；守护运行中，手动进程轮与系统事务的释放量、操作记录并入当前窗口账本和周期统计，结束不重启窗口、不重置周期基线；关闭守护时结果单独展示。full/extreme 的系统事务包含配对 Reclaim、IO 与 Combine；normal/deep 走 Memory 基础与 IO，不做 Combine。守护运行中检测到游戏时，主界面的手动优化跳过。手动过程只显示启动进度与最终「优化完成 · 共优化…」总结。
 
 日常无需干预。建议将常用游戏进程名加入「设置 → 游戏模式」，游戏运行期间程序自动降低介入；统计/图表周期、紧急阈值与关窗行为均可配置。机制细节见 [附录 A](docs/appendix.md#a)。
 
@@ -324,13 +324,13 @@ The configuration file is config/config.yaml. Most settings (cleaning mode, excl
 
 **效率评分一开始显示"分析中"，或者长期在 50 分上下。** 评分用本机自己的分位做刻度，需要先预热再标定一段周期，之后才稳定；这是设计使然，不是异常。游戏窗口不计算效率、不参与学习；其他不参与学习的终态轮仅作无副作用展示，不更新 ERIS/EFIS 学习状态。
 
-**清理后内存占用再次上升。** 这是系统的正常工作方式：被回收的页面在对应程序再次访问时将被重新读入，缓存亦会重建。normal/deep 更看重这次回收是否划算；full/extreme 会在忙时持续压向各自目标（30%/20%，目标由模式固定，EFIS 不再下调），但目标是压力目标而非硬保证：物理底面、系统回涨、冷却/静默/游戏跳过都可能让占用高于目标；extreme 20 为 best-effort。目标事务连续低产会按 2 倍退避、上限 60 秒：normal/deep/full 的低产 = 释放 <64MB **或**完成后占用仍高于目标 +1 个百分点；**extreme 为 B 优先，只按释放 <64MB 低产，完成后仍高于 20 不触发退避**（仅释放不足仍退避），且 extreme 的 gap 轮按 extreme 守卫、忽略勾选、不因低产向上拉长间隔。
+**清理后内存占用再次上升。** 这是系统的正常工作方式：被回收的页面在对应程序再次访问时将被重新读入，缓存亦会重建。normal/deep 更看重这次回收是否划算；full/extreme 会在忙时持续压向各自目标（30%/20%，目标由模式固定，EFIS 不调整目标），但目标是压力目标而非硬保证：物理底面、系统回涨、冷却/静默/游戏跳过都可能让占用高于目标；extreme 20 为 best-effort。目标事务连续低产会按 2 倍退避、上限 60 秒：normal/deep/full 的低产 = 释放 <64MB **或**完成后占用仍高于目标 +1 个百分点；**extreme 为 B 优先，只按释放 <64MB 低产，完成后仍高于 20 不触发退避**（仅释放不足仍退避），且 extreme 的 gap 轮按 extreme 守卫、忽略勾选、不因低产向上拉长间隔。
 
 **为什么周期长度不会因为内存变紧张而缩短。** 周期是你设定的最早播报节拍，日志和图表到点后先等待在途清理收齐，再把这一轮完整结算输出；内存紧张时程序在同一周期内加密处理（目标事务与 gap 进程轮），不改写你设定的周期值。
 
 **日志区仅显示少量条目。** 面板按组显示：一组内完整显示，组与组之间按 7 行判定，新组放不下就先清旧内容。这样最近的一整组信息总是完整的，而不是无限滚动堆积。
 
-**游戏窗口的图表提示是什么意思。** 游戏窗口固定显示三行：实际释放量、「效率 无」、「游戏模式不计算」。游戏轮不计算效率、不参与学习；其他不参与学习的终态轮仍按正常的释放量、效率与因子播报，只做无副作用展示计算，不更新学习状态。报告等到在途清理收齐后才发布，摘要、标题与悬停均不再出现待定、待完成或未闭合。
+**游戏窗口的图表提示是什么意思。** 游戏窗口固定显示三行：实际释放量、「效率 无」、「游戏模式不计算」。游戏轮不计算效率、不参与学习；其他不参与学习的终态轮仍按正常的释放量、效率与因子播报，只做无副作用展示计算，不更新学习状态。报告等到在途清理收齐后才发布，摘要、标题与悬停均只展示已结算结果。
 
 **游戏模式会改变守护节奏吗。** 不会。游戏期间目标事务、磁盘类系统操作与 Combine 跳过，主轮与 gap 进程轮继续处理游戏之外的进程，Memory 基础只做自身、低优先待机页与注册表缓存；节奏与间隔不因游戏改变。
 
